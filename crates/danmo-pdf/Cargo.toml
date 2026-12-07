@@ -1,0 +1,19 @@
+[package]
+name = "danmo-pdf"
+description = "PDF document surface for Danmo native UI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+danmo-ui-core.workspace = true
+danmo-ui-egui.workspace = true
+danmo-document-core.workspace = true
+egui.workspace = true
+hayro.workspace = true
+pdf-extract.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true

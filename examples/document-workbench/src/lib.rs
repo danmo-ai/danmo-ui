@@ -1,5 +1,7 @@
 //! Document workbench: Markdown, code, diff and policy-gated surfaces.
 
+use std::path::PathBuf;
+
 use danmo_ui::egui::{
     self, Align, Align2, Context, CornerRadius, Id, Key, Layout, Margin, Modifiers, RichText,
     ScrollArea, Sense, Stroke, Vec2,
@@ -12,7 +14,10 @@ enum SurfaceKind {
     Markdown,
     Code,
     Diff,
-    Office,
+    Pdf,
+    Word,
+    Sheet,
+    Slides,
     Legacy,
 }
 
@@ -43,6 +48,10 @@ pub struct Workbench {
     markdown: MarkdownView,
     code: CodeView,
     diff: DiffView,
+    pdf: PdfView,
+    word: WordView,
+    sheet: SheetView,
+    slides: SlidesView,
 }
 
 impl Workbench {
@@ -87,11 +96,41 @@ impl Workbench {
                 icon: Icon::GitBranch,
             },
             DocInfo {
-                id: "deck",
-                title: "季度汇报.pptx",
+                id: "pdf",
+                title: "UI 方案示例.pdf",
+                kind: "PDF",
+                path: "assets/samples/sample.pdf",
+                surface: SurfaceKind::Pdf,
+                policy: SavePolicy::ReadOnly,
+                capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Pdf),
+                icon: Icon::File,
+            },
+            DocInfo {
+                id: "word",
+                title: "文档 Surface 示例.docx",
+                kind: "Word",
+                path: "assets/samples/sample.docx",
+                surface: SurfaceKind::Word,
+                policy: SavePolicy::SaveCopyOnly,
+                capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Word),
+                icon: Icon::FileText,
+            },
+            DocInfo {
+                id: "sheet",
+                title: "模型目录.xlsx",
+                kind: "Sheet",
+                path: "assets/samples/sample.xlsx",
+                surface: SurfaceKind::Sheet,
+                policy: SavePolicy::SaveCopyOnly,
+                capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Sheet),
+                icon: Icon::Grid,
+            },
+            DocInfo {
+                id: "slides",
+                title: "迁移边界.pptx",
                 kind: "Slides",
-                path: "assets/deck/q4.pptx",
-                surface: SurfaceKind::Office,
+                path: "assets/samples/sample.pptx",
+                surface: SurfaceKind::Slides,
                 policy: SavePolicy::SaveCopyOnly,
                 capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Slides),
                 icon: Icon::PanelRight,
@@ -122,9 +161,15 @@ impl Workbench {
             source_mode: false,
             search: String::new(),
             search_focus: false,
-            markdown: MarkdownView::with_title(MARKDOWN_SOURCE, "重构方案摘要.md"),
+            markdown: MarkdownView::with_title(MARKDOWN_SOURCE, "重构方案摘要.md").with_base_dir(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/samples"),
+            ),
             code: CodeView::new(CODE_SOURCE, Language::Rust).font_size(12.5),
             diff: DiffView::new(DIFF_OLD, DIFF_NEW, Language::Rust),
+            pdf: PdfView::from_bytes(PDF_SAMPLE.to_vec()).expect("sample pdf"),
+            word: WordView::from_bytes(WORD_SAMPLE.to_vec()).expect("sample docx"),
+            sheet: SheetView::from_bytes(SHEET_SAMPLE.to_vec()).expect("sample xlsx"),
+            slides: SlidesView::from_bytes(SLIDES_SAMPLE.to_vec()).expect("sample pptx"),
         };
         workbench.build_commands();
         workbench
@@ -135,7 +180,10 @@ impl Workbench {
             .register(Command::new("doc.refactor", "打开：重构方案摘要").category("文档"))
             .register(Command::new("doc.runtime", "打开：runtime.rs").category("文档"))
             .register(Command::new("doc.diff", "打开：变更审查").category("文档"))
-            .register(Command::new("doc.deck", "打开：季度汇报.pptx").category("文档"))
+            .register(Command::new("doc.pdf", "打开：UI 方案示例.pdf").category("文档"))
+            .register(Command::new("doc.word", "打开：文档 Surface 示例.docx").category("文档"))
+            .register(Command::new("doc.sheet", "打开：模型目录.xlsx").category("文档"))
+            .register(Command::new("doc.slides", "打开：迁移边界.pptx").category("文档"))
             .register(Command::new("doc.legacy", "打开：legacy.usheet.json").category("文档"))
             .register(
                 Command::new("view.toc", "切换目录")
@@ -175,6 +223,7 @@ impl Workbench {
         self.search.clear();
         self.markdown.set_search("");
         self.code.set_search("");
+        self.pdf.set_search("");
         self.source_mode = false;
         self.toc_open = true;
     }
@@ -184,8 +233,11 @@ impl Workbench {
             "doc.refactor" => self.open_doc(0),
             "doc.runtime" => self.open_doc(1),
             "doc.diff" => self.open_doc(2),
-            "doc.deck" => self.open_doc(3),
-            "doc.legacy" => self.open_doc(4),
+            "doc.pdf" => self.open_doc(3),
+            "doc.word" => self.open_doc(4),
+            "doc.sheet" => self.open_doc(5),
+            "doc.slides" => self.open_doc(6),
+            "doc.legacy" => self.open_doc(7),
             "view.toc" => self.toc_open = !self.toc_open,
             "view.source" => self.source_mode = !self.source_mode,
             "view.inspector" => self.inspector_open = !self.inspector_open,
@@ -197,7 +249,10 @@ impl Workbench {
             "doc.export" => {
                 let title = self.doc().title;
                 if self.doc().policy.allows_export() {
-                    self.notify(ctx, format!("已导出副本：{title} (copy)"));
+                    self.notify(
+                        ctx,
+                        format!("已请求另存副本：{title}（Host 导出接口待接入）"),
+                    );
                 } else {
                     self.notify(ctx, "该文档为只读，禁止导出".to_owned());
                 }
@@ -209,6 +264,15 @@ impl Workbench {
     fn sync_search(&mut self) {
         self.markdown.set_search(self.search.clone());
         self.code.set_search(self.search.clone());
+        self.pdf.set_search(self.search.clone());
+    }
+
+    pub fn sheet_active(&self) -> usize {
+        self.sheet.active_sheet()
+    }
+
+    pub fn pdf_search_hits(&self) -> usize {
+        self.pdf.search_hits()
     }
 
     pub fn search_query(&self) -> &str {
@@ -219,7 +283,7 @@ impl Workbench {
         match self.doc().surface {
             SurfaceKind::Markdown => self.markdown.search_hits(),
             SurfaceKind::Code => self.code.search_hits(),
-            SurfaceKind::Diff => 0,
+            SurfaceKind::Pdf => self.pdf.search_hits(),
             _ => 0,
         }
     }
@@ -359,17 +423,33 @@ impl Workbench {
                         .docs
                         .iter()
                         .map(|doc| {
-                            let mut item = TabItem::new(doc.title).icon(doc.icon);
+                            let label = match doc.id {
+                                "refactor" => "摘要.md",
+                                "diff" => "Diff",
+                                "pdf" => "PDF 示例",
+                                "word" => "Word 示例",
+                                "sheet" => "模型目录",
+                                "slides" => "迁移边界",
+                                "legacy" => "IR",
+                                _ => doc.title,
+                            };
+                            let mut item = TabItem::new(label).icon(doc.icon);
                             if doc.id == "diff" {
                                 item = item.badge(format!("+{}", self.diff.stats().additions));
                             }
                             item
                         })
                         .collect();
-                    let mut tab = self.active;
-                    if Tabs::new("wb-tabs", &mut tab, &items).show(ui).changed() {
-                        self.open_doc(tab);
-                    }
+                    let tabs_width = (ui.available_width() - 470.0).max(240.0);
+                    ScrollArea::horizontal()
+                        .id_salt("wb-tabs-scroll")
+                        .max_width(tabs_width)
+                        .show(ui, |ui| {
+                            let mut tab = self.active;
+                            if Tabs::new("wb-tabs", &mut tab, &items).show(ui).changed() {
+                                self.open_doc(tab);
+                            }
+                        });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if matches!(self.doc().surface, SurfaceKind::Markdown) {
@@ -388,60 +468,71 @@ impl Workbench {
                                 self.source_mode = !self.source_mode;
                             }
                         }
-                        let search_frame = egui::Frame::new()
-                            .fill(palette.fill_secondary)
-                            .stroke(Stroke::new(1.0, palette.border_subtle))
-                            .corner_radius(CornerRadius::same(theme.radius.input))
-                            .inner_margin(Margin::symmetric(8, 4));
-                        let mut clear = false;
-                        search_frame.show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                Icon::Search.paint(
-                                    ui.painter(),
-                                    egui::Rect::from_min_size(ui.cursor().min, Vec2::splat(13.0)),
-                                    palette.label_tertiary,
-                                );
-                                ui.add_space(18.0);
-                                let response = ui.add(
-                                    egui::TextEdit::singleline(&mut self.search)
-                                        .id(Id::unique("wb-search"))
-                                        .frame(egui::Frame::NONE)
-                                        .hint_text("搜索文档…")
-                                        .desired_width(170.0)
-                                        .margin(Vec2::ZERO)
-                                        .text_color(palette.label_primary)
-                                        .font(theme.font_id(TextRole::Body)),
-                                );
-                                if response.changed() {
-                                    self.sync_search();
-                                }
-                                if !self.search.is_empty()
-                                    && IconButton::new(Icon::Close, "清除搜索")
-                                        .size(ControlSize::Small)
-                                        .show(ui)
-                                        .clicked()
-                                {
-                                    clear = true;
-                                }
+                        let searchable = matches!(
+                            self.doc().surface,
+                            SurfaceKind::Markdown | SurfaceKind::Code
+                        );
+                        if searchable {
+                            let search_frame = egui::Frame::new()
+                                .fill(palette.fill_secondary)
+                                .stroke(Stroke::new(1.0, palette.border_subtle))
+                                .corner_radius(CornerRadius::same(theme.radius.input))
+                                .inner_margin(Margin::symmetric(8, 4));
+                            let mut clear = false;
+                            search_frame.show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    Icon::Search.paint(
+                                        ui.painter(),
+                                        egui::Rect::from_min_size(
+                                            ui.cursor().min,
+                                            Vec2::splat(13.0),
+                                        ),
+                                        palette.label_tertiary,
+                                    );
+                                    ui.add_space(18.0);
+                                    let response = ui.add(
+                                        egui::TextEdit::singleline(&mut self.search)
+                                            .id(Id::unique("wb-search"))
+                                            .frame(egui::Frame::NONE)
+                                            .hint_text("搜索文档…")
+                                            .desired_width(170.0)
+                                            .margin(Vec2::ZERO)
+                                            .text_color(palette.label_primary)
+                                            .font(theme.font_id(TextRole::Body)),
+                                    );
+                                    if response.changed() {
+                                        self.sync_search();
+                                    }
+                                    if !self.search.is_empty()
+                                        && IconButton::new(Icon::Close, "清除搜索")
+                                            .size(ControlSize::Small)
+                                            .show(ui)
+                                            .clicked()
+                                    {
+                                        clear = true;
+                                    }
+                                });
                             });
-                        });
-                        if clear {
-                            self.search.clear();
-                            self.sync_search();
-                        }
-                        if self.search_focus {
-                            ui.memory_mut(|memory| memory.request_focus(Id::unique("wb-search")));
-                            self.search_focus = false;
-                        }
-                        if !self.search.is_empty() {
-                            ui.add_space(4.0);
-                            Badge::new(format!("{} 处匹配", self.search_hits()))
-                                .tone(if self.search_hits() > 0 {
-                                    Tone::Accent
-                                } else {
-                                    Tone::Neutral
-                                })
-                                .show(ui);
+                            if clear {
+                                self.search.clear();
+                                self.sync_search();
+                            }
+                            if self.search_focus {
+                                ui.memory_mut(|memory| {
+                                    memory.request_focus(Id::unique("wb-search"))
+                                });
+                                self.search_focus = false;
+                            }
+                            if !self.search.is_empty() {
+                                ui.add_space(4.0);
+                                Badge::new(format!("{} 处匹配", self.search_hits()))
+                                    .tone(if self.search_hits() > 0 {
+                                        Tone::Accent
+                                    } else {
+                                        Tone::Neutral
+                                    })
+                                    .show(ui);
+                            }
                         }
                         if matches!(self.doc().surface, SurfaceKind::Markdown)
                             && IconButton::new(Icon::List, "切换目录")
@@ -563,8 +654,17 @@ impl Workbench {
                         });
                     });
                 }
-                SurfaceKind::Office => {
-                    self.office_surface(ui);
+                SurfaceKind::Pdf => {
+                    self.pdf.show(ui);
+                }
+                SurfaceKind::Word => {
+                    self.word.show(ui);
+                }
+                SurfaceKind::Sheet => {
+                    self.sheet.show(ui);
+                }
+                SurfaceKind::Slides => {
+                    self.slides.show(ui);
                 }
                 SurfaceKind::Legacy => {
                     self.legacy_surface(ui);
@@ -700,7 +800,10 @@ impl Workbench {
                         .show(ui)
                         .clicked()
                     {
-                        self.notify(ui.ctx(), format!("已导出副本：{title}"));
+                        self.notify(
+                            ui.ctx(),
+                            format!("已请求另存副本：{title}（Host 导出接口待接入）"),
+                        );
                     }
                 });
             });
@@ -737,17 +840,92 @@ impl Workbench {
                 });
             }
 
+            if surface == SurfaceKind::Pdf {
+                inspector_section(ui, "pdf", "PDF 页面", |ui| {
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "页数",
+                        &self.pdf.page_count().to_string(),
+                    );
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "当前页",
+                        &(self.pdf.current_page() + 1).to_string(),
+                    );
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "缩放",
+                        &format!("{:.0}%", self.pdf.zoom() * 100.0),
+                    );
+                });
+            }
+
+            if surface == SurfaceKind::Word {
+                inspector_section(ui, "word", "Word 结构", |ui| {
+                    let document = self.word.document();
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "段落",
+                        &document.block_count().to_string(),
+                    );
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "表格",
+                        &document.table_count().to_string(),
+                    );
+                });
+            }
+
+            if surface == SurfaceKind::Sheet {
+                inspector_section(ui, "sheet", "工作簿", |ui| {
+                    let workbook = self.sheet.workbook();
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "工作表",
+                        &workbook.sheet_count().to_string(),
+                    );
+                    if let Some(sheet) = workbook.sheet(self.sheet.active_sheet()) {
+                        danmo_ui_egui::layout::property_row(ui, "当前", &sheet.name);
+                        danmo_ui_egui::layout::property_row(
+                            ui,
+                            "已用单元格",
+                            &sheet.used_cells().to_string(),
+                        );
+                    }
+                });
+            }
+
+            if surface == SurfaceKind::Slides {
+                inspector_section(ui, "slides", "演示文稿", |ui| {
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "幻灯片",
+                        &self.slides.presentation().slide_count().to_string(),
+                    );
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "当前",
+                        &(self.slides.current_slide() + 1).to_string(),
+                    );
+                });
+            }
+
             inspector_section(ui, "search", "查找", |ui| {
+                let (query, hits) = if surface == SurfaceKind::Pdf {
+                    (self.pdf.search().to_owned(), self.pdf.search_hits())
+                } else {
+                    (self.search.clone(), self.search_hits())
+                };
                 danmo_ui_egui::layout::property_row(
                     ui,
                     "查询",
-                    if self.search.is_empty() {
+                    if query.is_empty() {
                         "—"
                     } else {
-                        self.search.as_str()
+                        query.as_str()
                     },
                 );
-                danmo_ui_egui::layout::property_row(ui, "命中", &self.search_hits().to_string());
+                danmo_ui_egui::layout::property_row(ui, "命中", &hits.to_string());
             });
 
             inspector_section(ui, "agent", "Agent 审查流程", |ui| {
@@ -760,45 +938,6 @@ impl Workbench {
                     Badge::new("revert").tone(Tone::Warning).show(ui);
                     Badge::new("accept").tone(Tone::Accent).show(ui);
                 });
-            });
-        });
-    }
-
-    fn office_surface(&mut self, ui: &mut egui::Ui) {
-        let theme = theme(ui.ctx());
-        ui.add_space(24.0);
-        ui.horizontal_top(|ui| {
-            ui.add_space(28.0);
-            ui.vertical(|ui| {
-                ui.set_max_width(760.0_f32.min(ui.available_width() - 28.0));
-                Notice::warning("Office Surface 尚未接入")
-                    .body("按方案，Word / Sheet / Slides 分别实现，不引入 Univer / OnlyOffice 兜底。当前只演示数据保护门。")
-                    .show(ui);
-                ui.add_space(14.0);
-                Card::new().title("安全策略").show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        Badge::new("SaveCopyOnly").tone(Tone::Warning).show(ui);
-                        Badge::new("禁止自动覆盖").tone(Tone::Danger).show(ui);
-                    });
-                    ui.add_space(10.0);
-                    ui.label(
-                        RichText::new("只开放已验证的基础能力；存在内容丢失风险时不允许写回原文件。")
-                            .size(12.0)
-                            .color(theme.palette.label_tertiary),
-                    );
-                    ui.add_space(12.0);
-                    if Button::primary("另存副本")
-                        .icon(Icon::Copy)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.notify(ui.ctx(), "已导出副本：季度汇报 (copy).pptx");
-                    }
-                });
-                ui.add_space(18.0);
-                EmptyState::new(Icon::PanelRight, "预览引擎将在 Office 阶段接入")
-                    .description("届时开放幻灯片缩略图、增删排序与基础文本/图片/形状编辑。")
-                    .show(ui);
             });
         });
     }
@@ -842,20 +981,32 @@ fn tree_items() -> Vec<TreeItem> {
                 .child(TreeItem::new("runtime", "runtime.rs").icon(Icon::Code))
                 .child(TreeItem::new("diff", "变更审查 · tool.rs").icon(Icon::GitBranch)),
         ),
-        TreeItem::new("assets", "assets")
-            .icon(Icon::Folder)
-            .child(TreeItem::new("deck", "季度汇报.pptx").icon(Icon::PanelRight)),
+        TreeItem::new("assets", "assets").icon(Icon::Folder).child(
+            TreeItem::new("samples", "samples")
+                .icon(Icon::Folder)
+                .child(TreeItem::new("pdf", "UI 方案示例.pdf").icon(Icon::File))
+                .child(TreeItem::new("word", "文档 Surface 示例.docx").icon(Icon::FileText))
+                .child(TreeItem::new("sheet", "模型目录.xlsx").icon(Icon::Grid))
+                .child(TreeItem::new("slides", "迁移边界.pptx").icon(Icon::PanelRight)),
+        ),
         TreeItem::new("archive", "archive")
             .icon(Icon::Folder)
             .child(TreeItem::new("legacy", "legacy.usheet.json").icon(Icon::File)),
     ]
 }
 
+const PDF_SAMPLE: &[u8] = include_bytes!("../../../assets/samples/sample.pdf");
+const WORD_SAMPLE: &[u8] = include_bytes!("../../../assets/samples/sample.docx");
+const SHEET_SAMPLE: &[u8] = include_bytes!("../../../assets/samples/sample.xlsx");
+const SLIDES_SAMPLE: &[u8] = include_bytes!("../../../assets/samples/sample.pptx");
+
 const MARKDOWN_SOURCE: &str = r##"# danmo-work UI 层重构
 
 > 目标：Native 优先，正常启动不加载 Chromium。本文只描述 **UI 层**，Agent 引擎内核不在本阶段范围。
 
 当前桌面端仍是 Vue + Tauri。新的 Native 工作流从设计令牌与只读文档开始，逐阶段替换，而不是一次性重写。
+
+![Danmo UI 架构](architecture.png)
 
 ## 背景与边界
 
@@ -902,7 +1053,7 @@ pub struct DocumentMeta {
 
 Native UI 必须默认加载系统 CJK 字体，否则所有中文都会显示为方块。输入法候选框、焦点与滚动区域需要在 Windows、macOS、Linux 分别验收。
 
-[查看完整重构方案](https://example.com/plan)  ·  ![架构图](architecture.png)
+[查看完整重构方案](https://example.com/plan)
 "##;
 
 const CODE_SOURCE: &str = r#"//! Minimal run state machine for the native agent runtime.

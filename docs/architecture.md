@@ -7,11 +7,17 @@ component-gallery / document-workbench
                 │
                 ▼
             danmo-ui (facade)
-        ┌───────┼──────────────┐
-        ▼       ▼              ▼
+        ┌───────┼──────────────────────────────┐
+        ▼       ▼              ▼               ▼
  danmo-shell-egui  danmo-markdown  danmo-code-view
         │               │              │
         └───────────────┴──────────────┘
+                        │
+        ┌───────────────┼───────────────┐
+        ▼               ▼               ▼
+    danmo-pdf      danmo-word      danmo-sheet / danmo-slides
+                        │               │
+                        └──── danmo-ooxml ────┘
                         ▼
                 danmo-document-core
                         ▼
@@ -87,13 +93,13 @@ pulldown-cmark events
 - 搜索对 ASCII 大小写不敏感，对中文精确匹配；匹配区间在渲染时生成高亮背景。
 - 列表的 tight / loose 语义都处理：tight list 不产生 Paragraph 事件时在 `End(Item)` 刷新内联内容。
 - 代码块提供语言标签与复制按钮；暂不做语法高亮（代码 Surface 已有 tokenizer，后续可复用）。
-- 图片当前渲染为占位文本，等待图片加载策略落地。
+- 本地图片通过 `image` 解码并缓存为 egui 纹理；远程图片仍为占位并发起明确的“暂不加载”提示。
 
 ## 5. 代码视图
 
 - `ropey` 保存文本缓冲，行级虚拟化只绘制可见行。
 - 行号、选择区间、搜索高亮、复制快捷键均在手绘 canvas 中完成。
-- 语法着色由 `syntax::tokenize_line` 提供，`TokenKind` 是 tree-sitter 接入的替换点。
+- 语法着色优先使用 tree-sitter（Rust / Go / TypeScript / Python / JSON）；无 grammar 时回退到单行 tokenizer。
 - `Language` 从扩展名推断；未知语言退化为纯文本。
 - 大文件不进行全量行布局，只对可见行创建 `LayoutJob`。
 
@@ -105,21 +111,39 @@ pulldown-cmark events
 - 分栏视图左右两侧按最长行计算内容宽度，放在水平滚动区域，避免截断长行。
 - 统计新增 / 删除行数；语法着色复用代码视图 tokenizer。
 
-## 7. Shell 组件
+## 7. PDF Surface
+
+- `hayro` 在 CPU 上把页面栅格化为 RGBA，`pdf-extract` 按页提取文本。
+- 页面按需渲染并缓存为 egui 纹理，只渲染视口内页面。
+- 支持连续滚动、缩放 / 适应宽度、缩略图、页级搜索命中导航与复制本页文本。
+- `SavePolicy = ReadOnly`；几何文本选择尚未实现。
+
+## 8. Office 只读 Surface
+
+`danmo-ooxml` 提供 ZIP 包与 XML / 关系解析，三个 Surface 各自维护内容模型：
+
+- **Word**：`word/document.xml` → 段落、标题、加粗 / 斜体、编号列表、表格。
+- **Sheet**：sharedStrings / inlineStr / 数字 / 布尔 / 公式缓存值 → 虚拟网格，支持工作表切换与单元格选择。
+- **Slides**：`ppt/slides/slideN.xml` 标题与正文提取 → 16:9 画布与缩略图。
+
+三者均为 `SaveCopyOnly` 或 `ReadOnly`，不自动覆盖原文件；编辑能力不在本阶段。
+
+## 9. Shell 组件
 
 - `Inspector`：右栏标题、副标题、可折叠 section（状态存入 egui memory）。
 - `PrefForm`：两列表单，label / description / control，`PrefFormState::dirty` 聚合变更。
 - `CommandPalette`：模糊评分、分类、快捷键展示、↑↓ / Enter / Esc、点击背景关闭；打开时自动聚焦搜索框。
 
-## 8. 可访问性与测试
+## 10. 可访问性与测试
 
 - 所有可交互自定义组件调用 `Response::widget_info` 或 `accessible_name`，保证屏幕阅读器与 kittest 查询可用。
 - kittest 渲染会检查未命名输入控件；CI 中运行的组件测试覆盖按钮、命令面板、主题切换、搜索。
 - 预览测试标记为 `#[ignore]`，手动渲染 PNG 用于视觉评审，避免无 GPU 的 CI 失败。
 
-## 9. 已知边界
+## 11. 已知边界
 
-- 未实现字符级文本选择（代码 / Markdown 目前为块级选择或整段选择）。
+- 未实现字符级文本选择（代码 / Markdown 为块级选择，PDF 为页级文本提取）。
 - 未做 Windows / Linux 中文 IME 真机矩阵，只保留设备测试入口。
-- 未做 PDF、Office、图片解码。
-- 未引入 tree-sitter，tokenizer 为单行、无状态的保守实现。
+- PDF 的几何文本选择、Word / Sheet / Slides 编辑尚未实现。
+- 远程 Markdown 图片不加载；本地图片已支持。
+- tree-sitter 是全量重解析 + 行级缓存，尚未使用增量 parse。

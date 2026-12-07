@@ -6,8 +6,9 @@ use danmo_ui_core::TextRole;
 use danmo_ui_egui::{rich_text, ThemeExt};
 use similar::{ChangeTag, TextDiff};
 
+use crate::highlights::{highlight_source, LineHighlights};
 use crate::line_job;
-use crate::syntax::Language;
+use crate::syntax::{Language, Token};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DiffMode {
@@ -57,6 +58,8 @@ pub struct DiffView {
     font_size: f32,
     max_columns: f32,
     show_header: bool,
+    old_highlights: LineHighlights,
+    new_highlights: LineHighlights,
 }
 
 impl DiffView {
@@ -72,6 +75,8 @@ impl DiffView {
             font_size: 12.5,
             max_columns: 0.0,
             show_header: true,
+            old_highlights: LineHighlights { lines: Vec::new() },
+            new_highlights: LineHighlights { lines: Vec::new() },
         };
         view.rebuild();
         view
@@ -226,6 +231,8 @@ impl DiffView {
             }
         }
 
+        self.old_highlights = highlight_source(&self.old, self.language);
+        self.new_highlights = highlight_source(&self.new, self.language);
         self.max_columns = rows
             .iter()
             .flat_map(|row| [visual_width(&row.old_text), visual_width(&row.new_text)])
@@ -356,7 +363,18 @@ impl DiffView {
                         sign_galley,
                         sign_color,
                     );
-                    let job = line_job(&theme, &line.text, self.language, font.clone(), row_h, &[]);
+                    let tokens = match line.kind {
+                        RowKind::Delete => self
+                            .old_highlights
+                            .tokens(line.old_line.unwrap_or(1).saturating_sub(1)),
+                        RowKind::Insert => self
+                            .new_highlights
+                            .tokens(line.new_line.unwrap_or(1).saturating_sub(1)),
+                        RowKind::Equal => self
+                            .new_highlights
+                            .tokens(line.new_line.unwrap_or(1).saturating_sub(1)),
+                    };
+                    let job = line_job(&theme, &line.text, tokens, font.clone(), row_h, &[]);
                     let galley = painter.layout_job(job);
                     painter.galley(
                         egui::Pos2::new(
@@ -450,10 +468,11 @@ impl DiffView {
                         row_h,
                         row.old_line,
                         &row.old_text,
-                        self.language,
                         &theme,
                         font.clone(),
                         !row.old_text.is_empty(),
+                        self.old_highlights
+                            .tokens(row.old_line.unwrap_or(1).saturating_sub(1)),
                     );
                     paint_split_side(
                         ui,
@@ -463,10 +482,11 @@ impl DiffView {
                         row_h,
                         row.new_line,
                         &row.new_text,
-                        self.language,
                         &theme,
                         font.clone(),
                         !row.new_text.is_empty(),
+                        self.new_highlights
+                            .tokens(row.new_line.unwrap_or(1).saturating_sub(1)),
                     );
                 }
             });
@@ -515,10 +535,10 @@ fn paint_split_side(
     row_h: f32,
     line_no: Option<usize>,
     text: &str,
-    language: Language,
     theme: &danmo_ui_core::Theme,
     font: FontId,
     enabled: bool,
+    tokens: &[Token],
 ) {
     if !enabled || text.is_empty() {
         return;
@@ -540,7 +560,7 @@ fn paint_split_side(
             theme.palette.label_quaternary,
         );
     }
-    let job = line_job(theme, text, language, font, row_h, &[]);
+    let job = line_job(theme, text, tokens, font, row_h, &[]);
     let galley = painter.layout_job(job);
     let clipped = painter.with_clip_rect(Rect::from_min_max(
         egui::Pos2::new(side.left() + 38.0, top),

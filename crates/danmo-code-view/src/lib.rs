@@ -5,6 +5,7 @@
 //! not this read-only surface.
 
 pub mod diff;
+mod highlights;
 pub mod syntax;
 
 use std::path::Path;
@@ -18,7 +19,8 @@ use danmo_document_core::{DocumentKind, DocumentMeta, DocumentView, EngineSnapsh
 use danmo_ui_core::{TextRole, Theme};
 use danmo_ui_egui::ThemeExt;
 
-use crate::syntax::{tokenize_line, TokenKind};
+use crate::highlights::{highlight_source, LineHighlights};
+use crate::syntax::TokenKind;
 
 pub use crate::syntax::{Language, Token, TokenKind as SyntaxTokenKind};
 
@@ -51,6 +53,7 @@ pub struct CodeView {
     scroll_to_line: Option<usize>,
     line_count: usize,
     max_columns: f32,
+    highlights: LineHighlights,
 }
 
 impl CodeView {
@@ -76,6 +79,7 @@ impl CodeView {
             scroll_to_line: None,
             line_count: 0,
             max_columns: 0.0,
+            highlights: LineHighlights { lines: Vec::new() },
         };
         view.refresh();
         view
@@ -185,6 +189,7 @@ impl CodeView {
 
     fn refresh(&mut self) {
         self.line_count = self.rope.len_lines();
+        self.highlights = highlight_source(&self.rope.to_string(), self.language);
         self.max_columns = (0..self.line_count)
             .map(|index| visual_width(&self.line_text(index)))
             .fold(0.0_f32, f32::max);
@@ -339,7 +344,7 @@ impl CodeView {
                     let job = line_job(
                         &theme,
                         &self.line_text(index),
-                        self.language,
+                        self.highlights.tokens(index),
                         font.clone(),
                         row_h,
                         &self.line_ranges(index),
@@ -424,12 +429,11 @@ fn is_wide(ch: char) -> bool {
 pub(crate) fn line_job(
     theme: &Theme,
     line: &str,
-    language: Language,
+    tokens: &[crate::syntax::Token],
     font: FontId,
     row_h: f32,
     search: &[(usize, usize)],
 ) -> egui::text::LayoutJob {
-    let tokens = tokenize_line(line, language);
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
 
@@ -441,15 +445,16 @@ pub(crate) fn line_job(
 
     let mut cursor = 0;
     for token in tokens {
-        if token.range.start > cursor {
-            push(cursor, token.range.start, theme.palette.label_secondary);
+        let start = token.range.start.min(line.len());
+        let end = token.range.end.min(line.len());
+        if start >= end || start < cursor {
+            continue;
         }
-        push(
-            token.range.start,
-            token.range.end,
-            token_color(theme, token.kind),
-        );
-        cursor = token.range.end;
+        if start > cursor {
+            push(cursor, start, theme.palette.label_secondary);
+        }
+        push(start, end, token_color(theme, token.kind));
+        cursor = end;
     }
     if cursor < line.len() {
         push(cursor, line.len(), theme.palette.label_secondary);

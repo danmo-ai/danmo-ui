@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — 2026-12-08
+
+- 新增 `danmo-pdf`：hayro 纯 Rust 渲染、连续滚动、缩放 / 适应宽度、缩略图、页级搜索与复制
+- 新增 `danmo-ooxml`、`danmo-word`、`danmo-sheet`、`danmo-slides` 只读 Surface
+- Markdown 支持本地图片解码与纹理缓存
+- 代码与 Diff 接入 tree-sitter（Rust / Go / TypeScript / Python / JSON），保留单行 tokenizer 回退
+- Workbench 接入 PDF / Word / Sheet / Slides 示例与能力 / 策略检查器
+- 新增文档示例资产与 PDF / Office 视觉预览
+
 ## 0.1.0 — 2026-12-07
 
 首个 UI 层切片。

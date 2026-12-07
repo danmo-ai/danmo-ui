@@ -3,8 +3,9 @@
 ## Scope
 
 This repository is the **UI layer only**: design tokens, egui widgets, shell
-components and document surfaces. Agent loop, model catalog, providers and
-product business logic are out of scope.
+components and document surfaces (Markdown, code/diff, PDF, read-only Word /
+Sheet / Slides). Agent loop, model catalog, providers and product business
+logic are out of scope.
 
 ## Commands
 

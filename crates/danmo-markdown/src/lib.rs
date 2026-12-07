@@ -5,9 +5,12 @@
 //! the surface; live image decoding is deliberately left to a follow-up (see
 //! the README roadmap) instead of pretending a remote loader exists.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
 use egui::{
     Align, Color32, CornerRadius, FontFamily, FontId, Label, Layout, ScrollArea, Sense, Stroke,
-    TextEdit, TextFormat, Ui, Vec2,
+    TextEdit, TextFormat, TextureHandle, Ui, Vec2,
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
@@ -36,6 +39,8 @@ pub struct MarkdownView {
     scroll_to_heading: Option<usize>,
     options: MarkdownOptions,
     meta: DocumentMeta,
+    base_dir: Option<PathBuf>,
+    textures: HashMap<String, TextureHandle>,
 }
 
 impl MarkdownView {
@@ -50,7 +55,19 @@ impl MarkdownView {
             scroll_to_heading: None,
             options: MarkdownOptions::default(),
             meta: DocumentMeta::new("markdown", "Markdown", DocumentKind::Markdown),
+            base_dir: None,
+            textures: HashMap::new(),
         }
+    }
+
+    /// Base directory for resolving relative image paths.
+    pub fn with_base_dir(mut self, directory: impl Into<PathBuf>) -> Self {
+        self.base_dir = Some(directory.into());
+        self
+    }
+
+    pub fn base_dir(&self) -> Option<&Path> {
+        self.base_dir.as_deref()
     }
 
     pub fn with_title(source: impl Into<String>, title: impl Into<String>) -> Self {
@@ -167,6 +184,8 @@ impl MarkdownView {
             self.toc.clone(),
             self.scroll_to_heading.take(),
             width,
+            self.base_dir.clone(),
+            std::mem::take(&mut self.textures),
         );
 
         ui.scope(|ui| {
@@ -177,6 +196,7 @@ impl MarkdownView {
             }
         });
         self.search_hits = state.hits;
+        self.textures = std::mem::take(&mut state.textures);
     }
 
     /// Raw Markdown editing. Returns `true` when the text changed.
@@ -282,9 +302,12 @@ struct RenderState {
     quote_depth: usize,
     code: Option<(String, String)>,
     table: Option<TableAccum>,
+    base_dir: Option<PathBuf>,
+    textures: HashMap<String, TextureHandle>,
 }
 
 impl RenderState {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         theme: Theme,
         search: String,
@@ -292,6 +315,8 @@ impl RenderState {
         toc: Vec<TocEntry>,
         scroll_to: Option<usize>,
         width: f32,
+        base_dir: Option<PathBuf>,
+        textures: HashMap<String, TextureHandle>,
     ) -> Self {
         Self {
             search_lower: search.to_lowercase(),
@@ -312,6 +337,8 @@ impl RenderState {
             quote_depth: 0,
             code: None,
             table: None,
+            base_dir,
+            textures,
         }
     }
 
@@ -622,6 +649,15 @@ impl RenderState {
             self.item_prefix = None;
             return;
         }
+        if spans.len() == 1 {
+            if let Some(dest) = spans[0].style.link.clone() {
+                if spans[0].text.starts_with("[图片: ") {
+                    self.render_image_block(ui, &dest, &spans[0].text);
+                    self.item_prefix = None;
+                    return;
+                }
+            }
+        }
         let prefix = self.item_prefix.take();
         let indent = self.lists.len() as f32 * 16.0 + self.quote_depth as f32 * 14.0;
         let response = ui
@@ -796,6 +832,123 @@ impl RenderState {
                     });
             });
         let _ = table.alignments;
+    }
+
+    fn render_image_block(&mut self, ui: &mut Ui, dest: &str, placeholder: &str) {
+        let theme = self.theme;
+        let max_width = (self.width - 40.0).max(160.0);
+        let mut texture = None;
+        let mut error = None;
+
+        if dest.starts_with("http://") || dest.starts_with("https://") {
+            error = Some("远程图片暂不加载".to_owned());
+        } else {
+            let path = match &self.base_dir {
+                Some(directory) => directory.join(dest),
+                None => PathBuf::from(dest),
+            };
+            let bucket = (max_width / 64.0).round().max(1.0) as u32;
+            let key = format!("{}@{}", path.display(), bucket);
+            if let Some(cached) = self.textures.get(&key) {
+                texture = Some(cached.clone());
+            } else if path.is_file() {
+                match image::open(&path) {
+                    Ok(image) => {
+                        let rgba = image.to_rgba8();
+                        let (width, height) = rgba.dimensions();
+                        let scale = (max_width / width as f32).min(1.0);
+                        let resized = if scale < 1.0 {
+                            image::imageops::resize(
+                                &rgba,
+                                (width as f32 * scale).max(1.0) as u32,
+                                (height as f32 * scale).max(1.0) as u32,
+                                image::imageops::FilterType::Triangle,
+                            )
+                        } else {
+                            rgba
+                        };
+                        let color = egui::ColorImage::from_rgba_unmultiplied(
+                            [resized.width() as usize, resized.height() as usize],
+                            resized.as_raw(),
+                        );
+                        let texture_handle = ui.ctx().load_texture(
+                            format!("danmo-md-image-{key}"),
+                            color,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        if self.textures.len() > 32 {
+                            self.textures.clear();
+                        }
+                        self.textures.insert(key, texture_handle.clone());
+                        texture = Some(texture_handle);
+                    }
+                    Err(error_value) => {
+                        error = Some(format!("图片解码失败：{error_value}"));
+                    }
+                }
+            } else {
+                error = Some(format!("图片未找到：{}", path.display()));
+            }
+        }
+
+        if let Some(texture) = texture {
+            let size = texture.resolution_vec2();
+            let width = size.x.min(max_width);
+            let height = size.y * (width / size.x.max(1.0));
+            ui.horizontal_top(|ui| {
+                ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+                ui.image((texture.id(), Vec2::new(width, height)));
+            });
+            if let Some(caption) = placeholder
+                .strip_prefix("[图片: ")
+                .and_then(|value| value.strip_suffix(']'))
+            {
+                if !caption.is_empty() && caption != dest {
+                    ui.add_space(4.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(rich_text(
+                            &theme,
+                            TextRole::Caption,
+                            theme.palette.label_tertiary,
+                            caption,
+                        ));
+                    });
+                }
+            }
+        } else {
+            let message = error.unwrap_or_else(|| "图片不可用".to_owned());
+            egui::Frame::new()
+                .fill(theme.palette.surface_inset)
+                .stroke(Stroke::new(1.0, theme.palette.border_subtle))
+                .corner_radius(CornerRadius::same(theme.radius.control))
+                .inner_margin(egui::Margin::symmetric(14, 12))
+                .show(ui, |ui| {
+                    ui.set_width(max_width);
+                    ui.horizontal(|ui| {
+                        Icon::File.paint(
+                            ui.painter(),
+                            egui::Rect::from_min_size(ui.cursor().min, Vec2::splat(16.0)),
+                            theme.palette.label_tertiary,
+                        );
+                        ui.add_space(22.0);
+                        ui.vertical(|ui| {
+                            ui.label(rich_text(
+                                &theme,
+                                TextRole::Caption,
+                                theme.palette.label_secondary,
+                                placeholder.to_owned(),
+                            ));
+                            ui.label(rich_text(
+                                &theme,
+                                TextRole::Caption,
+                                theme.palette.label_quaternary,
+                                message,
+                            ));
+                        });
+                    });
+                });
+        }
+        ui.add_space(10.0);
     }
 
     fn body_color(&self) -> Color32 {

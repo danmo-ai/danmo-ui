@@ -2,15 +2,17 @@
 
 Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / eframe + wgpu**，正常启动不加载 Chromium。
 
-本仓库只负责 **UI 层**：设计令牌、基础组件、Shell 组件、Markdown / 代码 / Diff 文档界面。Agent Loop、模型目录、协议/方言等引擎内核不在本仓库范围内。
+本仓库只负责 **UI 层**：设计令牌、基础组件、Shell 组件，以及 Markdown / 代码 / Diff / PDF / Office 只读文档界面。Agent Loop、模型目录、协议/方言等引擎内核不在本仓库范围内。
 
 ![组件画廊](docs/screenshots/gallery.png)
 
 ![文档 Workbench](docs/screenshots/workbench.png)
 
+![PDF、Word、Sheet、Slides 只读 Surface](docs/screenshots/surfaces.png)
+
 ## 当前状态
 
-**Phase 0 / Phase 2 基础切片已落地**，可独立构建、运行与测试：
+**Phase 0 / Phase 2 切片已落地**（含 PDF 与 Office 只读 Surface），可独立构建、运行与测试：
 
 - 设计令牌：颜色、字体、间距、圆角、动效，深色 / 浅色主题
 - 基础组件：按钮、图标按钮、文本输入、勾选、开关、下拉、分段、页签
@@ -18,9 +20,13 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 - Shell 组件：Inspector、PrefForm（脏状态跟踪）、CommandPalette（模糊搜索 / 快捷键）
 - 反馈组件：Badge、StatusDot、Notice、Progress、Spinner、Modal / Confirm
 - 文档 Surface：
-  - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮、源码模式
-  - Code：行级虚拟化、行号、语法着色、行选择、搜索、复制
-  - Diff：统一 / 分栏视图、行号、统计、语法着色
+  - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮、源码模式、本地图片
+  - Code：行级虚拟化、行号、tree-sitter 语法着色、行选择、搜索、复制
+  - Diff：统一 / 分栏视图、行号、统计、tree-sitter 语法着色
+  - PDF：纯 Rust 渲染（hayro）、连续滚动、缩放 / 适应宽度、缩略图、页级文本搜索与复制
+  - Word：段落 / 标题 / 加粗 / 列表 / 表格只读预览
+  - Sheet：共享字符串 / 内联字符串 / 数字 / 布尔 / 公式缓存值，虚拟网格与工作表切换
+  - Slides：标题与正文提取、缩略图、16:9 阅读画布
 - 数据保护门：`SavePolicy`（Editable / SaveCopyOnly / ReadOnly）与 Effective Capabilities
 - 中文优先：系统 CJK 字体回退、符号字体回退、中文 IME 使用 egui 原生输入
 - 可访问性：可交互组件提供可访问名称，组件级 kittest 交互测试
@@ -28,11 +34,11 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 尚未进入本仓库的内容：
 
-- PDF Surface
-- Word / Sheet / Slides（等待 WordCraft / GridCraft / DeckCraft 阶段）
-- tree-sitter 增量解析（当前是可替换的轻量 tokenizer）
-- Markdown 图片解码与远程图片（当前显示占位）
+- PDF 几何文本选择（当前提供页级文本搜索 / 复制）
+- Word / Sheet / Slides 基础编辑（等待 WordCraft / GridCraft / DeckCraft 阶段）
+- Markdown 远程图片（本地图片已支持）
 - 完整字符级文本选择、LSP、多光标编辑
+- Windows / Linux 中文 IME 真机矩阵
 
 ## Crates
 
@@ -43,7 +49,12 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 | `danmo-shell-egui` | Inspector、PrefForm、CommandPalette |
 | `danmo-document-core` | 文档宿主协议、能力声明、SavePolicy、不透明快照 |
 | `danmo-markdown` | Markdown 阅读 / 源码编辑 / TOC / 搜索 |
-| `danmo-code-view` | 虚拟化代码查看、语法着色、统一 / 分栏 Diff |
+| `danmo-code-view` | 虚拟化代码查看、tree-sitter 语法着色、统一 / 分栏 Diff |
+| `danmo-pdf` | 纯 Rust PDF 渲染、缩略图、缩放、页级文本搜索 |
+| `danmo-ooxml` | OOXML ZIP 包与 XML / 关系解析共享层 |
+| `danmo-word` | docx 只读 Surface（段落、标题、列表、表格） |
+| `danmo-sheet` | xlsx 只读虚拟网格与工作表 |
+| `danmo-slides` | pptx 只读幻灯片阅读画布 |
 | `danmo-ui` | Facade 与 prelude |
 | `component-gallery` | 组件画廊（示例应用） |
 | `document-workbench` | 文档工作台（示例应用） |

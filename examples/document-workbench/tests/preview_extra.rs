@@ -35,6 +35,30 @@ fn preview_code() {
 
 #[test]
 #[ignore = "renders PNG previews for manual visual review"]
+fn preview_pdf() {
+    render_workbench(3, "preview-pdf.png");
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_word() {
+    render_workbench(4, "preview-word.png");
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_sheet() {
+    render_workbench(5, "preview-sheet.png");
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_slides() {
+    render_workbench(6, "preview-slides.png");
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
 fn preview_diff() {
     use egui_kittest::kittest::Queryable;
 

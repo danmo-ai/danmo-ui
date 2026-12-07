@@ -11,9 +11,12 @@ pub use danmo_document_core::{
     ImportRequest, LoadProgress, LoadState, SavePolicy, Viewport, Zoom,
 };
 pub use danmo_markdown::{MarkdownOptions, MarkdownView, TocEntry};
+pub use danmo_pdf::{PdfDocument, PdfError, PdfFit, PdfView};
+pub use danmo_sheet::{CellValue, SheetView, Workbook};
 pub use danmo_shell_egui::{
     inspector_section, CommandPalette, CommandPaletteState, Inspector, PrefForm, PrefFormState,
 };
+pub use danmo_slides::{Presentation, SlidesView};
 pub use danmo_ui_core::{
     Command, CommandId, CommandRegistry, Icon, Keybinding, Platform, TestId, TextRole, Theme,
     ThemeMode,
@@ -24,6 +27,7 @@ pub use danmo_ui_egui::{
     Select, Spinner, SplitPane, StatusDot, Switch, TabItem, Tabs, TextInput, ThemeExt, Tone,
     TreeItem, TreeState,
 };
+pub use danmo_word::{WordBlock, WordDocument, WordView};
 
 /// Everything needed in a typical application.
 pub mod prelude {
@@ -31,9 +35,10 @@ pub mod prelude {
         apply_theme, inspector_section, install, theme, virtual_list, Badge, Button, ButtonVariant,
         Card, Checkbox, CodeView, Command, CommandId, CommandPalette, CommandPaletteState,
         CommandRegistry, ControlSize, DiffMode, DiffStats, DiffView, Divider, EmptyState, Icon,
-        IconButton, Inspector, Keybinding, Language, ListRow, MarkdownView, Notice, PrefForm,
-        PrefFormState, Progress, Segmented, Select, SplitPane, Switch, TabItem, Tabs, TextInput,
-        TextRole, Theme, ThemeExt, ThemeMode, Tone, TreeItem, TreeState,
+        IconButton, Inspector, Keybinding, Language, ListRow, MarkdownView, Notice, PdfView,
+        PrefForm, PrefFormState, Progress, Segmented, Select, SheetView, SlidesView, SplitPane,
+        Switch, TabItem, Tabs, TextInput, TextRole, Theme, ThemeExt, ThemeMode, Tone, TreeItem,
+        TreeState, WordView,
     };
 }
 
@@ -42,6 +47,10 @@ pub mod prelude {
 pub use danmo_code_view as code_view;
 pub use danmo_document_core as document;
 pub use danmo_markdown as markdown;
+pub use danmo_pdf as pdf;
+pub use danmo_sheet as sheet;
 pub use danmo_shell_egui as shell;
+pub use danmo_slides as slides;
 pub use danmo_ui_core as core;
 pub use danmo_ui_egui as widgets;
+pub use danmo_word as word;

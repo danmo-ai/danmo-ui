@@ -1,0 +1,12 @@
+[package]
+name = "danmo-ooxml"
+description = "OOXML package and XML helpers for Danmo document surfaces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+zip.workspace = true
+quick-xml.workspace = true

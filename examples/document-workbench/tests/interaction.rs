@@ -61,6 +61,41 @@ fn search_reports_hits() {
     harness.step();
     let guard = app.borrow();
     let app = guard.as_ref().unwrap();
-    println!("query={:?} hits={}", app.search_query(), app.search_hits());
     assert!(app.search_hits() > 0);
+}
+
+#[test]
+fn sheet_tabs_switch_worksheets() {
+    let (mut harness, app) = harness();
+    harness.step();
+    harness.step();
+    app.borrow_mut().as_mut().expect("workbench").open_doc(5);
+    harness.step();
+    harness.step();
+    assert_eq!(app.borrow().as_ref().unwrap().sheet_active(), 0);
+
+    harness.get_by_label("季度数据").click();
+    harness.step();
+    harness.step();
+    assert_eq!(app.borrow().as_ref().unwrap().sheet_active(), 1);
+}
+
+#[test]
+fn pdf_search_finds_pages() {
+    let (mut harness, app) = harness();
+    harness.step();
+    harness.step();
+    app.borrow_mut().as_mut().expect("workbench").open_doc(3);
+    harness.step();
+    harness.step();
+
+    let search = harness.get_by_role(Role::TextInput);
+    search.click();
+    harness.step();
+    harness
+        .get_by_role(Role::TextInput)
+        .type_text("DANMO-UI-PDF-SEARCH-TOKEN");
+    harness.step();
+    harness.step();
+    assert!(app.borrow().as_ref().unwrap().pdf_search_hits() > 0);
 }
