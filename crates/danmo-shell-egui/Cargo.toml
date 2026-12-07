@@ -1,0 +1,13 @@
+[package]
+name = "danmo-shell-egui"
+description = "Desktop shell components: inspector, preferences and command palette"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+danmo-ui-core.workspace = true
+danmo-ui-egui.workspace = true
+egui.workspace = true

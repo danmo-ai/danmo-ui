@@ -1,0 +1,988 @@
+//! Document workbench: Markdown, code, diff and policy-gated surfaces.
+
+use danmo_ui::egui::{
+    self, Align, Align2, Context, CornerRadius, Id, Key, Layout, Margin, Modifiers, RichText,
+    ScrollArea, Sense, Stroke, Vec2,
+};
+use danmo_ui::prelude::*;
+use danmo_ui::{DocumentCapabilities, SavePolicy};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SurfaceKind {
+    Markdown,
+    Code,
+    Diff,
+    Office,
+    Legacy,
+}
+
+struct DocInfo {
+    id: &'static str,
+    title: &'static str,
+    kind: &'static str,
+    path: &'static str,
+    surface: SurfaceKind,
+    policy: SavePolicy,
+    capabilities: DocumentCapabilities,
+    icon: Icon,
+}
+
+pub struct Workbench {
+    mode: ThemeMode,
+    active: usize,
+    docs: Vec<DocInfo>,
+    tree: TreeState,
+    palette: CommandPaletteState,
+    commands: CommandRegistry,
+    toast: Option<(String, f64)>,
+    inspector_open: bool,
+    toc_open: bool,
+    source_mode: bool,
+    search: String,
+    search_focus: bool,
+    markdown: MarkdownView,
+    code: CodeView,
+    diff: DiffView,
+}
+
+impl Workbench {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        Self::new_headless(&cc.egui_ctx)
+    }
+
+    /// Construct without an eframe creation context (tests, previews).
+    pub fn new_headless(ctx: &egui::Context) -> Self {
+        danmo_ui_egui::install(ctx);
+        let docs = vec![
+            DocInfo {
+                id: "refactor",
+                title: "重构方案摘要.md",
+                kind: "Markdown",
+                path: "docs/refactor/ui-layer.md",
+                surface: SurfaceKind::Markdown,
+                policy: SavePolicy::Editable,
+                capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Markdown),
+                icon: Icon::FileText,
+            },
+            DocInfo {
+                id: "runtime",
+                title: "runtime.rs",
+                kind: "Rust",
+                path: "native/crates/danmo-agent/runtime.rs",
+                surface: SurfaceKind::Code,
+                policy: SavePolicy::ReadOnly,
+                capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Code {
+                    language: "Rust".into(),
+                }),
+                icon: Icon::Code,
+            },
+            DocInfo {
+                id: "diff",
+                title: "变更审查 · tool.rs",
+                kind: "Diff",
+                path: "native/crates/danmo-agent/tool.rs",
+                surface: SurfaceKind::Diff,
+                policy: SavePolicy::ReadOnly,
+                capabilities: DocumentCapabilities::READ_ONLY,
+                icon: Icon::GitBranch,
+            },
+            DocInfo {
+                id: "deck",
+                title: "季度汇报.pptx",
+                kind: "Slides",
+                path: "assets/deck/q4.pptx",
+                surface: SurfaceKind::Office,
+                policy: SavePolicy::SaveCopyOnly,
+                capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Slides),
+                icon: Icon::PanelRight,
+            },
+            DocInfo {
+                id: "legacy",
+                title: "legacy.usheet.json",
+                kind: "Univer IR",
+                path: "archive/legacy.usheet.json",
+                surface: SurfaceKind::Legacy,
+                policy: SavePolicy::ReadOnly,
+                capabilities: DocumentCapabilities::READ_ONLY,
+                icon: Icon::File,
+            },
+        ];
+        let mut tree = TreeState::new();
+        tree.expand_all(&tree_items());
+        let mut workbench = Self {
+            mode: ThemeMode::Dark,
+            active: 0,
+            docs,
+            tree,
+            palette: CommandPaletteState::new(),
+            commands: CommandRegistry::new(),
+            toast: None,
+            inspector_open: true,
+            toc_open: true,
+            source_mode: false,
+            search: String::new(),
+            search_focus: false,
+            markdown: MarkdownView::with_title(MARKDOWN_SOURCE, "重构方案摘要.md"),
+            code: CodeView::new(CODE_SOURCE, Language::Rust).font_size(12.5),
+            diff: DiffView::new(DIFF_OLD, DIFF_NEW, Language::Rust),
+        };
+        workbench.build_commands();
+        workbench
+    }
+
+    fn build_commands(&mut self) {
+        self.commands
+            .register(Command::new("doc.refactor", "打开：重构方案摘要").category("文档"))
+            .register(Command::new("doc.runtime", "打开：runtime.rs").category("文档"))
+            .register(Command::new("doc.diff", "打开：变更审查").category("文档"))
+            .register(Command::new("doc.deck", "打开：季度汇报.pptx").category("文档"))
+            .register(Command::new("doc.legacy", "打开：legacy.usheet.json").category("文档"))
+            .register(
+                Command::new("view.toc", "切换目录")
+                    .category("视图")
+                    .keyword("toc outline"),
+            )
+            .register(Command::new("view.source", "切换 Markdown 源码 / 预览").category("视图"))
+            .register(Command::new("view.inspector", "切换检查器").category("视图"))
+            .register(Command::new("theme.toggle", "切换深色 / 浅色主题").category("外观"))
+            .register(Command::new("doc.export", "另存副本").category("文件"))
+            .register(Command::new("search.focus", "在文档中搜索").category("查找"));
+    }
+
+    fn set_mode(&mut self, ctx: &Context, mode: ThemeMode) {
+        self.mode = mode;
+        danmo_ui_egui::apply_theme(ctx, &Theme::for_mode(mode));
+    }
+
+    fn notify(&mut self, ctx: &Context, text: impl Into<String>) {
+        self.toast = Some((text.into(), ctx.input(|input| input.time)));
+    }
+
+    fn doc(&self) -> &DocInfo {
+        &self.docs[self.active.min(self.docs.len() - 1)]
+    }
+
+    pub fn active_doc(&self) -> usize {
+        self.active
+    }
+
+    pub fn theme_mode(&self) -> ThemeMode {
+        self.mode
+    }
+
+    pub fn open_doc(&mut self, index: usize) {
+        self.active = index.min(self.docs.len() - 1);
+        self.search.clear();
+        self.markdown.set_search("");
+        self.code.set_search("");
+        self.source_mode = false;
+        self.toc_open = true;
+    }
+
+    fn handle_command(&mut self, ctx: &Context, id: &CommandId) {
+        match id.as_str() {
+            "doc.refactor" => self.open_doc(0),
+            "doc.runtime" => self.open_doc(1),
+            "doc.diff" => self.open_doc(2),
+            "doc.deck" => self.open_doc(3),
+            "doc.legacy" => self.open_doc(4),
+            "view.toc" => self.toc_open = !self.toc_open,
+            "view.source" => self.source_mode = !self.source_mode,
+            "view.inspector" => self.inspector_open = !self.inspector_open,
+            "theme.toggle" => {
+                let mode = self.mode.toggled();
+                self.set_mode(ctx, mode);
+            }
+            "search.focus" => self.search_focus = true,
+            "doc.export" => {
+                let title = self.doc().title;
+                if self.doc().policy.allows_export() {
+                    self.notify(ctx, format!("已导出副本：{title} (copy)"));
+                } else {
+                    self.notify(ctx, "该文档为只读，禁止导出".to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn sync_search(&mut self) {
+        self.markdown.set_search(self.search.clone());
+        self.code.set_search(self.search.clone());
+    }
+
+    pub fn search_query(&self) -> &str {
+        &self.search
+    }
+
+    pub fn search_hits(&self) -> usize {
+        match self.doc().surface {
+            SurfaceKind::Markdown => self.markdown.search_hits(),
+            SurfaceKind::Code => self.code.search_hits(),
+            SurfaceKind::Diff => 0,
+            _ => 0,
+        }
+    }
+
+    fn show_toast(&mut self, ctx: &Context) {
+        let Some((text, started)) = self.toast.clone() else {
+            return;
+        };
+        let now = ctx.input(|input| input.time);
+        if now - started > 2.4 {
+            self.toast = None;
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        egui::Area::new(Id::unique("workbench-toast"))
+            .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -44.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                let theme = theme(ctx);
+                egui::Frame::new()
+                    .fill(theme.palette.bg_elevated)
+                    .stroke(Stroke::new(1.0, theme.palette.border))
+                    .corner_radius(CornerRadius::same(theme.radius.control))
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 8],
+                        blur: 24,
+                        spread: 0,
+                        color: theme.palette.shadow,
+                    })
+                    .inner_margin(Margin::symmetric(6, 2))
+                    .show(ui, |ui| {
+                        Notice::success(&text).show(ui);
+                    });
+            });
+    }
+}
+
+impl Workbench {
+    pub fn show_ui(&mut self, root: &mut egui::Ui) {
+        let ctx = root.ctx().clone();
+        let ctx = &ctx;
+        if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::K)) {
+            self.palette.toggle();
+        }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::F)) {
+            self.search_focus = true;
+        }
+        let registry = self.commands.clone();
+        if let Some(id) = CommandPalette::new(&mut self.palette).show(ctx, &registry) {
+            self.handle_command(ctx, &id);
+        }
+
+        let theme = Theme::for_mode(self.mode);
+        let palette = theme.palette;
+
+        egui::Panel::top("wb-top")
+            .exact_size(52.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.bg_base)
+                    .inner_margin(Margin::symmetric(14, 0)),
+            )
+            .show(root, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(8), palette.accent);
+                    Icon::FileText.paint_with(
+                        ui.painter(),
+                        rect.shrink(5.0),
+                        Stroke::new(1.6, palette.label_on_accent),
+                    );
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new("Danmo Workbench")
+                            .size(14.0)
+                            .strong()
+                            .color(palette.label_primary),
+                    );
+                    ui.label(
+                        RichText::new("/")
+                            .size(13.0)
+                            .color(palette.label_quaternary),
+                    );
+                    ui.label(
+                        RichText::new("文档 Surface")
+                            .size(13.0)
+                            .color(palette.label_tertiary),
+                    );
+                    ui.add_space(8.0);
+                    Badge::new("只读优先")
+                        .tone(Tone::Warning)
+                        .bordered(false)
+                        .show(ui);
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if Button::new("命令")
+                            .icon(Icon::Command)
+                            .shortcut(Keybinding::key(Key::K).command())
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.palette.open();
+                        }
+                        ui.add_space(4.0);
+                        let (icon, label) = if self.mode.is_dark() {
+                            (Icon::Sun, "切换到浅色")
+                        } else {
+                            (Icon::Moon, "切换到深色")
+                        };
+                        if IconButton::new(icon, label).show(ui).clicked() {
+                            let mode = self.mode.toggled();
+                            self.set_mode(ctx, mode);
+                        }
+                        ui.add_space(4.0);
+                        if IconButton::new(Icon::PanelRight, "切换检查器")
+                            .selected(self.inspector_open)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.inspector_open = !self.inspector_open;
+                        }
+                    });
+                });
+            });
+
+        egui::Panel::top("wb-toolbar")
+            .exact_size(46.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.bg_page)
+                    .inner_margin(Margin::symmetric(10, 0)),
+            )
+            .show(root, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let items: Vec<TabItem> = self
+                        .docs
+                        .iter()
+                        .map(|doc| {
+                            let mut item = TabItem::new(doc.title).icon(doc.icon);
+                            if doc.id == "diff" {
+                                item = item.badge(format!("+{}", self.diff.stats().additions));
+                            }
+                            item
+                        })
+                        .collect();
+                    let mut tab = self.active;
+                    if Tabs::new("wb-tabs", &mut tab, &items).show(ui).changed() {
+                        self.open_doc(tab);
+                    }
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if matches!(self.doc().surface, SurfaceKind::Markdown) {
+                            let label = if self.source_mode { "预览" } else { "源码" };
+                            if Button::new(label)
+                                .icon(if self.source_mode {
+                                    Icon::FileText
+                                } else {
+                                    Icon::Code
+                                })
+                                .size(ControlSize::Small)
+                                .selected(self.source_mode)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.source_mode = !self.source_mode;
+                            }
+                        }
+                        let search_frame = egui::Frame::new()
+                            .fill(palette.fill_secondary)
+                            .stroke(Stroke::new(1.0, palette.border_subtle))
+                            .corner_radius(CornerRadius::same(theme.radius.input))
+                            .inner_margin(Margin::symmetric(8, 4));
+                        let mut clear = false;
+                        search_frame.show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                Icon::Search.paint(
+                                    ui.painter(),
+                                    egui::Rect::from_min_size(ui.cursor().min, Vec2::splat(13.0)),
+                                    palette.label_tertiary,
+                                );
+                                ui.add_space(18.0);
+                                let response = ui.add(
+                                    egui::TextEdit::singleline(&mut self.search)
+                                        .id(Id::unique("wb-search"))
+                                        .frame(egui::Frame::NONE)
+                                        .hint_text("搜索文档…")
+                                        .desired_width(170.0)
+                                        .margin(Vec2::ZERO)
+                                        .text_color(palette.label_primary)
+                                        .font(theme.font_id(TextRole::Body)),
+                                );
+                                if response.changed() {
+                                    self.sync_search();
+                                }
+                                if !self.search.is_empty()
+                                    && IconButton::new(Icon::Close, "清除搜索")
+                                        .size(ControlSize::Small)
+                                        .show(ui)
+                                        .clicked()
+                                {
+                                    clear = true;
+                                }
+                            });
+                        });
+                        if clear {
+                            self.search.clear();
+                            self.sync_search();
+                        }
+                        if self.search_focus {
+                            ui.memory_mut(|memory| memory.request_focus(Id::unique("wb-search")));
+                            self.search_focus = false;
+                        }
+                        if !self.search.is_empty() {
+                            ui.add_space(4.0);
+                            Badge::new(format!("{} 处匹配", self.search_hits()))
+                                .tone(if self.search_hits() > 0 {
+                                    Tone::Accent
+                                } else {
+                                    Tone::Neutral
+                                })
+                                .show(ui);
+                        }
+                        if matches!(self.doc().surface, SurfaceKind::Markdown)
+                            && IconButton::new(Icon::List, "切换目录")
+                                .selected(self.toc_open)
+                                .show(ui)
+                                .clicked()
+                        {
+                            self.toc_open = !self.toc_open;
+                        }
+                    });
+                });
+            });
+
+        egui::Panel::left("wb-files")
+            .exact_size(250.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.bg_base)
+                    .inner_margin(Margin::symmetric(10, 12)),
+            )
+            .show(root, |ui| {
+                ui.label(
+                    RichText::new("工作区")
+                        .size(12.0)
+                        .color(palette.label_tertiary),
+                );
+                ui.add_space(6.0);
+                let items = tree_items();
+                let mut selected = Some(self.doc().id.to_owned());
+                if let Some(clicked) = self.tree.show(ui, &items, &mut selected) {
+                    if let Some(index) = self.docs.iter().position(|doc| doc.id == clicked) {
+                        self.open_doc(index);
+                    }
+                }
+                ui.add_space(12.0);
+                Divider::tight().show(ui);
+                ui.label(
+                    RichText::new("最近")
+                        .size(12.0)
+                        .color(palette.label_tertiary),
+                );
+                ui.add_space(4.0);
+                for index in 0..self.docs.len() {
+                    let (title, kind, icon) = {
+                        let doc = &self.docs[index];
+                        (doc.title, doc.kind, doc.icon)
+                    };
+                    if ListRow::new(title)
+                        .icon(icon)
+                        .trailing(kind)
+                        .selected(index == self.active)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.open_doc(index);
+                    }
+                }
+
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    ui.add_space(8.0);
+                    Notice::warning("只读优先")
+                        .body("Office 与旧 IR 不自动覆盖原文件。")
+                        .show(ui);
+                });
+            });
+
+        if self.inspector_open {
+            egui::Panel::right("wb-inspector")
+                .exact_size(300.0)
+                .resizable(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(palette.bg_base)
+                        .inner_margin(Margin::symmetric(14, 12)),
+                )
+                .show(root, |ui| {
+                    ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            self.inspector(ui);
+                        });
+                });
+        }
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(palette.bg_page))
+            .show(root, |ui| match self.doc().surface {
+                SurfaceKind::Markdown => {
+                    ScrollArea::vertical()
+                        .id_salt("wb-markdown-scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.add_space(18.0);
+                            ui.horizontal_top(|ui| {
+                                ui.add_space(30.0);
+                                ui.vertical(|ui| {
+                                    ui.set_max_width(760.0_f32.min(ui.available_width() - 30.0));
+                                    if self.source_mode {
+                                        self.markdown.show_source(ui);
+                                    } else {
+                                        self.markdown.show(ui);
+                                    }
+                                    ui.add_space(60.0);
+                                });
+                            });
+                        });
+                }
+                SurfaceKind::Code => {
+                    self.code.show(ui);
+                }
+                SurfaceKind::Diff => {
+                    ui.add_space(10.0);
+                    ui.horizontal_top(|ui| {
+                        ui.add_space(14.0);
+                        ui.vertical(|ui| {
+                            ui.set_max_width(ui.available_width() - 28.0);
+                            self.diff.show(ui);
+                        });
+                    });
+                }
+                SurfaceKind::Office => {
+                    self.office_surface(ui);
+                }
+                SurfaceKind::Legacy => {
+                    self.legacy_surface(ui);
+                }
+            });
+
+        egui::Panel::bottom("wb-status")
+            .exact_size(26.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.bg_base)
+                    .inner_margin(Margin::symmetric(12, 0)),
+            )
+            .show(root, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let doc = self.doc();
+                    ui.label(
+                        RichText::new(doc.path)
+                            .size(11.0)
+                            .color(palette.label_tertiary),
+                    );
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new(doc.kind)
+                            .size(11.0)
+                            .color(palette.label_quaternary),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "搜索 {} · 命中 {}",
+                                if self.search.is_empty() {
+                                    "—"
+                                } else {
+                                    self.search.as_str()
+                                },
+                                self.search_hits()
+                            ))
+                            .size(11.0)
+                            .color(palette.label_tertiary),
+                        );
+                        ui.add_space(12.0);
+                        ui.label(RichText::new("加载完成").size(11.0).color(palette.success));
+                    });
+                });
+            });
+
+        self.show_toast(ctx);
+    }
+}
+
+impl eframe::App for Workbench {
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show_ui(root);
+    }
+}
+
+impl Workbench {
+    fn inspector(&mut self, ui: &mut egui::Ui) {
+        let doc = self.doc();
+        let title = doc.title;
+        let kind = doc.kind;
+        let path = doc.path;
+        let policy = doc.policy;
+        let capabilities = doc.capabilities;
+        let surface = doc.surface;
+        let doc_id = doc.id;
+        Inspector::new(title).subtitle(kind).show(ui, |ui| {
+            inspector_section(ui, "meta", "元数据", |ui| {
+                danmo_ui_egui::layout::property_row(ui, "路径", path);
+                danmo_ui_egui::layout::property_row(ui, "类型", kind);
+                danmo_ui_egui::layout::property_row(ui, "ID", doc_id);
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    Badge::new(policy.label())
+                        .tone(match policy {
+                            SavePolicy::Editable => Tone::Success,
+                            SavePolicy::SaveCopyOnly => Tone::Warning,
+                            SavePolicy::ReadOnly => Tone::Neutral,
+                        })
+                        .show(ui);
+                    Badge::new(if capabilities.read {
+                        "可读取"
+                    } else {
+                        "不可读取"
+                    })
+                    .tone(Tone::Accent)
+                    .show(ui);
+                });
+            });
+
+            inspector_section(ui, "caps", "能力与写回策略", |ui| {
+                let caps = [
+                    ("读取", capabilities.read),
+                    ("编辑", capabilities.edit),
+                    ("保存", capabilities.save),
+                    ("另存", capabilities.save_copy),
+                    ("搜索", capabilities.search),
+                    ("选择", capabilities.selection),
+                    ("目录", capabilities.toc),
+                ];
+                ui.horizontal_wrapped(|ui| {
+                    for (label, enabled) in caps {
+                        Badge::new(label)
+                            .tone(if enabled {
+                                Tone::Success
+                            } else {
+                                Tone::Neutral
+                            })
+                            .bordered(enabled)
+                            .show(ui);
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let save = Button::primary("保存")
+                        .icon(Icon::Check)
+                        .enabled(capabilities.save && policy == SavePolicy::Editable)
+                        .show(ui);
+                    if save.clicked() {
+                        self.notify(ui.ctx(), format!("已保存：{title}"));
+                    }
+                    if save.hovered() && policy != SavePolicy::Editable {
+                        ui.label(
+                            RichText::new("策略不允许写回")
+                                .size(11.0)
+                                .color(theme(ui.ctx()).palette.label_quaternary),
+                        );
+                    }
+                    if Button::new("另存副本")
+                        .icon(Icon::Copy)
+                        .enabled(capabilities.export && policy.allows_export())
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.notify(ui.ctx(), format!("已导出副本：{title}"));
+                    }
+                });
+            });
+
+            if surface == SurfaceKind::Markdown {
+                inspector_section(ui, "toc", "目录", |ui| {
+                    if self.toc_open {
+                        if let Some(index) = self.markdown.show_toc(ui) {
+                            self.notify(ui.ctx(), format!("跳转到标题 #{}", index + 1));
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new("目录已隐藏")
+                                .size(12.0)
+                                .color(theme(ui.ctx()).palette.label_quaternary),
+                        );
+                    }
+                });
+            }
+
+            if surface == SurfaceKind::Diff {
+                inspector_section(ui, "diff", "变更统计", |ui| {
+                    let stats = self.diff.stats();
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "新增",
+                        &format!("+{}", stats.additions),
+                    );
+                    danmo_ui_egui::layout::property_row(
+                        ui,
+                        "删除",
+                        &format!("-{}", stats.deletions),
+                    );
+                });
+            }
+
+            inspector_section(ui, "search", "查找", |ui| {
+                danmo_ui_egui::layout::property_row(
+                    ui,
+                    "查询",
+                    if self.search.is_empty() {
+                        "—"
+                    } else {
+                        self.search.as_str()
+                    },
+                );
+                danmo_ui_egui::layout::property_row(ui, "命中", &self.search_hits().to_string());
+            });
+
+            inspector_section(ui, "agent", "Agent 审查流程", |ui| {
+                Notice::info("修改前快照")
+                    .body("Agent 只能编辑 Editable 文档；提交前创建 pre-turn snapshot。")
+                    .show(ui);
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    Badge::new("keep").tone(Tone::Success).show(ui);
+                    Badge::new("revert").tone(Tone::Warning).show(ui);
+                    Badge::new("accept").tone(Tone::Accent).show(ui);
+                });
+            });
+        });
+    }
+
+    fn office_surface(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        ui.add_space(24.0);
+        ui.horizontal_top(|ui| {
+            ui.add_space(28.0);
+            ui.vertical(|ui| {
+                ui.set_max_width(760.0_f32.min(ui.available_width() - 28.0));
+                Notice::warning("Office Surface 尚未接入")
+                    .body("按方案，Word / Sheet / Slides 分别实现，不引入 Univer / OnlyOffice 兜底。当前只演示数据保护门。")
+                    .show(ui);
+                ui.add_space(14.0);
+                Card::new().title("安全策略").show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        Badge::new("SaveCopyOnly").tone(Tone::Warning).show(ui);
+                        Badge::new("禁止自动覆盖").tone(Tone::Danger).show(ui);
+                    });
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new("只开放已验证的基础能力；存在内容丢失风险时不允许写回原文件。")
+                            .size(12.0)
+                            .color(theme.palette.label_tertiary),
+                    );
+                    ui.add_space(12.0);
+                    if Button::primary("另存副本")
+                        .icon(Icon::Copy)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.notify(ui.ctx(), "已导出副本：季度汇报 (copy).pptx");
+                    }
+                });
+                ui.add_space(18.0);
+                EmptyState::new(Icon::PanelRight, "预览引擎将在 Office 阶段接入")
+                    .description("届时开放幻灯片缩略图、增删排序与基础文本/图片/形状编辑。")
+                    .show(ui);
+            });
+        });
+    }
+
+    fn legacy_surface(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        ui.add_space(24.0);
+        ui.horizontal_top(|ui| {
+            ui.add_space(28.0);
+            ui.vertical(|ui| {
+                ui.set_max_width(760.0_f32.min(ui.available_width() - 28.0));
+                Notice::danger("无法安全读取旧 Univer IR")
+                    .body("该文件不在本阶段迁移范围内。原文件保持不变，并生成明确报告；不会为读取遗留格式重新引入 Univer 运行时。")
+                    .show(ui);
+                ui.add_space(14.0);
+                Card::new().title("迁移建议").show(ui, |ui| {
+                    ui.label(
+                        RichText::new("• 能迁移的内容转换为对应 OOXML 与快照\n• 无法可靠迁移的内容保留原文件并记录原因\n• Markdown、CSV、源码和普通媒体保持原路径与格式")
+                            .size(12.0)
+                            .color(theme.palette.label_secondary),
+                    );
+                });
+                ui.add_space(18.0);
+                EmptyState::new(Icon::Alert, "已进入只读保护")
+                    .description("原始文件、快照与导出副本分开管理。")
+                    .action("查看迁移报告")
+                    .show(ui);
+            });
+        });
+    }
+}
+
+fn tree_items() -> Vec<TreeItem> {
+    vec![
+        TreeItem::new("docs", "docs")
+            .icon(Icon::Folder)
+            .child(TreeItem::new("refactor", "重构方案摘要.md").icon(Icon::FileText)),
+        TreeItem::new("native", "native").icon(Icon::Folder).child(
+            TreeItem::new("crates", "crates")
+                .icon(Icon::Folder)
+                .child(TreeItem::new("runtime", "runtime.rs").icon(Icon::Code))
+                .child(TreeItem::new("diff", "变更审查 · tool.rs").icon(Icon::GitBranch)),
+        ),
+        TreeItem::new("assets", "assets")
+            .icon(Icon::Folder)
+            .child(TreeItem::new("deck", "季度汇报.pptx").icon(Icon::PanelRight)),
+        TreeItem::new("archive", "archive")
+            .icon(Icon::Folder)
+            .child(TreeItem::new("legacy", "legacy.usheet.json").icon(Icon::File)),
+    ]
+}
+
+const MARKDOWN_SOURCE: &str = r##"# danmo-work UI 层重构
+
+> 目标：Native 优先，正常启动不加载 Chromium。本文只描述 **UI 层**，Agent 引擎内核不在本阶段范围。
+
+当前桌面端仍是 Vue + Tauri。新的 Native 工作流从设计令牌与只读文档开始，逐阶段替换，而不是一次性重写。
+
+## 背景与边界
+
+- 保留 Go 控制面、Turn Log、工具系统与渠道
+- 新建 Native UI 层，复用同一套 Token
+- 文档组件分别实现，不构建万能文档模型
+- 同时迁移 UI 与 Agent Loop 会显著增加定位成本
+
+### 迁移顺序
+
+1. 设计令牌与基础组件
+2. Markdown / PDF / 代码查看
+3. 会话、Composer、File Stage
+4. Office 只读与基础编辑
+
+## 接口边界
+
+| 层 | 负责 | 不负责 |
+|---|---|---|
+| danmo-ui | Token、组件、文档 Surface | 会话、业务数据 |
+| danmo-work | 产品界面与文件工作流 | 通用 UI 组件 |
+| danmo-agent | Agent Loop 与模型协议 | 产品 UI |
+
+## 文档宿主协议
+
+宿主只统一生命周期、能力声明、不透明快照与数据保护门：
+
+```rust
+pub struct DocumentMeta {
+    pub id: DocumentId,
+    pub kind: DocumentKind,
+    pub save_policy: SavePolicy,
+    pub capabilities: DocumentCapabilities,
+}
+```
+
+对于无法安全写回的文档，只允许阅读或另存副本：
+
+- [x] 只读模式阻止覆盖
+- [x] SaveCopyOnly 允许导出
+- [ ] Office 基础编辑（下一阶段）
+
+## 中文与 IME
+
+Native UI 必须默认加载系统 CJK 字体，否则所有中文都会显示为方块。输入法候选框、焦点与滚动区域需要在 Windows、macOS、Linux 分别验收。
+
+[查看完整重构方案](https://example.com/plan)  ·  ![架构图](architecture.png)
+"##;
+
+const CODE_SOURCE: &str = r#"//! Minimal run state machine for the native agent runtime.
+
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunState {
+    Idle,
+    Streaming { step: usize },
+    WaitingApproval { tool: String },
+    Executing { tool: String },
+    Done,
+    Cancelled,
+    Failed { reason: String },
+}
+
+pub struct RunContext {
+    pub run_id: String,
+    pub model: String,
+    pub started_at: Instant,
+    pub budget_tokens: usize,
+}
+
+impl RunContext {
+    pub fn new(run_id: impl Into<String>, model: impl Into<String>) -> Self {
+        Self {
+            run_id: run_id.into(),
+            model: model.into(),
+            started_at: Instant::now(),
+            budget_tokens: 120_000,
+        }
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        self.started_at.elapsed()
+    }
+}
+
+pub fn classify(tool: &str, read_only: bool) -> RunState {
+    if read_only {
+        RunState::Executing { tool: tool.to_owned() }
+    } else {
+        RunState::WaitingApproval { tool: tool.to_owned() }
+    }
+}
+
+pub fn budget_exhausted(used: usize, budget: usize) -> bool {
+    used >= budget
+}
+
+fn main() {
+    let context = RunContext::new("run-128", "claude-sonnet-4.6");
+    let state = classify("read_file", true);
+    println!("{} {:?} {:?}", context.run_id, state, context.elapsed());
+}
+"#;
+
+const DIFF_OLD: &str = r#"pub fn classify(tool: &str) -> RunState {
+    RunState::Executing { tool: tool.to_owned() }
+}
+
+pub fn budget_exhausted(used: usize) -> bool {
+    used > 100_000
+}
+"#;
+
+const DIFF_NEW: &str = r#"pub fn classify(tool: &str, read_only: bool) -> RunState {
+    if read_only {
+        RunState::Executing { tool: tool.to_owned() }
+    } else {
+        RunState::WaitingApproval { tool: tool.to_owned() }
+    }
+}
+
+pub fn budget_exhausted(used: usize, budget: usize) -> bool {
+    used >= budget
+}
+
+pub fn remaining(used: usize, budget: usize) -> usize {
+    budget.saturating_sub(used)
+}
+"#;

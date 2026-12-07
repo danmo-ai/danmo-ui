@@ -1,0 +1,47 @@
+//! Facade for the Danmo native design system.
+//!
+//! Applications normally depend on this crate and import the prelude.
+
+pub use egui;
+
+pub use danmo_code_view::{CodeView, DiffMode, DiffStats, DiffView, Language};
+pub use danmo_document_core::{
+    DocumentCapabilities, DocumentError, DocumentId, DocumentKind, DocumentMeta, DocumentSource,
+    DocumentView, EngineSnapshot, ExportFormat, ExportProgress, ExportRequest, HostFocus, HostIme,
+    ImportRequest, LoadProgress, LoadState, SavePolicy, Viewport, Zoom,
+};
+pub use danmo_markdown::{MarkdownOptions, MarkdownView, TocEntry};
+pub use danmo_shell_egui::{
+    inspector_section, CommandPalette, CommandPaletteState, Inspector, PrefForm, PrefFormState,
+};
+pub use danmo_ui_core::{
+    Command, CommandId, CommandRegistry, Icon, Keybinding, Platform, TestId, TextRole, Theme,
+    ThemeMode,
+};
+pub use danmo_ui_egui::{
+    apply_theme, install, theme, virtual_list, Badge, Button, ButtonVariant, Card, Checkbox,
+    ControlSize, Dialog, Divider, EmptyState, IconButton, ListRow, Notice, Progress, Segmented,
+    Select, Spinner, SplitPane, StatusDot, Switch, TabItem, Tabs, TextInput, ThemeExt, Tone,
+    TreeItem, TreeState,
+};
+
+/// Everything needed in a typical application.
+pub mod prelude {
+    pub use crate::{
+        apply_theme, inspector_section, install, theme, virtual_list, Badge, Button, ButtonVariant,
+        Card, Checkbox, CodeView, Command, CommandId, CommandPalette, CommandPaletteState,
+        CommandRegistry, ControlSize, DiffMode, DiffStats, DiffView, Divider, EmptyState, Icon,
+        IconButton, Inspector, Keybinding, Language, ListRow, MarkdownView, Notice, PrefForm,
+        PrefFormState, Progress, Segmented, Select, SplitPane, Switch, TabItem, Tabs, TextInput,
+        TextRole, Theme, ThemeExt, ThemeMode, Tone, TreeItem, TreeState,
+    };
+}
+
+/// Document crates, re-exported so products do not depend on each surface
+/// crate directly.
+pub use danmo_code_view as code_view;
+pub use danmo_document_core as document;
+pub use danmo_markdown as markdown;
+pub use danmo_shell_egui as shell;
+pub use danmo_ui_core as core;
+pub use danmo_ui_egui as widgets;

@@ -1,0 +1,47 @@
+# AGENTS.md — danmo-ui
+
+## Scope
+
+This repository is the **UI layer only**: design tokens, egui widgets, shell
+components and document surfaces. Agent loop, model catalog, providers and
+product business logic are out of scope.
+
+## Commands
+
+```bash
+cargo run -p component-gallery
+cargo run -p document-workbench
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+Visual previews (require wgpu):
+
+```bash
+cargo test -p component-gallery --test preview -- --ignored --nocapture
+cargo test -p component-gallery --test preview_extra -- --ignored --nocapture
+cargo test -p document-workbench --test preview -- --ignored --nocapture
+cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
+```
+
+## Boundaries
+
+- `danmo-ui-core` owns all tokens. Never hardcode colours or font sizes in widgets.
+- Component crates must not depend on product/domain crates.
+- Document surfaces do not share a content model; only the host protocol in
+  `danmo-document-core` is shared.
+- `SavePolicy` gates write-back. Never auto-overwrite a read-only or copy-only
+  document.
+- Public widgets need accessible names and kittest coverage.
+- CJK text is first-class: keep the system font fallback and 2-column width
+  handling intact.
+
+## Conventions
+
+- Keep files under ~800 lines where practical; split widget modules.
+- Prefer explicit builder structs over wide free-function signatures.
+- Use `TextRole` and `Palette` rather than raw `Color32` literals.
+- Tests live next to the behaviour; visual previews stay `#[ignore]`.
+- When editing files over 50 KB, use targeted edits. Reading a whole file in one
+  page truncates it (the read tool is paginated).

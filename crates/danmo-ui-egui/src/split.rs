@@ -1,0 +1,199 @@
+//! Resizable two-pane split layout.
+
+use egui::{CursorIcon, Response, Sense, Stroke, Ui, UiBuilder, Vec2};
+
+use crate::theme;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Orientation {
+    Horizontal,
+    Vertical,
+}
+
+pub struct SplitPane<'a> {
+    id_salt: &'a str,
+    orientation: Orientation,
+    first: &'a mut f32,
+    min_first: f32,
+    min_second: f32,
+    divider: f32,
+}
+
+impl<'a> SplitPane<'a> {
+    pub fn horizontal(id_salt: &'a str, first: &'a mut f32) -> Self {
+        Self {
+            id_salt,
+            orientation: Orientation::Horizontal,
+            first,
+            min_first: 180.0,
+            min_second: 240.0,
+            divider: 7.0,
+        }
+    }
+
+    pub fn vertical(id_salt: &'a str, first: &'a mut f32) -> Self {
+        Self {
+            id_salt,
+            orientation: Orientation::Vertical,
+            first,
+            min_first: 120.0,
+            min_second: 120.0,
+            divider: 7.0,
+        }
+    }
+
+    pub fn min_first(mut self, min: f32) -> Self {
+        self.min_first = min;
+        self
+    }
+
+    pub fn min_second(mut self, min: f32) -> Self {
+        self.min_second = min;
+        self
+    }
+
+    pub fn divider(mut self, width: f32) -> Self {
+        self.divider = width;
+        self
+    }
+
+    pub fn show<R1, R2>(
+        self,
+        ui: &mut Ui,
+        first_ui: impl FnOnce(&mut Ui) -> R1,
+        second_ui: impl FnOnce(&mut Ui) -> R2,
+    ) -> (egui::InnerResponse<R1>, egui::InnerResponse<R2>) {
+        let theme = theme(ui.ctx());
+        let rect = ui.available_rect_before_wrap();
+        let (_, _) = ui.allocate_exact_size(rect.size(), Sense::hover());
+
+        let horizontal = self.orientation == Orientation::Horizontal;
+        let total = if horizontal {
+            rect.width()
+        } else {
+            rect.height()
+        };
+        let max_first = (total - self.min_second - self.divider).max(self.min_first);
+        let mut first = self.first.clamp(self.min_first, max_first);
+
+        let (first_rect, second_rect, divider_rect) = if horizontal {
+            let split = rect.left() + first;
+            (
+                egui::Rect::from_min_max(rect.min, egui::Pos2::new(split, rect.max.y)),
+                egui::Rect::from_min_max(
+                    egui::Pos2::new(split + self.divider, rect.min.y),
+                    rect.max,
+                ),
+                egui::Rect::from_min_size(
+                    egui::Pos2::new(split, rect.top()),
+                    Vec2::new(self.divider, rect.height()),
+                ),
+            )
+        } else {
+            let split = rect.top() + first;
+            (
+                egui::Rect::from_min_max(rect.min, egui::Pos2::new(rect.max.x, split)),
+                egui::Rect::from_min_max(
+                    egui::Pos2::new(rect.left(), split + self.divider),
+                    rect.max,
+                ),
+                egui::Rect::from_min_size(
+                    egui::Pos2::new(rect.left(), split),
+                    Vec2::new(rect.width(), self.divider),
+                ),
+            )
+        };
+
+        let divider_response = ui.interact(
+            divider_rect,
+            ui.scope_id().with(("danmo-split", self.id_salt)),
+            Sense::drag(),
+        );
+        let active = divider_response.hovered() || divider_response.dragged();
+        let cursor = if horizontal {
+            CursorIcon::ResizeHorizontal
+        } else {
+            CursorIcon::ResizeVertical
+        };
+        if active {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        if divider_response.dragged() {
+            let delta = if horizontal {
+                divider_response.drag_delta().x
+            } else {
+                divider_response.drag_delta().y
+            };
+            first = (first + delta).clamp(self.min_first, max_first);
+            *self.first = first;
+            ui.ctx().request_repaint();
+        }
+
+        let painter = ui.painter();
+        let (line_a, line_b) = if horizontal {
+            (
+                egui::Pos2::new(divider_rect.center().x, rect.top()),
+                egui::Pos2::new(divider_rect.center().x, rect.bottom()),
+            )
+        } else {
+            (
+                egui::Pos2::new(rect.left(), divider_rect.center().y),
+                egui::Pos2::new(rect.right(), divider_rect.center().y),
+            )
+        };
+        painter.line_segment(
+            [line_a, line_b],
+            Stroke::new(
+                if active { 2.0 } else { 1.0 },
+                if active {
+                    theme.palette.accent
+                } else {
+                    theme.palette.border_hairline
+                },
+            ),
+        );
+        if active {
+            painter.rect_filled(
+                divider_rect.shrink(2.0),
+                egui::CornerRadius::same(2),
+                theme.palette.surface_inset_hover,
+            );
+        }
+
+        let first_response = ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(first_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+            first_ui,
+        );
+        let second_response = ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(second_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+            second_ui,
+        );
+        (first_response, second_response)
+    }
+}
+
+/// Thin divider used between stacked sections without resizing.
+pub fn separator(ui: &mut Ui, orientation: Orientation) -> Response {
+    let theme = crate::theme(ui.ctx());
+    let length = if orientation == Orientation::Horizontal {
+        ui.available_height()
+    } else {
+        ui.available_width()
+    };
+    let size = if orientation == Orientation::Horizontal {
+        Vec2::new(1.0, length)
+    } else {
+        Vec2::new(length, 1.0)
+    };
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius::ZERO,
+        theme.palette.border_hairline,
+    );
+    response
+}

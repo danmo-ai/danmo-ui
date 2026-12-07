@@ -1,0 +1,66 @@
+//! Extra visual previews for the code and diff surfaces.
+
+use egui_kittest::Harness;
+
+fn render_workbench(doc_index: usize, name: &str) {
+    let mut app: Option<document_workbench::Workbench> = None;
+    let mut harness = Harness::builder()
+        .with_size([1280.0, 860.0])
+        .with_pixels_per_point(1.0)
+        .build_ui(move |ui| {
+            let app = app.get_or_insert_with(|| {
+                let mut app = document_workbench::Workbench::new_headless(ui.ctx());
+                app.open_doc(doc_index);
+                app
+            });
+            app.show_ui(ui);
+        });
+    for _ in 0..4 {
+        harness.run();
+    }
+    let image = harness.render().expect("render workbench");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    image.save(&path).expect("save preview");
+    println!("wrote {}", path.display());
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_code() {
+    render_workbench(1, "preview-code.png");
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_diff() {
+    use egui_kittest::kittest::Queryable;
+
+    let mut app: Option<document_workbench::Workbench> = None;
+    let mut harness = Harness::builder()
+        .with_size([1280.0, 860.0])
+        .with_pixels_per_point(1.0)
+        .build_ui(move |ui| {
+            let app = app.get_or_insert_with(|| {
+                let mut app = document_workbench::Workbench::new_headless(ui.ctx());
+                app.open_doc(2);
+                app
+            });
+            app.show_ui(ui);
+        });
+    for _ in 0..4 {
+        harness.step();
+    }
+    harness.get_by_label("分栏").click();
+    for _ in 0..4 {
+        harness.step();
+    }
+    let image = harness.render().expect("render split diff");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/preview-split-diff.png");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    image.save(&path).expect("save preview");
+    println!("wrote {}", path.display());
+}

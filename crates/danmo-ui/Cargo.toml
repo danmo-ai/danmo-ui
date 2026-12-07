@@ -1,0 +1,17 @@
+[package]
+name = "danmo-ui"
+description = "Facade for the Danmo native design system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+danmo-ui-core.workspace = true
+danmo-ui-egui.workspace = true
+danmo-shell-egui.workspace = true
+danmo-document-core.workspace = true
+danmo-markdown.workspace = true
+danmo-code-view.workspace = true
+egui.workspace = true

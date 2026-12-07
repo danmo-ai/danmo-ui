@@ -1,0 +1,434 @@
+//! Badges, notices, progress and spinners.
+
+use std::borrow::Cow;
+
+use egui::{
+    Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+};
+
+use danmo_ui_core::{Icon, TextRole, Theme};
+
+use crate::{theme, ThemeExt};
+
+/// Semantic tone shared by badges, notices and progress bars.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Accent,
+    Success,
+    Warning,
+    Danger,
+}
+
+pub fn tone_colors(theme: &Theme, tone: Tone) -> (Color32, Color32, Color32) {
+    let p = &theme.palette;
+    match tone {
+        Tone::Neutral => (p.surface_inset, p.border_subtle, p.label_secondary),
+        Tone::Accent => (p.accent_surface, p.accent_border, p.accent),
+        Tone::Success => (p.success_surface, p.success_border, p.success),
+        Tone::Warning => (p.warning_surface, p.warning_border, p.warning),
+        Tone::Danger => (p.danger_surface, p.danger_border, p.danger),
+    }
+}
+
+/// A small pill used for statuses, counts and labels.
+#[derive(Clone, Debug)]
+pub struct Badge<'a> {
+    label: Cow<'a, str>,
+    tone: Tone,
+    icon: Option<Icon>,
+    dot: bool,
+    bordered: bool,
+}
+
+impl<'a> Badge<'a> {
+    pub fn new(label: impl Into<Cow<'a, str>>) -> Self {
+        Self {
+            label: label.into(),
+            tone: Tone::Neutral,
+            icon: None,
+            dot: false,
+            bordered: true,
+        }
+    }
+
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn dot(mut self) -> Self {
+        self.dot = true;
+        self
+    }
+
+    pub fn bordered(mut self, bordered: bool) -> Self {
+        self.bordered = bordered;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = theme(ui.ctx());
+        let (bg, border, fg) = tone_colors(&theme, self.tone);
+        let font = theme.font_id(TextRole::Caption);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(self.label.to_string(), font, fg);
+        let dot_w = if self.dot { 8.0 } else { 0.0 };
+        let icon_w = if self.icon.is_some() { 14.0 } else { 0.0 };
+        let pad = 7.0;
+        let width = pad * 2.0 + dot_w + icon_w + galley.size().x;
+        let height = 20.0;
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+        let radius = CornerRadius::same(theme.radius.pill);
+        let painter = ui.painter();
+        painter.rect_filled(rect, radius, bg);
+        if self.bordered {
+            painter.rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+        }
+        let mut x = rect.left() + pad;
+        if self.dot {
+            painter.circle_filled(Pos2::new(x + 3.0, rect.center().y), 3.0, fg);
+            x += dot_w;
+        }
+        if let Some(icon) = self.icon {
+            icon.paint(
+                painter,
+                Rect::from_center_size(Pos2::new(x + 6.0, rect.center().y), Vec2::splat(12.0)),
+                fg,
+            );
+            x += icon_w;
+        }
+        painter.galley(
+            Pos2::new(x, rect.center().y - galley.size().y / 2.0),
+            galley,
+            fg,
+        );
+        response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, self.label.as_ref()));
+        response
+    }
+}
+
+/// Small coloured dot with a soft halo.
+pub struct StatusDot {
+    tone: Tone,
+    size: f32,
+    halo: bool,
+}
+
+impl Default for StatusDot {
+    fn default() -> Self {
+        Self {
+            tone: Tone::Neutral,
+            size: 7.0,
+            halo: true,
+        }
+    }
+}
+
+impl StatusDot {
+    pub fn new(tone: Tone) -> Self {
+        Self {
+            tone,
+            ..Default::default()
+        }
+    }
+
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn halo(mut self, halo: bool) -> Self {
+        self.halo = halo;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = ui.danmo_theme();
+        let (_, _, color) = tone_colors(&theme, self.tone);
+        let extent = self.size + 6.0;
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(extent), Sense::hover());
+        let painter = ui.painter();
+        if self.halo {
+            painter.circle_filled(
+                rect.center(),
+                extent / 2.0,
+                crate::core::with_alpha(color, 28),
+            );
+        }
+        painter.circle_filled(rect.center(), self.size / 2.0, color);
+        response
+    }
+}
+
+/// A keyboard shortcut chip.
+pub fn kbd(ui: &mut Ui, shortcut: impl Into<String>) -> Response {
+    let theme = ui.danmo_theme();
+    let text = shortcut.into();
+    let galley = ui.painter().layout_no_wrap(
+        text.clone(),
+        theme.font_id(TextRole::MonoSmall),
+        theme.palette.label_tertiary,
+    );
+    let width = galley.size().x + 10.0;
+    let height = 18.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(4), theme.palette.surface_inset);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(1.0, theme.palette.border_subtle),
+        StrokeKind::Inside,
+    );
+    painter.galley(
+        Pos2::new(
+            rect.center().x - galley.size().x / 2.0,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        theme.palette.label_tertiary,
+    );
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, text.as_str()));
+    response
+}
+
+/// Inline callout for info, warnings and errors.
+#[derive(Clone, Debug)]
+pub struct Notice<'a> {
+    title: &'a str,
+    body: Option<&'a str>,
+    tone: Tone,
+    icon: Option<Icon>,
+}
+
+impl<'a> Notice<'a> {
+    pub fn info(title: &'a str) -> Self {
+        Self {
+            title,
+            body: None,
+            tone: Tone::Accent,
+            icon: Some(Icon::Info),
+        }
+    }
+
+    pub fn warning(title: &'a str) -> Self {
+        Self {
+            title,
+            body: None,
+            tone: Tone::Warning,
+            icon: Some(Icon::Alert),
+        }
+    }
+
+    pub fn danger(title: &'a str) -> Self {
+        Self {
+            title,
+            body: None,
+            tone: Tone::Danger,
+            icon: Some(Icon::Alert),
+        }
+    }
+
+    pub fn success(title: &'a str) -> Self {
+        Self {
+            title,
+            body: None,
+            tone: Tone::Success,
+            icon: Some(Icon::Check),
+        }
+    }
+
+    pub fn body(mut self, body: &'a str) -> Self {
+        self.body = Some(body);
+        self
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = ui.danmo_theme();
+        let (bg, border, fg) = tone_colors(&theme, self.tone);
+        let frame = egui::Frame::new()
+            .fill(bg)
+            .stroke(Stroke::new(1.0, border))
+            .corner_radius(CornerRadius::same(theme.radius.control))
+            .inner_margin(egui::Margin::symmetric(12, 10));
+        let inner = frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                if let Some(icon) = self.icon {
+                    icon.paint(
+                        ui.painter(),
+                        Rect::from_min_size(ui.cursor().min, Vec2::splat(16.0)),
+                        fg,
+                    );
+                    ui.add_space(20.0);
+                }
+                ui.vertical(|ui| {
+                    ui.label(
+                        crate::rich_text(
+                            &theme,
+                            TextRole::Nav,
+                            theme.palette.label_primary,
+                            self.title,
+                        )
+                        .strong(),
+                    );
+                    if let Some(body) = self.body {
+                        ui.add_space(2.0);
+                        ui.label(crate::rich_text(
+                            &theme,
+                            TextRole::Caption,
+                            theme.palette.label_secondary,
+                            body,
+                        ));
+                    }
+                });
+            });
+        });
+        inner
+            .response
+            .widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, self.title));
+        inner.response
+    }
+}
+
+/// A slim progress bar. `fraction` is clamped to 0..=1.
+#[derive(Clone, Copy, Debug)]
+pub struct Progress {
+    fraction: f32,
+    tone: Tone,
+    width: Option<f32>,
+    height: f32,
+}
+
+impl Progress {
+    pub fn new(fraction: f32) -> Self {
+        Self {
+            fraction,
+            tone: Tone::Accent,
+            width: None,
+            height: 5.0,
+        }
+    }
+
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = theme(ui.ctx());
+        let (_, _, fg) = tone_colors(&theme, self.tone);
+        let width = self.width.unwrap_or_else(|| ui.available_width());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, self.height), Sense::hover());
+        let radius = CornerRadius::same((self.height / 2.0).round() as u8);
+        let painter = ui.painter();
+        painter.rect_filled(rect, radius, theme.palette.fill_secondary);
+        let fraction = self.fraction.clamp(0.0, 1.0);
+        if fraction > 0.0 {
+            let filled =
+                Rect::from_min_size(rect.min, Vec2::new(rect.width() * fraction, rect.height()));
+            painter.rect_filled(filled, radius, fg);
+        }
+        response.widget_info(|| {
+            WidgetInfo::labeled(
+                egui::Role::ProgressIndicator,
+                true,
+                format!("{:.0}%", fraction * 100.0),
+            )
+        });
+        response
+    }
+}
+
+/// A small animated spinner.
+#[derive(Clone, Copy, Debug)]
+pub struct Spinner {
+    size: f32,
+    color: Option<Color32>,
+}
+
+impl Default for Spinner {
+    fn default() -> Self {
+        Self {
+            size: 16.0,
+            color: None,
+        }
+    }
+}
+
+impl Spinner {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn color(mut self, color: Color32) -> Self {
+        self.color = Some(color);
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = theme(ui.ctx());
+        let color = self.color.unwrap_or(theme.palette.label_secondary);
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(self.size), Sense::hover());
+        spinner_at(ui, rect.center().x, rect.center().y, self.size, color);
+        response
+    }
+}
+
+/// Paint a spinner arc at a given centre (also used inside buttons).
+pub(crate) fn spinner_at(ui: &Ui, cx: f32, cy: f32, size: f32, color: Color32) {
+    let time = ui.input(|i| i.time);
+    let radius = size * 0.4;
+    let center = Pos2::new(cx, cy);
+    let start = (time * 4.0) as f32;
+    let segments = 22;
+    let sweep = std::f32::consts::TAU * 0.72;
+    let points: Vec<Pos2> = (0..=segments)
+        .map(|i| {
+            let t = i as f32 / segments as f32;
+            let angle = start + sweep * t;
+            center + Vec2::new(angle.cos(), angle.sin()) * radius
+        })
+        .collect();
+    let painter = ui.painter();
+    painter.add(egui::Shape::line(
+        points,
+        Stroke::new((size / 16.0 * 1.6).max(1.2), color),
+    ));
+    // A dim track makes the spinner readable on dark backgrounds.
+    painter.circle_stroke(
+        center,
+        radius,
+        Stroke::new(1.0, crate::core::with_alpha(color, 40)),
+    );
+    ui.ctx().request_repaint();
+}

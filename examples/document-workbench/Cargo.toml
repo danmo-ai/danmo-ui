@@ -1,0 +1,22 @@
+[package]
+name = "document-workbench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+danmo-ui.workspace = true
+danmo-ui-core.workspace = true
+danmo-ui-egui.workspace = true
+danmo-shell-egui.workspace = true
+danmo-markdown.workspace = true
+danmo-code-view.workspace = true
+danmo-document-core.workspace = true
+eframe.workspace = true
+egui.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+image.workspace = true

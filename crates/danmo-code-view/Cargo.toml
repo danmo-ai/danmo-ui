@@ -1,0 +1,16 @@
+[package]
+name = "danmo-code-view"
+description = "Virtualized code and diff surfaces for Danmo native UI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+danmo-ui-core.workspace = true
+danmo-ui-egui.workspace = true
+danmo-document-core.workspace = true
+egui.workspace = true
+ropey.workspace = true
+similar.workspace = true

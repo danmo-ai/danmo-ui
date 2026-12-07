@@ -1,0 +1,32 @@
+//! Framework-level primitives for the Danmo native design system.
+//!
+//! This crate owns design tokens, icons, commands, keybindings and test ids.
+//! It deliberately does not know about any product domain.
+
+pub mod color;
+pub mod command;
+pub mod icon;
+pub mod keybinding;
+pub mod test_id;
+pub mod theme;
+
+pub use color::{mix, over, with_alpha};
+pub use command::{Command, CommandId, CommandRegistry};
+pub use icon::Icon;
+pub use keybinding::{Keybinding, Platform};
+pub use test_id::TestId;
+pub use theme::{
+    Motion, Palette, Radius, Spacing, SyntaxPalette, TextRole, TextStyle, Theme, ThemeMode,
+    Typography,
+};
+
+/// Everything most widgets and applications need.
+pub mod prelude {
+    pub use crate::{
+        command::{Command, CommandId, CommandRegistry},
+        icon::Icon,
+        keybinding::{Keybinding, Platform},
+        test_id::TestId,
+        theme::{Palette, TextRole, Theme, ThemeMode},
+    };
+}

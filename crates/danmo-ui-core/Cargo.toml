@@ -1,0 +1,11 @@
+[package]
+name = "danmo-ui-core"
+description = "Design tokens, icons, commands and keybindings for Danmo native UI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+egui.workspace = true

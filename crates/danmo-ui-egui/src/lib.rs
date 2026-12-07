@@ -1,0 +1,97 @@
+//! egui implementation of the Danmo design system.
+//!
+//! All widgets read colours and metrics from `danmo-ui-core` tokens. The
+//! application calls [`install`] once, then [`apply_theme`] whenever the
+//! theme changes.
+
+pub mod button;
+pub mod dialog;
+pub mod feedback;
+pub mod fonts;
+pub mod input;
+pub mod layout;
+pub mod list;
+pub mod select;
+pub mod split;
+pub mod style;
+pub mod tabs;
+pub mod tree;
+pub mod virtual_list;
+
+use egui::Context;
+
+pub use button::{Button, ButtonVariant, ControlSize, IconButton};
+pub use dialog::{confirm, Dialog};
+pub use feedback::{Badge, Notice, Progress, Spinner, StatusDot, Tone};
+pub use input::{Checkbox, Select, Switch, TextInput};
+pub use layout::{section_header, toolbar, Card, Divider, EmptyState};
+pub use list::ListRow;
+pub use select::Segmented;
+pub use split::{Orientation, SplitPane};
+pub use tabs::{TabItem, Tabs};
+pub use tree::{TreeItem, TreeState};
+pub use virtual_list::virtual_list;
+
+use danmo_ui_core::{TextRole, Theme};
+
+/// Install fonts, theme and base style. Call once at startup.
+pub fn install(ctx: &Context) {
+    fonts::install_system_cjk_fonts(ctx);
+    apply_theme(ctx, &Theme::dark());
+}
+
+/// Apply a theme to the whole context and remember it for widgets.
+pub fn apply_theme(ctx: &Context, theme: &Theme) {
+    let egui_theme = if theme.mode.is_dark() {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    };
+    let style = style::make_style(theme);
+    ctx.set_style_of(egui::Theme::Dark, style.clone());
+    ctx.set_style_of(egui::Theme::Light, style);
+    ctx.set_theme(egui_theme);
+    ctx.data_mut(|data| data.insert_temp(theme_id(), *theme));
+    ctx.request_repaint();
+}
+
+/// Access the currently installed theme from a context.
+pub fn theme(ctx: &Context) -> Theme {
+    ctx.data(|data| data.get_temp(theme_id()))
+        .unwrap_or_default()
+}
+
+fn theme_id() -> egui::Id {
+    egui::Id::unique("danmo-ui-theme")
+}
+
+/// Extension trait so call sites can read the theme from a `Ui` concisely.
+pub trait ThemeExt {
+    fn danmo_theme(&self) -> Theme;
+}
+
+impl ThemeExt for Context {
+    fn danmo_theme(&self) -> Theme {
+        theme(self)
+    }
+}
+
+impl ThemeExt for egui::Ui {
+    fn danmo_theme(&self) -> Theme {
+        theme(self.ctx())
+    }
+}
+
+/// Convert a theme role into a `RichText` with the right size and colour.
+pub fn rich_text(
+    theme: &Theme,
+    role: TextRole,
+    color: egui::Color32,
+    text: impl Into<String>,
+) -> egui::RichText {
+    let style = theme.text_style(role);
+    egui::RichText::new(text).size(style.size).color(color)
+}
+
+/// Re-export the core crate under a short alias.
+pub use danmo_ui_core as core;
