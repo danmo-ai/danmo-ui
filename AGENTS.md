@@ -12,9 +12,11 @@ logic are out of scope.
 ```bash
 cargo run -p component-gallery
 cargo run -p document-workbench
+cd examples/web-demo && trunk serve   # browser demo
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo check -p web-demo --target wasm32-unknown-unknown
 ```
 
 Visual previews (require wgpu):

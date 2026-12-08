@@ -1,0 +1,758 @@
+//! Browser demo for the Danmo design system.
+//!
+//! The native component gallery lives in `examples/component-gallery`; this
+//! example intentionally depends only on the design system crates so the wasm
+//! bundle stays small and avoids PDF / Office / tree-sitter dependencies.
+
+use danmo_ui_core::{Icon, Keybinding, Theme, ThemePreset};
+use danmo_ui_egui::{
+    apply_theme, fonts, theme, virtual_list, ActionCard, Badge, Button, ButtonVariant, Card,
+    CheckboxGroup, Collapse, ControlSize, IconButton, InputNumber, ListRow, Notice, Progress,
+    RadioGroup, Select, Slider, Switch, TabItem, Tabs, TextInput, ToastHost, Tone, TreeItem,
+    TreeState,
+};
+use egui::{Align, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
+
+const WEB_FONT: &[u8] = include_bytes!("../assets/DanmoSansSC.ttf");
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1180.0, 820.0])
+            .with_min_inner_size([900.0, 600.0])
+            .with_title("Danmo UI · Web 演示"),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Danmo UI · Web 演示",
+        options,
+        Box::new(|cc| Ok(Box::new(WebDemo::new_headless(&cc.egui_ctx)))),
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    // The browser entry point is the wasm-bindgen `start` function below.
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(start)]
+pub async fn start() -> Result<(), wasm_bindgen::JsValue> {
+    use wasm_bindgen::{JsCast, JsValue};
+
+    console_error_panic_hook::set_once();
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let document = window
+        .document()
+        .ok_or_else(|| JsValue::from_str("no document"))?;
+    if let Some(loading) = document.get_element_by_id("loading") {
+        loading.remove();
+    }
+    let canvas = document
+        .get_element_by_id("danmo_canvas")
+        .ok_or_else(|| JsValue::from_str("missing #danmo_canvas"))?
+        .dyn_into::<web_sys::HtmlCanvasElement>()
+        .map_err(|_| JsValue::from_str("#danmo_canvas is not a canvas"))?;
+    let options = eframe::WebOptions {
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
+    eframe::WebRunner::new()
+        .start(
+            canvas,
+            options,
+            Box::new(|cc| Ok(Box::new(WebDemo::new_headless(&cc.egui_ctx)))),
+        )
+        .await
+}
+
+struct WebDemo {
+    preset: ThemePreset,
+    section: usize,
+    toasts: ToastHost,
+    text: String,
+    number: f64,
+    slider: f32,
+    radio: usize,
+    checks: [bool; 3],
+    switch: bool,
+    tab: usize,
+    tree: TreeState,
+    tree_selected: Option<String>,
+    progress: f32,
+}
+
+const SECTIONS: [(&str, &str); 6] = [
+    ("overview", "概览"),
+    ("themes", "主题"),
+    ("buttons", "按钮"),
+    ("inputs", "输入"),
+    ("feedback", "反馈"),
+    ("layout", "布局与导航"),
+];
+
+#[cfg(target_arch = "wasm32")]
+fn section_slug(index: usize) -> &'static str {
+    SECTIONS
+        .get(index)
+        .map(|(slug, _)| *slug)
+        .unwrap_or("overview")
+}
+
+fn section_from_slug(slug: &str) -> Option<usize> {
+    SECTIONS.iter().position(|(name, _)| *name == slug)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn query_param(name: &str) -> Option<String> {
+    let search = web_sys::window()?.location().search().ok()?;
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value.to_owned())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn sync_url(section: usize, preset: ThemePreset) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let href = format!("?section={}&theme={}", section_slug(section), preset.id());
+    let _ = window.history().and_then(|history| {
+        history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&href))
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn query_param(_name: &str) -> Option<String> {
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn sync_url(_section: usize, _preset: ThemePreset) {}
+
+impl WebDemo {
+    fn new_headless(ctx: &Context) -> Self {
+        danmo_ui_egui::install(ctx);
+        fonts::install_embedded_font(ctx, "danmo-web-cjk", WEB_FONT.to_vec(), 0);
+        let section = query_param("section")
+            .and_then(|slug| section_from_slug(&slug))
+            .unwrap_or(0);
+        let preset = query_param("theme")
+            .and_then(|id| ThemePreset::from_id(&id))
+            .unwrap_or(ThemePreset::MacDark);
+        let mut demo = Self {
+            preset,
+            section,
+            toasts: ToastHost::new(),
+            text: "danmo-work".to_owned(),
+            number: 120.0,
+            slider: 42.0,
+            radio: 0,
+            checks: [true, false, true],
+            switch: true,
+            tab: 0,
+            tree: TreeState::new(),
+            tree_selected: Some("runtime".to_owned()),
+            progress: 0.62,
+        };
+        demo.tree.expand_all(&tree_items());
+        apply_theme(ctx, &Theme::preset(preset));
+        sync_url(section, preset);
+        demo
+    }
+
+    fn set_preset(&mut self, ctx: &Context, preset: ThemePreset) {
+        self.preset = preset;
+        apply_theme(ctx, &Theme::preset(preset));
+        sync_url(self.section, preset);
+    }
+
+    fn set_section(&mut self, index: usize) {
+        self.section = index;
+        sync_url(self.section, self.preset);
+    }
+
+    fn notify(&mut self, ctx: &Context, text: &str) {
+        self.toasts.success(ctx, text);
+    }
+
+    fn intro(ui: &mut egui::Ui, title: &str, description: &str) {
+        let theme = theme(ui.ctx());
+        ui.label(
+            RichText::new(title)
+                .size(26.0)
+                .strong()
+                .color(theme.palette.label_primary),
+        );
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(description)
+                .size(13.0)
+                .color(theme.palette.label_tertiary),
+        );
+        ui.add_space(20.0);
+    }
+
+    fn section(&mut self, ui: &mut egui::Ui) {
+        match self.section {
+            0 => self.overview(ui),
+            1 => self.themes(ui),
+            2 => self.buttons(ui),
+            3 => self.inputs(ui),
+            4 => self.feedback(ui),
+            _ => self.layout(ui),
+        }
+    }
+
+    fn overview(&mut self, ui: &mut egui::Ui) {
+        Self::intro(
+            ui,
+            "Danmo UI",
+            "Native 设计系统的浏览器演示：同一套 Token 与组件，也可以编译为 WebAssembly。",
+        );
+        let theme = theme(ui.ctx());
+        Card::new().fill(theme.palette.bg_base).padding(24.0).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                Badge::new("WebAssembly").tone(Tone::Accent).show(ui);
+                Badge::new("egui 0.38").show(ui);
+                Badge::new("glow / WebGL2").show(ui);
+                Badge::new("MIT").tone(Tone::Success).show(ui);
+            });
+            ui.add_space(14.0);
+            ui.label(
+                RichText::new("不依赖 Chromium 的 UI，也能在浏览器里预览")
+                    .size(30.0)
+                    .strong()
+                    .color(theme.palette.label_primary),
+            );
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(
+                    "桌面端使用 eframe + wgpu 原生渲染；此页面是独立的 wasm 演示，\n仅依赖 danmo-ui-core 与 danmo-ui-egui。",
+                )
+                .size(13.5)
+                .color(theme.palette.label_secondary),
+            );
+            ui.add_space(18.0);
+            ui.horizontal(|ui| {
+                if Button::primary("浏览组件")
+                    .icon(Icon::Sparkles)
+                    .show(ui)
+                    .clicked()
+                {
+                    self.set_section(2);
+                }
+                if Button::new("切换主题")
+                    .icon(Icon::Palette)
+                    .show(ui)
+                    .clicked()
+                {
+                    self.set_section(1);
+                }
+            });
+        });
+
+        ui.add_space(16.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let width = (ui.available_width() - 24.0) / 3.0;
+            for (title, text, icon) in [
+                (
+                    "Native-first",
+                    "桌面仍走原生窗口，浏览器只是可选演示目标。",
+                    Icon::Sparkles,
+                ),
+                (
+                    "同一套 Token",
+                    "颜色、字号、间距、圆角全部来自 danmo-ui-core。",
+                    Icon::Palette,
+                ),
+                (
+                    "可复用组件",
+                    "按钮、输入、导航、反馈与 Shell 组件在这里同样可用。",
+                    Icon::Grid,
+                ),
+            ] {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(width, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        Card::new().show(ui, |ui| {
+                            icon.paint(
+                                ui.painter(),
+                                egui::Rect::from_min_size(ui.cursor().min, Vec2::splat(20.0)),
+                                theme.palette.accent,
+                            );
+                            ui.add_space(26.0);
+                            ui.label(
+                                RichText::new(title)
+                                    .size(14.0)
+                                    .strong()
+                                    .color(theme.palette.label_primary),
+                            );
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(text)
+                                    .size(12.0)
+                                    .color(theme.palette.label_tertiary),
+                            );
+                        });
+                    },
+                );
+            }
+        });
+    }
+
+    fn themes(&mut self, ui: &mut egui::Ui) {
+        Self::intro(
+            ui,
+            "主题",
+            "参考 dq-ui token 主题，在 Native Token 中独立维护。",
+        );
+        let theme = theme(ui.ctx());
+        Card::new()
+            .title("主题预设")
+            .subtitle("点击切换，状态在应用内保存")
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(12.0, 12.0);
+                    for preset in ThemePreset::ALL {
+                        let preview = Theme::preset(preset);
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::new(180.0, 88.0), Sense::click());
+                        let radius = egui::CornerRadius::same(theme.radius.card);
+                        ui.painter()
+                            .rect_filled(rect, radius, preview.palette.bg_page);
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(rect.min, Vec2::new(38.0, rect.height())),
+                            radius,
+                            preview.palette.bg_base,
+                        );
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(
+                                egui::Pos2::new(rect.left() + 52.0, rect.top() + 22.0),
+                                Vec2::new(88.0, 9.0),
+                            ),
+                            egui::CornerRadius::same(4),
+                            preview.palette.label_primary,
+                        );
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(
+                                egui::Pos2::new(rect.left() + 52.0, rect.top() + 40.0),
+                                Vec2::new(120.0, 7.0),
+                            ),
+                            egui::CornerRadius::same(3),
+                            preview.palette.label_tertiary,
+                        );
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(
+                                egui::Pos2::new(rect.left() + 52.0, rect.top() + 55.0),
+                                Vec2::new(46.0, 11.0),
+                            ),
+                            egui::CornerRadius::same(5),
+                            preview.palette.accent,
+                        );
+                        ui.painter().text(
+                            egui::Pos2::new(rect.left() + 10.0, rect.bottom() - 14.0),
+                            egui::Align2::LEFT_CENTER,
+                            preset.label(),
+                            egui::FontId::proportional(11.0),
+                            preview.palette.label_primary,
+                        );
+                        if self.preset == preset {
+                            ui.painter().rect_stroke(
+                                rect,
+                                radius,
+                                egui::Stroke::new(1.5, theme.palette.accent),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if response.clicked() {
+                            self.set_preset(ui.ctx(), preset);
+                        }
+                        response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::Button,
+                                true,
+                                self.preset == preset,
+                                preset.label(),
+                            )
+                        });
+                    }
+                });
+            });
+    }
+
+    fn buttons(&mut self, ui: &mut egui::Ui) {
+        Self::intro(
+            ui,
+            "按钮",
+            "主要、次要、幽灵、危险与链接变体；尺寸、图标、快捷键与加载状态。",
+        );
+        let theme = theme(ui.ctx());
+        Card::new().title("按钮变体").show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if Button::primary("保存更改")
+                    .icon(Icon::Check)
+                    .show(ui)
+                    .clicked()
+                {
+                    self.notify(ui.ctx(), "已保存（Web 演示）");
+                }
+                if Button::new("预览").icon(Icon::Play).show(ui).clicked() {
+                    self.notify(ui.ctx(), "预览已打开（Web 演示）");
+                }
+                if Button::ghost("更多")
+                    .icon(Icon::MoreHorizontal)
+                    .show(ui)
+                    .clicked()
+                {
+                    self.notify(ui.ctx(), "更多操作（Web 演示）");
+                }
+                if Button::danger("删除").icon(Icon::Trash).show(ui).clicked() {
+                    self.notify(ui.ctx(), "删除（Web 演示）");
+                }
+                Button::new("文档").variant(ButtonVariant::Link).show(ui);
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                Button::new("Small").size(ControlSize::Small).show(ui);
+                Button::new("Medium").show(ui);
+                Button::new("Large").size(ControlSize::Large).show(ui);
+                Button::primary("加载中").loading(true).show(ui);
+                Button::new("禁用").enabled(false).show(ui);
+                Button::new("快捷键")
+                    .shortcut(Keybinding::key(egui::Key::S).command())
+                    .show(ui);
+            });
+        });
+        ui.add_space(14.0);
+        Card::new().title("图标按钮").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                IconButton::new(Icon::Search, "搜索").show(ui);
+                IconButton::new(Icon::Copy, "复制").show(ui);
+                IconButton::new(Icon::Refresh, "刷新").show(ui);
+                IconButton::new(Icon::Sliders, "设置").show(ui);
+                IconButton::new(Icon::PanelRight, "面板")
+                    .selected(true)
+                    .show(ui);
+                IconButton::new(Icon::Close, "关闭")
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui);
+            });
+        });
+        let _ = theme;
+    }
+
+    fn inputs(&mut self, ui: &mut egui::Ui) {
+        Self::intro(
+            ui,
+            "输入",
+            "文本框、数字、滑块、单选与复选共享焦点环与无障碍名称。",
+        );
+        Card::new().title("文本与数字").show(ui, |ui| {
+            TextInput::new(&mut self.text)
+                .label("项目名称")
+                .hint("例如 danmo-work")
+                .icon(Icon::Folder)
+                .show(ui);
+            ui.add_space(12.0);
+            Slider::new(&mut self.slider)
+                .range(0.0, 100.0)
+                .step(1.0)
+                .label("采样温度")
+                .show(ui);
+            ui.add_space(10.0);
+            InputNumber::new(&mut self.number)
+                .range(0.0, 1000.0)
+                .step(10.0)
+                .label("最大步数")
+                .width(220.0)
+                .show(ui);
+        });
+        ui.add_space(14.0);
+        Card::new().title("选择").show(ui, |ui| {
+            Switch::new(&mut self.switch, "自动同步").show(ui);
+            ui.add_space(10.0);
+            RadioGroup::new(
+                "web-radio",
+                &mut self.radio,
+                &[(0, "串行"), (1, "并行"), (2, "自动")],
+            )
+            .label("工具调度")
+            .horizontal()
+            .show(ui);
+            ui.add_space(10.0);
+            CheckboxGroup::new(
+                "web-checks",
+                &mut self.checks,
+                &["工具审批", "自动同步", "离线模式"],
+            )
+            .label("功能开关")
+            .horizontal()
+            .show(ui);
+        });
+    }
+
+    fn feedback(&mut self, ui: &mut egui::Ui) {
+        Self::intro(ui, "反馈", "Badge、Notice、Progress、Toast 与状态点。");
+        let theme = theme(ui.ctx());
+        ui.horizontal_wrapped(|ui| {
+            for (label, tone) in [
+                ("待运行", Tone::Neutral),
+                ("运行中", Tone::Accent),
+                ("已完成", Tone::Success),
+                ("有风险", Tone::Warning),
+                ("已失败", Tone::Danger),
+            ] {
+                Badge::new(label).tone(tone).dot().show(ui);
+            }
+        });
+        ui.add_space(14.0);
+        Card::new().title("进度与通知").show(ui, |ui| {
+            Progress::new(self.progress).show(ui);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if Button::new("显示 Toast").show(ui).clicked() {
+                    self.notify(ui.ctx(), "这是一条 Web Toast");
+                }
+                Button::new("成功").icon(Icon::Check).show(ui);
+            });
+            ui.add_space(12.0);
+            Notice::info("目录已更新")
+                .body("Provider Index 的 hash 未变化，本次只更新已启用的 Provider Shard。")
+                .show(ui);
+            ui.add_space(8.0);
+            Notice::warning("模型尚未缓存")
+                .body("离线状态下无法解析该模型，请刷新 Provider 或显式注册自定义模型。")
+                .show(ui);
+        });
+        let _ = theme;
+    }
+
+    fn layout(&mut self, ui: &mut egui::Ui) {
+        Self::intro(
+            ui,
+            "布局与导航",
+            "Card、Collapse、ActionCard、ListRow、Tree、Tabs 与虚拟列表。",
+        );
+        let theme = theme(ui.ctx());
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let width = (ui.available_width() - 12.0) / 2.0;
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                Card::new().title("折叠与操作").show(ui, |ui| {
+                    Collapse::new("web-collapse", "迁移阶段")
+                        .subtitle("3 项")
+                        .open(true)
+                        .show(ui, |ui| {
+                            ListRow::new("Phase 2").trailing("只读文档").show(ui);
+                            ListRow::new("Phase 3").trailing("Native 主工作流").show(ui);
+                            ListRow::new("Phase 5").trailing("Office 基础编辑").show(ui);
+                        });
+                    ui.add_space(10.0);
+                    let action = ActionCard::new(Icon::Sparkles, "Native 文档工作台")
+                        .description(
+                            "Markdown、代码、PDF 与 Office 只读 Surface 共享同一套设计令牌。",
+                        )
+                        .action("打开")
+                        .show(ui);
+                    if action.is_some_and(|response| response.clicked()) {
+                        self.notify(ui.ctx(), "ActionCard：打开（Web 演示）");
+                    }
+                });
+            });
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                Card::new().title("树与页签").show(ui, |ui| {
+                    self.tree.show(ui, &tree_items(), &mut self.tree_selected);
+                    ui.add_space(8.0);
+                    let tabs = [
+                        TabItem::new("会话").icon(Icon::Sparkles),
+                        TabItem::new("文件").icon(Icon::FileText),
+                        TabItem::new("轨迹").icon(Icon::GitBranch).badge("3"),
+                    ];
+                    Tabs::new("web-tabs", &mut self.tab, &tabs).show(ui);
+                });
+            });
+        });
+        ui.add_space(14.0);
+        Card::new()
+            .title("虚拟列表")
+            .subtitle("仅渲染可见行")
+            .show(ui, |ui| {
+                let width = ui.available_width();
+                ui.allocate_ui(Vec2::new(width, 180.0), |ui| {
+                    virtual_list(ui, "web-virtual", 28.0, 2000, |ui, index| {
+                        ListRow::new(format!("turn-{index:04}").as_str())
+                            .icon(Icon::FileText)
+                            .trailing(if index % 7 == 0 { "工具" } else { "文本" })
+                            .selected(index == 0)
+                            .show(ui);
+                    });
+                });
+            });
+        let _ = theme;
+    }
+
+    fn show_toast(&mut self, ctx: &Context) {
+        self.toasts.show(ctx);
+    }
+}
+
+impl eframe::App for WebDemo {
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = root.ctx().clone();
+        let theme = Theme::preset(self.preset);
+        let spacing = theme.spacing;
+
+        egui::Panel::top("web-top")
+            .exact_size(52.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme.palette.bg_base)
+                    .inner_margin(Margin::symmetric(14, 0)),
+            )
+            .show(root, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+                    ui.painter().rect_filled(
+                        rect,
+                        egui::CornerRadius::same(8),
+                        theme.palette.accent,
+                    );
+                    Icon::Sparkles.paint_with(
+                        ui.painter(),
+                        rect.shrink(5.0),
+                        egui::Stroke::new(1.6, theme.palette.label_on_accent),
+                    );
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new("Danmo UI")
+                            .size(14.0)
+                            .strong()
+                            .color(theme.palette.label_primary),
+                    );
+                    ui.label(
+                        RichText::new("/")
+                            .size(13.0)
+                            .color(theme.palette.label_quaternary),
+                    );
+                    ui.label(
+                        RichText::new("Web 演示")
+                            .size(13.0)
+                            .color(theme.palette.label_tertiary),
+                    );
+                    ui.add_space(8.0);
+                    Badge::new("wasm32")
+                        .tone(Tone::Accent)
+                        .bordered(false)
+                        .show(ui);
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let mut preset = self.preset;
+                        let options: Vec<(ThemePreset, &str)> = ThemePreset::ALL
+                            .iter()
+                            .map(|preset| (*preset, preset.label()))
+                            .collect();
+                        if Select::new("web-theme", &mut preset, &options)
+                            .width(150.0)
+                            .show(ui)
+                            .changed()
+                        {
+                            self.set_preset(&ctx, preset);
+                        }
+                        if IconButton::new(Icon::Code, "查看源码").show(ui).clicked() {
+                            ctx.open_url(egui::OpenUrl::new_tab(
+                                "https://github.com/danmo-ai/danmo-ui",
+                            ));
+                        }
+                    });
+                });
+            });
+
+        egui::Panel::left("web-nav")
+            .exact_size(200.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme.palette.bg_base)
+                    .inner_margin(Margin::symmetric(10, 14)),
+            )
+            .show(root, |ui| {
+                ui.label(
+                    RichText::new("组件")
+                        .size(12.0)
+                        .color(theme.palette.label_tertiary),
+                );
+                ui.add_space(8.0);
+                let icons = [
+                    Icon::Sparkles,
+                    Icon::Palette,
+                    Icon::Command,
+                    Icon::Keyboard,
+                    Icon::Alert,
+                    Icon::List,
+                ];
+                for (index, ((_, label), icon)) in SECTIONS.iter().zip(icons).enumerate() {
+                    if ListRow::new(label)
+                        .icon(icon)
+                        .selected(self.section == index)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.set_section(index);
+                    }
+                }
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("WebAssembly · glow")
+                            .size(11.0)
+                            .color(theme.palette.label_quaternary),
+                    );
+                    ui.label(
+                        RichText::new("桌面仍为原生 eframe + wgpu")
+                            .size(11.0)
+                            .color(theme.palette.label_quaternary),
+                    );
+                });
+            });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme.palette.bg_page))
+            .show(root, |ui| {
+                ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add_space(24.0);
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(26.0);
+                            ui.vertical(|ui| {
+                                ui.set_max_width(920.0_f32.min(ui.available_width() - 26.0));
+                                self.section(ui);
+                                ui.add_space(48.0);
+                            });
+                        });
+                    });
+            });
+
+        self.show_toast(&ctx);
+        let _ = spacing;
+    }
+}
+
+fn tree_items() -> Vec<TreeItem> {
+    vec![
+        TreeItem::new("danmo-work", "danmo-work")
+            .icon(Icon::Folder)
+            .child(TreeItem::new("native", "native").icon(Icon::Folder))
+            .child(TreeItem::new("core", "core").icon(Icon::Folder)),
+        TreeItem::new("danmo-agent", "danmo-agent")
+            .icon(Icon::Folder)
+            .child(TreeItem::new("runtime", "runtime.rs").icon(Icon::Code)),
+    ]
+}

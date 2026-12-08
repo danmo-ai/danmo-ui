@@ -638,6 +638,22 @@ impl ThemePreset {
         Self::MinimalLight,
     ];
 
+    /// Stable, machine-readable identifier used by settings files and URLs.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::MacDark => "mac-dark",
+            Self::MacLight => "mac-light",
+            Self::NordDark => "nord-dark",
+            Self::TokyoNight => "tokyo-night",
+            Self::MinimalLight => "minimal-light",
+        }
+    }
+
+    /// Look a preset up by [`Self::id`].
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|preset| preset.id() == id)
+    }
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::MacDark => "Mac 深色",
@@ -798,6 +814,15 @@ mod tests {
             ThemeMode::Light
         );
         assert_eq!(ThemePreset::NordDark.toggled(), ThemePreset::MacLight);
+    }
+
+    #[test]
+    fn preset_ids_round_trip() {
+        for preset in ThemePreset::ALL {
+            assert_eq!(ThemePreset::from_id(preset.id()), Some(preset));
+            assert!(!preset.id().is_empty());
+        }
+        assert_eq!(ThemePreset::from_id("nope"), None);
     }
 
     #[test]

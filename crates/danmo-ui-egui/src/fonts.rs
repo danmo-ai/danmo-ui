@@ -65,6 +65,25 @@ pub fn install_system_cjk_fonts(ctx: &Context) -> Option<PathBuf> {
     loaded_path
 }
 
+/// Install an application-provided font as a CJK fallback.
+///
+/// Used by the web demo, where no system font exists. `index` selects a face
+/// inside a `.ttc` collection (0 for ordinary TTF/OTF files).
+pub fn install_embedded_font(ctx: &Context, name: &str, bytes: Vec<u8>, index: u32) {
+    let mut fonts = FontDefinitions::default();
+    let mut data = FontData::from_owned(bytes);
+    data.index = index;
+    fonts.font_data.insert(name.to_owned(), Arc::new(data));
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        fonts
+            .families
+            .entry(family)
+            .or_default()
+            .push(name.to_owned());
+    }
+    ctx.set_fonts(fonts);
+}
+
 fn load_symbol_font() -> Option<(PathBuf, Vec<u8>, u32)> {
     for (path, index) in symbol_candidates() {
         let path = PathBuf::from(path);

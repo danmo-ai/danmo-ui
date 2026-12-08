@@ -138,22 +138,29 @@ pulldown-cmark events
 
 目前与 dq-ui 的差距主要在 DatePicker、Drawer、Tooltip 等高级交互，以及 MessageBubble、AppBar 等产品专用组件；这些按产品需求逐项补充。
 
-## 10. Shell 组件
+## 10. Web 演示
+
+`examples/web-demo` 使用 `wasm32-unknown-unknown` + `eframe`（glow/WebGL2）提供浏览器预览。它只依赖 `danmo-ui-core` 与 `danmo-ui-egui`，因此不引入 PDF、Office、tree-sitter 和文件系统依赖。字体使用按需裁剪的 Noto Sans SC 子集（OFL），避免浏览器端依赖系统字体。
+
+该演示不改变 Native 桌面形态：桌面仍使用 eframe + wgpu，正常启动不加载 Chromium。分区与主题可通过查询参数深链接（`?section=themes&theme=tokyo-night`），`ThemePreset::id()` / `from_id()` 提供稳定标识。
+
+## 11. Shell 组件
 
 - `Inspector`：右栏标题、副标题、可折叠 section（状态存入 egui memory）。
 - `PrefForm`：两列表单，label / description / control，`PrefFormState::dirty` 聚合变更。
 - `CommandPalette`：模糊评分、分类、快捷键展示、↑↓ / Enter / Esc、点击背景关闭；打开时自动聚焦搜索框。
 
-## 11. 可访问性与测试
+## 12. 可访问性与测试
 
 - 所有可交互自定义组件调用 `Response::widget_info` 或 `accessible_name`，保证屏幕阅读器与 kittest 查询可用。
 - kittest 渲染会检查未命名输入控件；CI 中运行的组件测试覆盖按钮、命令面板、主题切换、搜索。
 - 预览测试标记为 `#[ignore]`，手动渲染 PNG 用于视觉评审，避免无 GPU 的 CI 失败。
 
-## 12. 已知边界
+## 13. 已知边界
 
 - 代码 / Markdown 尚未实现字符级文本选择；PDF 已支持 glyph 级选区。
 - 未做 Windows / Linux 中文 IME 真机矩阵，只保留设备测试入口。
 - PDF 文本层尚未移植 `/ActualText` 替换、多栏 / 竖排 / 曲线文本的完整 flow 排序，以及 PdfCraft 的连字符/连字搜索细节；Word / Sheet / Slides 编辑尚未实现。
 - 远程 Markdown 图片不加载；本地图片已支持。
+- Web 演示只覆盖组件与主题，不包含文档 Surface、PDF、Office 与 tree-sitter。
 - tree-sitter 是全量重解析 + 行级缓存，尚未使用增量 parse。

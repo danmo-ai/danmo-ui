@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Danmo UI · Web 演示</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230a84ff'/%3E%3Cpath d='M20 42V22h10a10 10 0 0 1 0 20z' fill='white'/%3E%3C/svg%3E" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #121214; overflow: hidden; }
+      body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #danmo_canvas { width: 100%; height: 100%; display: block; outline: none; }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #ebebf5; font-size: 14px; }
+    </style>
+    <link data-trunk rel="rust" />
+  </head>
+  <body>
+    <canvas id="danmo_canvas"></canvas>
+    <div id="loading">正在加载 Danmo UI Web 演示…</div>
+    <script>
+      setTimeout(() => {
+        const loading = document.getElementById("loading");
+        if (loading) loading.remove();
+      }, 2500);
+    </script>
+  </body>
+</html>

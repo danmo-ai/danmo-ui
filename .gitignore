@@ -3,3 +3,4 @@
 .DS_Store
 tests/snapshots/*.diff.png
 tests/snapshots/*.new.png
+examples/web-demo/dist

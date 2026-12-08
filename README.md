@@ -12,6 +12,10 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![扩展组件](docs/screenshots/components.png)
 
+![Web 演示](docs/screenshots/web-demo.png)
+
+![Web 演示 · 浅色主题](docs/screenshots/web-demo-light.png)
+
 ![PDF、Word、Sheet、Slides 只读 Surface](docs/screenshots/surfaces.png)
 
 ## 当前状态
@@ -61,6 +65,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 | `danmo-ui` | Facade 与 prelude |
 | `component-gallery` | 组件画廊（示例应用） |
 | `document-workbench` | 文档工作台（示例应用） |
+| `web-demo` | 浏览器 / WebAssembly 组件演示 |
 
 依赖方向：产品 → `danmo-ui` → 各组件 crate。组件 crate 不依赖任何产品业务、数据库或 Agent 运行时。
 
@@ -79,6 +84,31 @@ cargo run -p document-workbench     # 文档工作台
 export DANMO_UI_CJK_FONT="/path/to/font.ttc#0"
 ```
 
+## 浏览器演示（可选）
+
+`examples/web-demo` 是独立的 WebAssembly 演示，只依赖设计系统核心组件，不包含 PDF / Office / tree-sitter，用来验证浏览器中的主题与组件体验。
+
+```bash
+cargo install trunk
+cd examples/web-demo
+trunk serve
+# 打开 http://127.0.0.1:8080
+```
+
+也可以 `cargo run -p web-demo` 在桌面窗口里预览同一份界面。
+
+页面支持深链接，方便分享某个分区或主题：
+`http://127.0.0.1:8080/?section=themes&theme=tokyo-night`。
+分区：`overview` / `themes` / `buttons` / `inputs` / `feedback` / `layout`；
+主题：`mac-dark` / `mac-light` / `nord-dark` / `tokyo-night` / `minimal-light`。
+
+浏览器端没有系统字体，演示内置了按需裁剪的 Noto Sans SC 子集（OFL，约 84 KB）；
+桌面端行为不变，仍优先加载系统 CJK 字体。
+
+Native 桌面仍是默认目标，正常启动不加载 Chromium；Web 演示只是可选的预览入口。
+
+![Web 演示 · 主题](docs/screenshots/web-demo-themes.png)
+
 ## 验证
 
 ```bash
@@ -94,6 +124,9 @@ cargo test -p component-gallery --test preview -- --ignored --nocapture
 cargo test -p component-gallery --test preview_extra -- --ignored --nocapture
 cargo test -p document-workbench --test preview -- --ignored --nocapture
 cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
+
+# WebAssembly 编译检查
+cargo check -p web-demo --target wasm32-unknown-unknown
 ```
 
 PNG 输出在仓库根目录的 `target/` 下。
@@ -107,6 +140,10 @@ PNG 输出在仓库根目录的 `target/` 下。
 - 无法安全写回的文档只允许阅读或另存副本；Agent 编辑前必须创建快照。
 - UI 与 Agent 通过明确 API / DTO 衔接，禁止把 Agent 数据目录当作隐式协议。
 - 图标为内置矢量绘制，不依赖图标字体下载。
+
+## 字体
+
+Web 演示内置 Noto Sans SC 的按需子集（OFL），见 `examples/web-demo/assets/OFL.txt`。桌面端仍优先加载系统 CJK 字体。
 
 ## 第三方代码
 

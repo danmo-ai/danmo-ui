@@ -12,6 +12,13 @@ struct Toast {
     duration: f64,
 }
 
+/// Maximum number of toasts kept on screen at once.
+const MAX_VISIBLE: usize = 4;
+
+/// Repeated identical toasts inside this window refresh the newest one instead
+/// of stacking duplicates.
+const COALESCE_SECONDS: f64 = 0.4;
+
 #[derive(Clone, Debug, Default)]
 pub struct ToastHost {
     toasts: Vec<Toast>,
@@ -23,10 +30,22 @@ impl ToastHost {
     }
 
     pub fn push(&mut self, ctx: &Context, text: impl Into<String>, tone: Tone) {
+        let now = ctx.input(|input| input.time);
+        let text = text.into();
+        if let Some(latest) = self.toasts.last_mut() {
+            if latest.tone == tone && latest.text == text && now - latest.created < COALESCE_SECONDS
+            {
+                latest.created = now;
+                return;
+            }
+        }
+        while self.toasts.len() >= MAX_VISIBLE {
+            self.toasts.remove(0);
+        }
         self.toasts.push(Toast {
-            text: text.into(),
+            text,
             tone,
-            created: ctx.input(|input| input.time),
+            created: now,
             duration: 2.6,
         });
     }
@@ -95,5 +114,32 @@ fn notice_for<'a>(tone: &'a Tone, text: &'a str) -> Notice<'a> {
         Tone::Warning => Notice::warning(text),
         Tone::Danger => Notice::danger(text),
         Tone::Accent | Tone::Neutral => Notice::info(text),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queue_is_capped_and_keeps_newest() {
+        let ctx = Context::default();
+        let mut host = ToastHost::new();
+        for index in 0..10 {
+            host.push(&ctx, format!("toast {index}"), Tone::Neutral);
+        }
+        assert_eq!(host.toasts.len(), MAX_VISIBLE);
+        assert_eq!(host.toasts.last().unwrap().text, "toast 9");
+    }
+
+    #[test]
+    fn identical_toasts_coalesce() {
+        let ctx = Context::default();
+        let mut host = ToastHost::new();
+        host.success(&ctx, "saved");
+        host.success(&ctx, "saved");
+        assert_eq!(host.toasts.len(), 1);
+        host.success(&ctx, "other");
+        assert_eq!(host.toasts.len(), 2);
     }
 }

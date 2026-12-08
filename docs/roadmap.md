@@ -10,6 +10,7 @@
 - PDF 文本层、几何选区、搜索命中高亮与选区复制
 - Shell 基础：Inspector、PrefForm、CommandPalette、MenuButton、ToastHost
 - 5 套主题预设；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
+- 独立 WebAssembly 组件演示（`examples/web-demo`）
 - 中文 / 符号字体回退、可访问名称、kittest 交互与预览
 
 ## 下一步

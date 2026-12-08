@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — 2026-12-08
+
+- 新增 `examples/web-demo`：wasm32 + eframe glow 的浏览器组件演示
+- 内置 Noto Sans SC 按需字体子集（OFL），解决浏览器端 CJK 字体
+- 增加 wasm 编译检查与 Trunk 配置
+- Web 演示支持 5 套主题与主要组件，不包含 PDF / Office / tree-sitter
+- `ThemePreset` 增加稳定 `id()` / `from_id()`，Web 演示支持 `?section=…&theme=…` 深链接
+- `ToastHost` 最多同时显示 4 条，并合并短时间内的重复提示
+
 ## 0.4.0 — 2026-12-08
 
 - 参考 dq-ui 增加 5 套主题预设：Mac 深色、Mac 浅色、Nord、Tokyo Night、Minimal 浅色
