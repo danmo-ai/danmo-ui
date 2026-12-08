@@ -110,7 +110,47 @@ impl TreeState {
         clicked
     }
 
+    /// Show only the rows in the viewport. Use this for large trees; the
+    /// expansion state and row height match [`TreeState::show`].
+    pub fn show_virtual(
+        &mut self,
+        ui: &mut Ui,
+        items: &[TreeItem],
+        selected: &mut Option<String>,
+        max_height: f32,
+    ) -> Option<String> {
+        let mut rows = Vec::new();
+        flatten_visible(items, &self.expanded, 0, &mut rows);
+        let mut clicked = None;
+        egui::ScrollArea::vertical()
+            .id_salt("danmo-tree-virtual")
+            .max_height(max_height)
+            .auto_shrink([false, false])
+            .show_rows(ui, self.row_height, rows.len(), |ui, range| {
+                for &(item, depth) in &rows[range] {
+                    self.draw_row(ui, item, depth, selected, &mut clicked);
+                }
+            });
+        clicked
+    }
+
     fn draw(
+        &mut self,
+        ui: &mut Ui,
+        item: &TreeItem,
+        depth: usize,
+        selected: &mut Option<String>,
+        clicked: &mut Option<String>,
+    ) {
+        self.draw_row(ui, item, depth, selected, clicked);
+        if self.expanded.contains(&item.id) {
+            for child in &item.children {
+                self.draw(ui, child, depth + 1, selected, clicked);
+            }
+        }
+    }
+
+    fn draw_row(
         &mut self,
         ui: &mut Ui,
         item: &TreeItem,
@@ -221,11 +261,56 @@ impl TreeState {
             *selected = Some(item.id.clone());
             *clicked = Some(item.id.clone());
         }
+    }
+}
 
-        if expanded {
-            for child in &item.children {
-                self.draw(ui, child, depth + 1, selected, clicked);
-            }
+/// Flatten expanded nodes into visible rows, preserving depth-first order.
+fn flatten_visible<'a>(
+    items: &'a [TreeItem],
+    expanded: &HashSet<String>,
+    depth: usize,
+    out: &mut Vec<(&'a TreeItem, usize)>,
+) {
+    for item in items {
+        out.push((item, depth));
+        if expanded.contains(&item.id) {
+            flatten_visible(&item.children, expanded, depth + 1, out);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Vec<TreeItem> {
+        vec![
+            TreeItem::new("a", "a")
+                .child(TreeItem::new("a1", "a1"))
+                .child(TreeItem::new("a2", "a2").child(TreeItem::new("a2x", "a2x"))),
+            TreeItem::new("b", "b"),
+        ]
+    }
+
+    #[test]
+    fn flatten_respects_expansion() {
+        let items = sample();
+        let mut expanded = HashSet::new();
+        expanded.insert("a".to_owned());
+
+        let mut rows = Vec::new();
+        flatten_visible(&items, &expanded, 0, &mut rows);
+        let ids: Vec<_> = rows
+            .iter()
+            .map(|(item, depth)| (item.id.as_str(), *depth))
+            .collect();
+        assert_eq!(ids, vec![("a", 0), ("a1", 1), ("a2", 1), ("b", 0)]);
+
+        expanded.insert("a2".to_owned());
+        let mut rows = Vec::new();
+        flatten_visible(&items, &expanded, 0, &mut rows);
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[3].0.id, "a2x");
+        assert_eq!(rows[3].1, 2);
     }
 }

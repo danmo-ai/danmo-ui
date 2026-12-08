@@ -116,3 +116,48 @@ fn preview_pdf_selection_and_search() {
     image.save(&path).expect("save preview");
     println!("wrote {}", path.display());
 }
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_markdown_fences() {
+    use danmo_ui::markdown::MarkdownView;
+
+    const SOURCE: &str = r#"# 图表与变更
+
+```mermaid
+flowchart LR
+  A[Markdown] --> B[Native Render]
+  B --> C[Selection]
+```
+
+```diff
+@@ -1,3 +1,4 @@
+ pub struct DocumentMeta {
+-    pub kind: DocumentKind,
++    pub kind: DocumentKind,
++    pub title: String,
+ }
+```
+"#;
+
+    let mut view: Option<MarkdownView> = None;
+    let mut harness = Harness::builder()
+        .with_size([900.0, 720.0])
+        .with_pixels_per_point(1.0)
+        .build_ui(move |ui| {
+            let view = view.get_or_insert_with(|| {
+                danmo_ui::install(ui.ctx());
+                MarkdownView::new(SOURCE)
+            });
+            view.show(ui);
+        });
+    for _ in 0..4 {
+        harness.run();
+    }
+    let image = harness.render().expect("render markdown fences");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/preview-markdown-fences.png");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    image.save(&path).expect("save preview");
+    println!("wrote {}", path.display());
+}

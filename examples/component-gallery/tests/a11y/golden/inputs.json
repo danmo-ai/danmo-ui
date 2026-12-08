@@ -1,0 +1,98 @@
+{"role":"Label","label":"","value":"Danmo UI","selected":false}
+{"role":"TextRun","label":"","value":"Danmo UI","selected":false}
+{"role":"Label","label":"","value":"/","selected":false}
+{"role":"TextRun","label":"","value":"/","selected":false}
+{"role":"Label","label":"","value":"组件画廊","selected":false}
+{"role":"TextRun","label":"","value":"组件画廊","selected":false}
+{"role":"Label","label":"","value":"v0.9.0","selected":false}
+{"role":"Button","label":"搜索命令","value":"","selected":false}
+{"role":"Button","label":"切换到浅色","value":"","selected":false}
+{"role":"Label","label":"","value":"组件","selected":false}
+{"role":"TextRun","label":"","value":"组件","selected":false}
+{"role":"ListItem","label":"概览","value":"","selected":false}
+{"role":"ListItem","label":"设计令牌","value":"","selected":false}
+{"role":"ListItem","label":"按钮","value":"","selected":false}
+{"role":"ListItem","label":"输入","value":"","selected":false}
+{"role":"ListItem","label":"导航","value":"","selected":false}
+{"role":"ListItem","label":"数据展示","value":"","selected":false}
+{"role":"ListItem","label":"布局","value":"","selected":false}
+{"role":"ListItem","label":"Shell 组件","value":"","selected":false}
+{"role":"ListItem","label":"浮层","value":"","selected":false}
+{"role":"ListItem","label":"应用外壳","value":"","selected":false}
+{"role":"ListItem","label":"工作流","value":"","selected":false}
+{"role":"ComboBox","label":"Mac 深色","value":"Mac 深色","selected":false}
+{"role":"Label","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"Label","label":"","value":"输入","selected":false}
+{"role":"TextRun","label":"","value":"输入","selected":false}
+{"role":"Label","label":"","value":"文本、勾选、开关、下拉与分段控件共享焦点环和中文输入法行为。","selected":false}
+{"role":"TextRun","label":"","value":"文本、勾选、开关、下拉与分段控件共享焦点环和中文输入法行为。","selected":false}
+{"role":"Label","label":"","value":"文本输入","selected":false}
+{"role":"TextRun","label":"","value":"文本输入","selected":false}
+{"role":"Label","label":"","value":"项目名称","selected":false}
+{"role":"TextRun","label":"","value":"项目名称","selected":false}
+{"role":"TextInput","label":"项目名称","value":"danmo-work","selected":false}
+{"role":"TextRun","label":"","value":"danmo-work","selected":false}
+{"role":"Label","label":"","value":"模型 ID","selected":false}
+{"role":"TextRun","label":"","value":"模型 ID","selected":false}
+{"role":"TextInput","label":"模型 ID","value":"","selected":false}
+{"role":"Label","label":"","value":"网关地址","selected":false}
+{"role":"TextRun","label":"","value":"网关地址","selected":false}
+{"role":"TextInput","label":"网关地址","value":"gateway.internal","selected":false}
+{"role":"TextRun","label":"","value":"gateway.internal","selected":false}
+{"role":"Label","label":"","value":"无法解析主机名，请检查网络或 Base URL","selected":false}
+{"role":"TextRun","label":"","value":"无法解析主机名，请检查网络或 Base URL","selected":false}
+{"role":"Label","label":"","value":"系统提示词","selected":false}
+{"role":"TextRun","label":"","value":"系统提示词","selected":false}
+{"role":"MultilineTextInput","label":"系统提示词","value":"你是一个严谨的短剧策划，先确认目标，再拆解分场。","selected":false}
+{"role":"TextRun","label":"","value":"你是一个严谨的短剧策划，先确认目标，再拆解分场。","selected":false}
+{"role":"Label","label":"","value":"数值与单选","selected":false}
+{"role":"TextRun","label":"","value":"数值与单选","selected":false}
+{"role":"Label","label":"","value":"采样温度","selected":false}
+{"role":"TextRun","label":"","value":"采样温度","selected":false}
+{"role":"Label","label":"","value":"42","selected":false}
+{"role":"TextRun","label":"","value":"42","selected":false}
+{"role":"Slider","label":"采样温度: 42.00","value":"","selected":false}
+{"role":"Label","label":"","value":"最大步数","selected":false}
+{"role":"TextRun","label":"","value":"最大步数","selected":false}
+{"role":"Button","label":"减少","value":"","selected":false}
+{"role":"TextInput","label":"最大步数","value":"120","selected":false}
+{"role":"TextRun","label":"","value":"120","selected":false}
+{"role":"Button","label":"增加","value":"","selected":false}
+{"role":"Label","label":"","value":"工具调度","selected":false}
+{"role":"TextRun","label":"","value":"工具调度","selected":false}
+{"role":"RadioButton","label":"串行","value":"","selected":false}
+{"role":"RadioButton","label":"并行","value":"","selected":false}
+{"role":"RadioButton","label":"自动","value":"","selected":false}
+{"role":"Label","label":"","value":"功能开关","selected":false}
+{"role":"CheckBox","label":"工具审批","value":"","selected":false}
+{"role":"CheckBox","label":"自动同步","value":"","selected":false}
+{"role":"CheckBox","label":"离线模式","value":"","selected":false}
+{"role":"Label","label":"","value":"选择","selected":false}
+{"role":"CheckBox","label":"启用工具审批","value":"","selected":false}
+{"role":"Switch","label":"自动同步模型目录","value":"","selected":false}
+{"role":"Label","label":"","value":"默认模型","selected":false}
+{"role":"ComboBox","label":"默认模型","value":"Claude Sonnet 4.6","selected":false}
+{"role":"Label","label":"","value":"分段","selected":false}
+{"role":"RadioButton","label":"串行","value":"","selected":false}
+{"role":"RadioButton","label":"并行","value":"","selected":false}
+{"role":"RadioButton","label":"自动","value":"","selected":false}
+{"role":"Label","label":"","value":"逐项执行工具，事件顺序最稳定。","selected":false}
+{"role":"Label","label":"","value":"更多控件","selected":false}
+{"role":"Label","label":"","value":"RangeSlider、ColorPicker 与 DateTimeField","selected":false}
+{"role":"Label","label":"","value":"预算范围","selected":false}
+{"role":"Label","label":"","value":"20 – 80","selected":false}
+{"role":"Slider","label":"预算范围 20 – 80","value":"","selected":false}
+{"role":"Label","label":"","value":"强调色","selected":false}
+{"role":"ColorWell","label":"Color","value":"#0a84ffff","selected":false}
+{"role":"TextInput","label":"","value":"#0A84FF","selected":false}
+{"role":"TextRun","label":"","value":"#0A84FF","selected":false}
+{"role":"Button","label":"#0A84FF","value":"","selected":false}
+{"role":"Button","label":"#A96BFF","value":"","selected":false}
+{"role":"Button","label":"#32D74B","value":"","selected":false}
+{"role":"Button","label":"#FF9F0A","value":"","selected":false}
+{"role":"Button","label":"#FF453A","value":"","selected":false}
+{"role":"Label","label":"","value":"开始时间","selected":false}
+{"role":"TextInput","label":"","value":"2026-12-08 09:30","selected":false}
+{"role":"TextRun","label":"","value":"2026-12-08 09:30","selected":false}
+{"role":"Button","label":"选择日期","value":"","selected":false}

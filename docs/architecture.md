@@ -95,7 +95,9 @@ pulldown-cmark events
 - 搜索对 ASCII 大小写不敏感，对中文精确匹配；匹配区间在渲染时生成高亮背景。
 - 列表的 tight / loose 语义都处理：tight list 不产生 Paragraph 事件时在 `End(Item)` 刷新内联内容。
 - 代码块提供语言标签与复制按钮；暂不做语法高亮（代码 Surface 已有 tokenizer，后续可复用）。
-- 本地图片通过 `image` 解码并缓存为 egui 纹理；远程图片仍为占位并发起明确的“暂不加载”提示。
+- 本地图片通过 `image` 解码并缓存为 egui 纹理；缺失 / 远程图片显示带说明的回退卡片。
+- `MarkdownOptions::streaming` 会在渲染前补齐未闭合的代码 fence，并在末尾绘制光标；`selectable` 让段落、标题、表格与代码标签参与 egui 的跨标签选择。
+- `diff` / `patch` fence 按行着色（新增 / 删除 / hunk）；`mermaid` fence 渲染为占位卡片并保留可复制的源码。
 
 ## 5. 代码视图
 
@@ -134,7 +136,7 @@ pulldown-cmark events
 
 ## 9. 组件层
 
-基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签（Tabs / PillTabs / SectionTabs）、滑块、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟列表、分栏、Stack、Inspector、PrefForm、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer、CountBadge、Skeleton、ToolCard 等。
+基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签（Tabs / PillTabs / SectionTabs）、滑块、RangeSlider、ColorPicker、DateTimeField、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟化树、虚拟表格、虚拟列表、分栏、Stack、Inspector、PrefForm、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer、CountBadge、Skeleton、ToolCard 等。
 
 应用外壳（AppBar / Tooltip / Drawer）、页签体系（Tabs / PillTabs / SectionTabs）与 ToolCard 已补齐。与 dq-ui 的剩余差距主要是 DatePicker、MessageBubble、RangeSlider / ColorPicker / DateTimeField 与 Inspector / Pref 组合件；这些按产品需求逐项补充。
 
@@ -176,12 +178,20 @@ pulldown-cmark events
 - kittest 渲染会检查未命名输入控件；CI 中运行的组件测试覆盖按钮、命令面板、主题切换、搜索。
 - 预览测试标记为 `#[ignore]`，手动渲染 PNG 用于视觉评审，避免无 GPU 的 CI 失败。
 
-## 15. 已知边界
+## 15. 性能与回归
+
+- `Table`、`TreeState::show_virtual` 与 `virtual_list` 都按固定行高（row pitch）只布局可见窗口；`virtual_list` 直接由滚动偏移计算可见行范围，内容高度用空白补齐，避免大列表的逐行测量。
+- 滚动条由 theme 统一设置：浮动宽度、handle 最小长度、透明度与 `scrollbar_thumb` / `scrollbar_thumb_hover` 色板。
+- `tests/a11y_golden.rs` 把每个 Gallery 分区的 AccessKit 树（role / label / value / selected）与 `tests/a11y/golden/*.json` 对拍，默认在 CI 运行；`UPDATE_A11Y_GOLDEN=1` 更新。
+- `tests/kit_diff.rs` 渲染固定分区并与 `tests/kit/*.png` 做像素对拍（容差 8/255，差异上限 0.2%）；需要 GPU，标记为 `#[ignore]`，用 `UPDATE_KIT_SNAPSHOTS=1` 更新基线。
+
+## 16. 已知边界
 
 - 代码 / Markdown 尚未实现字符级文本选择；PDF 已支持 glyph 级选区。
 - 未做 Windows / Linux 中文 IME 真机矩阵，只保留设备测试入口。
 - PDF 文本层尚未移植 `/ActualText` 替换、多栏 / 竖排 / 曲线文本的完整 flow 排序，以及 PdfCraft 的连字符/连字搜索细节；Word / Sheet / Slides 编辑尚未实现。
 - 远程 Markdown 图片不加载；本地图片已支持。
 - 抽屉未做焦点陷阱，键盘仍可 Tab 到遮罩后的控件。
+- Mermaid fence 只保留源码与占位，尚未接入图形渲染；Markdown find 只做命中高亮，未提供逐条跳转。
 - Web 演示只覆盖组件与主题，不包含文档 Surface、PDF、Office 与 tree-sitter。
 - tree-sitter 是全量重解析 + 行级缓存，尚未使用增量 parse。

@@ -1,0 +1,58 @@
+{"role":"Label","label":"","value":"Danmo UI","selected":false}
+{"role":"TextRun","label":"","value":"Danmo UI","selected":false}
+{"role":"Label","label":"","value":"/","selected":false}
+{"role":"TextRun","label":"","value":"/","selected":false}
+{"role":"Label","label":"","value":"组件画廊","selected":false}
+{"role":"TextRun","label":"","value":"组件画廊","selected":false}
+{"role":"Label","label":"","value":"v0.9.0","selected":false}
+{"role":"Button","label":"搜索命令","value":"","selected":false}
+{"role":"Button","label":"切换到浅色","value":"","selected":false}
+{"role":"Label","label":"","value":"组件","selected":false}
+{"role":"TextRun","label":"","value":"组件","selected":false}
+{"role":"ListItem","label":"概览","value":"","selected":false}
+{"role":"ListItem","label":"设计令牌","value":"","selected":false}
+{"role":"ListItem","label":"按钮","value":"","selected":false}
+{"role":"ListItem","label":"输入","value":"","selected":false}
+{"role":"ListItem","label":"导航","value":"","selected":false}
+{"role":"ListItem","label":"数据展示","value":"","selected":false}
+{"role":"ListItem","label":"布局","value":"","selected":false}
+{"role":"ListItem","label":"Shell 组件","value":"","selected":false}
+{"role":"ListItem","label":"浮层","value":"","selected":false}
+{"role":"ListItem","label":"应用外壳","value":"","selected":false}
+{"role":"ListItem","label":"工作流","value":"","selected":false}
+{"role":"ComboBox","label":"Mac 深色","value":"Mac 深色","selected":false}
+{"role":"Label","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"Label","label":"","value":"按钮","selected":false}
+{"role":"TextRun","label":"","value":"按钮","selected":false}
+{"role":"Label","label":"","value":"一个按钮组件覆盖主要、次要、幽灵、危险与链接变体；快捷键、加载与禁用状态内置。","selected":false}
+{"role":"TextRun","label":"","value":"一个按钮组件覆盖主要、次要、幽灵、危险与链接变体；快捷键、加载与禁用状态内置。","selected":false}
+{"role":"Label","label":"","value":"变体","selected":false}
+{"role":"TextRun","label":"","value":"变体","selected":false}
+{"role":"Button","label":"保存更改","value":"","selected":false}
+{"role":"Button","label":"预览","value":"","selected":false}
+{"role":"Button","label":"更多操作","value":"","selected":false}
+{"role":"Button","label":"删除会话","value":"","selected":false}
+{"role":"Button","label":"查看文档","value":"","selected":false}
+{"role":"Label","label":"","value":"点击次数：0","selected":false}
+{"role":"TextRun","label":"","value":"点击次数：0","selected":false}
+{"role":"Label","label":"","value":"尺寸与状态","selected":false}
+{"role":"TextRun","label":"","value":"尺寸与状态","selected":false}
+{"role":"Button","label":"Small","value":"","selected":false}
+{"role":"Button","label":"Medium","value":"","selected":false}
+{"role":"Button","label":"Large","value":"","selected":false}
+{"role":"Button","label":"加载中","value":"","selected":false}
+{"role":"Button","label":"已选中","value":"","selected":false}
+{"role":"Button","label":"禁用","value":"","selected":false}
+{"role":"Button","label":"禁用主要","value":"","selected":false}
+{"role":"Button","label":"带快捷键","value":"","selected":false}
+{"role":"Label","label":"","value":"图标按钮","selected":false}
+{"role":"TextRun","label":"","value":"图标按钮","selected":false}
+{"role":"Label","label":"","value":"必须提供可访问名称，悬停显示提示","selected":false}
+{"role":"TextRun","label":"","value":"必须提供可访问名称，悬停显示提示","selected":false}
+{"role":"Button","label":"搜索","value":"","selected":false}
+{"role":"Button","label":"复制","value":"","selected":false}
+{"role":"Button","label":"刷新","value":"","selected":false}
+{"role":"Button","label":"设置","value":"","selected":false}
+{"role":"Button","label":"侧栏","value":"","selected":false}
+{"role":"Button","label":"关闭","value":"","selected":false}

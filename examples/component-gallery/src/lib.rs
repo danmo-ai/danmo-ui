@@ -43,6 +43,10 @@ pub struct Gallery {
     drawer_right: bool,
     pill_tab: usize,
     section_tab: usize,
+    table_selected: Option<usize>,
+    range: RangeValue,
+    accent: Color32,
+    date_value: String,
 }
 
 impl Gallery {
@@ -89,6 +93,10 @@ impl Gallery {
             drawer_right: false,
             pill_tab: 0,
             section_tab: 0,
+            table_selected: None,
+            range: RangeValue::new(20.0, 80.0),
+            accent: Color32::from_rgb(0x0a, 0x84, 0xff),
+            date_value: "2026-12-08 09:30".to_owned(),
         };
         gallery.build_commands();
         let tree = sample_tree();
@@ -221,7 +229,7 @@ impl Gallery {
                             .color(theme.palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("v0.8.0")
+                    Badge::new("v0.9.0")
                         .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);
@@ -360,6 +368,10 @@ impl Gallery {
 
     pub fn section_tab(&self) -> usize {
         self.section_tab
+    }
+
+    pub fn table_selected(&self) -> Option<usize> {
+        self.table_selected
     }
 
     pub fn set_section(&mut self, index: usize) {
@@ -1023,6 +1035,33 @@ impl Gallery {
                 });
             });
         });
+        ui.add_space(14.0);
+        Card::new()
+            .title("更多控件")
+            .subtitle("RangeSlider、ColorPicker 与 DateTimeField")
+            .show(ui, |ui| {
+                RangeSlider::new(&mut self.range)
+                    .range(0.0, 100.0)
+                    .step(5.0)
+                    .label("预算范围")
+                    .show(ui);
+                ui.add_space(12.0);
+                ColorPicker::new("gallery-accent", &mut self.accent)
+                    .label("强调色")
+                    .swatches(&[
+                        Color32::from_rgb(0x0a, 0x84, 0xff),
+                        Color32::from_rgb(0xa9, 0x6b, 0xff),
+                        Color32::from_rgb(0x32, 0xd7, 0x4b),
+                        Color32::from_rgb(0xff, 0x9f, 0x0a),
+                        Color32::from_rgb(0xff, 0x45, 0x3a),
+                    ])
+                    .show(ui);
+                ui.add_space(12.0);
+                DateTimeField::new("gallery-date", &mut self.date_value)
+                    .label("开始时间")
+                    .with_time(true)
+                    .show(ui);
+            });
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
@@ -1125,6 +1164,32 @@ impl Gallery {
             "状态、进度、通知与虚拟列表。列表只渲染可见行。",
         );
         let theme = theme(ui.ctx());
+        let columns = [
+            TableColumn::new("步骤").width(80.0),
+            TableColumn::new("类型"),
+            TableColumn::new("耗时").width(90.0),
+        ];
+        Card::new()
+            .title("虚拟表格")
+            .subtitle("2000 行；仅渲染可见窗口，行点击选中")
+            .show(ui, |ui| {
+                Table::new("gallery-table", &columns, 2000)
+                    .max_height(200.0)
+                    .selection(&mut self.table_selected)
+                    .show(ui, |ui, row, column| {
+                        let text = match column {
+                            0 => format!("#{:04}", row + 1),
+                            1 if row % 7 == 0 => "工具调用".to_owned(),
+                            _ => "文本".to_owned(),
+                        };
+                        ui.label(RichText::new(text).size(12.0).color(if column == 0 {
+                            theme.palette.label_tertiary
+                        } else {
+                            theme.palette.label_secondary
+                        }));
+                    });
+            });
+        ui.add_space(14.0);
         ui.horizontal_wrapped(|ui| {
             for (label, tone, dot) in [
                 ("待运行", Tone::Neutral, true),

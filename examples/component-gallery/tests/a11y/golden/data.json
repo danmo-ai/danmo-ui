@@ -1,0 +1,121 @@
+{"role":"Label","label":"","value":"Danmo UI","selected":false}
+{"role":"TextRun","label":"","value":"Danmo UI","selected":false}
+{"role":"Label","label":"","value":"/","selected":false}
+{"role":"TextRun","label":"","value":"/","selected":false}
+{"role":"Label","label":"","value":"组件画廊","selected":false}
+{"role":"TextRun","label":"","value":"组件画廊","selected":false}
+{"role":"Label","label":"","value":"v0.9.0","selected":false}
+{"role":"Button","label":"搜索命令","value":"","selected":false}
+{"role":"Button","label":"切换到浅色","value":"","selected":false}
+{"role":"Label","label":"","value":"组件","selected":false}
+{"role":"TextRun","label":"","value":"组件","selected":false}
+{"role":"ListItem","label":"概览","value":"","selected":false}
+{"role":"ListItem","label":"设计令牌","value":"","selected":false}
+{"role":"ListItem","label":"按钮","value":"","selected":false}
+{"role":"ListItem","label":"输入","value":"","selected":false}
+{"role":"ListItem","label":"导航","value":"","selected":false}
+{"role":"ListItem","label":"数据展示","value":"","selected":false}
+{"role":"ListItem","label":"布局","value":"","selected":false}
+{"role":"ListItem","label":"Shell 组件","value":"","selected":false}
+{"role":"ListItem","label":"浮层","value":"","selected":false}
+{"role":"ListItem","label":"应用外壳","value":"","selected":false}
+{"role":"ListItem","label":"工作流","value":"","selected":false}
+{"role":"ComboBox","label":"Mac 深色","value":"Mac 深色","selected":false}
+{"role":"Label","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"Label","label":"","value":"数据展示","selected":false}
+{"role":"TextRun","label":"","value":"数据展示","selected":false}
+{"role":"Label","label":"","value":"状态、进度、通知与虚拟列表。列表只渲染可见行。","selected":false}
+{"role":"TextRun","label":"","value":"状态、进度、通知与虚拟列表。列表只渲染可见行。","selected":false}
+{"role":"Label","label":"","value":"虚拟表格","selected":false}
+{"role":"TextRun","label":"","value":"虚拟表格","selected":false}
+{"role":"Label","label":"","value":"2000 行；仅渲染可见窗口，行点击选中","selected":false}
+{"role":"TextRun","label":"","value":"2000 行；仅渲染可见窗口，行点击选中","selected":false}
+{"role":"ListItem","label":"第 1 行","value":"","selected":false}
+{"role":"Label","label":"","value":"#0001","selected":false}
+{"role":"TextRun","label":"","value":"#0001","selected":false}
+{"role":"Label","label":"","value":"工具调用","selected":false}
+{"role":"TextRun","label":"","value":"工具调用","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"ListItem","label":"第 2 行","value":"","selected":false}
+{"role":"Label","label":"","value":"#0002","selected":false}
+{"role":"TextRun","label":"","value":"#0002","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"ListItem","label":"第 3 行","value":"","selected":false}
+{"role":"Label","label":"","value":"#0003","selected":false}
+{"role":"TextRun","label":"","value":"#0003","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"ListItem","label":"第 4 行","value":"","selected":false}
+{"role":"Label","label":"","value":"#0004","selected":false}
+{"role":"TextRun","label":"","value":"#0004","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"ListItem","label":"第 5 行","value":"","selected":false}
+{"role":"Label","label":"","value":"#0005","selected":false}
+{"role":"TextRun","label":"","value":"#0005","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"ListItem","label":"第 6 行","value":"","selected":false}
+{"role":"Label","label":"","value":"#0006","selected":false}
+{"role":"TextRun","label":"","value":"#0006","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"ListItem","label":"第 7 行","value":"","selected":false}
+{"role":"Label","label":"","value":"#0007","selected":false}
+{"role":"TextRun","label":"","value":"#0007","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"Label","label":"","value":"文本","selected":false}
+{"role":"TextRun","label":"","value":"文本","selected":false}
+{"role":"Label","label":"","value":"待运行","selected":false}
+{"role":"Label","label":"","value":"运行中","selected":false}
+{"role":"Label","label":"","value":"已完成","selected":false}
+{"role":"Label","label":"","value":"有风险","selected":false}
+{"role":"Label","label":"","value":"已失败","selected":false}
+{"role":"Label","label":"","value":"进度","selected":false}
+{"role":"TextRun","label":"","value":"进度","selected":false}
+{"role":"ProgressIndicator","label":"62%","value":"","selected":false}
+{"role":"Label","label":"","value":"目录同步 62%","selected":false}
+{"role":"TextRun","label":"","value":"目录同步 62%","selected":false}
+{"role":"Label","label":"","value":"骨架屏","selected":false}
+{"role":"TextRun","label":"","value":"骨架屏","selected":false}
+{"role":"Label","label":"","value":"加载占位；Reduce Motion 时保持静止","selected":false}
+{"role":"TextRun","label":"","value":"加载占位；Reduce Motion 时保持静止","selected":false}
+{"role":"Label","label":"","value":"通知","selected":false}
+{"role":"Button","label":"通知","value":"","selected":false}
+{"role":"Button","label":"归档","value":"","selected":false}
+{"role":"Button","label":"消息","value":"","selected":false}
+{"role":"Label","label":"","value":"目录已更新","selected":false}
+{"role":"Label","label":"","value":"Provider Index 的 hash 未变化，本次只更新了已启用的 Provider Shard。","selected":false}
+{"role":"Label","label":"","value":"目录已更新","selected":false}
+{"role":"Label","label":"","value":"模型尚未缓存","selected":false}
+{"role":"Label","label":"","value":"离线状态下无法解析该模型，请刷新 Provider 或显式注册自定义模型。","selected":false}
+{"role":"Label","label":"","value":"模型尚未缓存","selected":false}
+{"role":"Label","label":"","value":"文件无法写回","selected":false}
+{"role":"Label","label":"","value":"该文档存在内容丢失风险，已切换为只读模式。","selected":false}
+{"role":"Label","label":"","value":"文件无法写回","selected":false}
+{"role":"Label","label":"","value":"虚拟列表","selected":false}
+{"role":"Label","label":"","value":"5000 行，仅绘制可见区域","selected":false}
+{"role":"ListItem","label":"turn-00000","value":"","selected":false}
+{"role":"ListItem","label":"turn-00001","value":"","selected":false}
+{"role":"ListItem","label":"turn-00002","value":"","selected":false}
+{"role":"ListItem","label":"turn-00003","value":"","selected":false}
+{"role":"ListItem","label":"turn-00004","value":"","selected":false}
+{"role":"ListItem","label":"turn-00005","value":"","selected":false}
+{"role":"ListItem","label":"turn-00006","value":"","selected":false}
+{"role":"ListItem","label":"turn-00007","value":"","selected":false}
+{"role":"ListItem","label":"turn-00008","value":"","selected":false}
+{"role":"Label","label":"","value":"选中行：3","selected":false}

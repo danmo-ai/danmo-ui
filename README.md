@@ -14,6 +14,8 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![应用外壳](docs/screenshots/chrome.png)
 
+![更多控件](docs/screenshots/controls.png)
+
 ![工具调用卡片](docs/screenshots/workflow.png)
 
 ![页签与计数徽标](docs/screenshots/navigation.png)
@@ -30,13 +32,14 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 - 设计令牌：颜色、字体、间距、圆角、动效；5 套主题预设（Mac 深色 / Mac 浅色 / Nord / Tokyo Night / Minimal 浅色）；OKLCH 种子色派生 accent 家族
 - 基础组件：按钮、图标按钮、文本输入、数字输入、勾选、勾选组、单选组、开关、下拉、分段、页签、滑块
-- 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、树、可拖拽分栏、Stack 布局原语
+- 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、虚拟化树、虚拟表格、可拖拽分栏、Stack 布局原语
 - Shell 组件：Inspector、PrefForm（脏状态跟踪）、CommandPalette（模糊搜索 / 快捷键）、MenuButton / MenuItem、ToolCard（工具调用状态 / 折叠预览）
 - 应用外壳：AppBar、Tooltip、Drawer（遮罩、滑入动画、Esc / 遮罩 / 关闭按钮）
+- 更多控件：RangeSlider、ColorPicker、DateTimeField（日历弹层）、Skeleton
 - 导航页签：PillTabs（图标 / 计数）、SectionTabs（分区页签，全宽下划线）
 - 反馈组件：Badge、CountBadge、StatusDot、Notice、Progress、Spinner、Skeleton、Modal / Confirm、ToastHost
 - 文档 Surface：
-  - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮、源码模式、本地图片
+  - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮、源码模式、本地图片；流式渲染（自动闭合未完成 fence + 光标）、diff / mermaid fence、跨块文本选择
   - Code：行级虚拟化、行号、tree-sitter 语法着色、行选择、搜索、复制
   - Diff：统一 / 分栏视图、行号、统计、tree-sitter 语法着色
   - PDF：纯 Rust 渲染（hayro）、连续滚动、缩放 / 适应宽度、缩略图、文本层搜索、几何选区、选区复制与命中高亮
@@ -136,6 +139,10 @@ cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
 
 # WebAssembly 编译检查
 cargo check -p web-demo --target wasm32-unknown-unknown
+
+# 可访问性 golden / 视觉对拍（kit-diff 需要 GPU）
+UPDATE_A11Y_GOLDEN=1 cargo test -p component-gallery --test a11y_golden
+UPDATE_KIT_SNAPSHOTS=1 cargo test -p component-gallery --test kit_diff -- --ignored
 ```
 
 PNG 输出在仓库根目录的 `target/` 下。

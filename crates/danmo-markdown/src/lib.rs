@@ -25,10 +25,25 @@ pub struct TocEntry {
     pub anchor: String,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct MarkdownOptions {
     pub max_width: Option<f32>,
     pub line_height: Option<f32>,
+    /// Render a partially written document: close unclosed fences and draw a caret.
+    pub streaming: bool,
+    /// Let labels participate in egui's cross-label text selection.
+    pub selectable: bool,
+}
+
+impl Default for MarkdownOptions {
+    fn default() -> Self {
+        Self {
+            max_width: None,
+            line_height: None,
+            streaming: false,
+            selectable: true,
+        }
+    }
 }
 
 pub struct MarkdownView {
@@ -106,6 +121,22 @@ impl MarkdownView {
         self
     }
 
+    /// Render a document that is still being written.
+    pub fn streaming(mut self, streaming: bool) -> Self {
+        self.options.streaming = streaming;
+        self
+    }
+
+    pub fn set_streaming(&mut self, streaming: bool) {
+        self.options.streaming = streaming;
+    }
+
+    /// Enable cross-label text selection (default on).
+    pub fn selectable(mut self, selectable: bool) -> Self {
+        self.options.selectable = selectable;
+        self
+    }
+
     pub fn scroll_to_heading(&mut self, index: usize) {
         self.scroll_to_heading = Some(index);
     }
@@ -175,7 +206,11 @@ impl MarkdownView {
         let width = self.options.max_width.unwrap_or(ui.available_width());
         let width = width.min(ui.available_width());
 
-        let source = self.source.clone();
+        let source = if self.options.streaming {
+            prepare_streaming(&self.source)
+        } else {
+            self.source.clone()
+        };
         let mut events = Parser::new_ext(&source, options()).peekable();
         let mut state = RenderState::new(
             theme,
@@ -193,6 +228,10 @@ impl MarkdownView {
             #[allow(clippy::while_let_on_iterator)]
             while let Some(event) = events.next() {
                 state.handle(ui, event, &mut events);
+            }
+            if self.options.streaming {
+                ui.add_space(2.0);
+                ui.label(rich_text(&theme, TextRole::Mono, theme.palette.accent, "▍"));
             }
         });
         self.search_hits = state.hits;
@@ -301,6 +340,7 @@ struct RenderState {
     item_prefix: Option<String>,
     quote_depth: usize,
     code: Option<(String, String)>,
+    code_index: usize,
     table: Option<TableAccum>,
     base_dir: Option<PathBuf>,
     textures: HashMap<String, TextureHandle>,
@@ -336,6 +376,7 @@ impl RenderState {
             item_prefix: None,
             quote_depth: 0,
             code: None,
+            code_index: 0,
             table: None,
             base_dir,
             textures,
@@ -679,7 +720,11 @@ impl RenderState {
                 let (job, hits) = self.layout_job(&all, TextRole::Prose, None, self.body_color());
                 self.hits += hits;
                 let _width = (self.width - indent).max(80.0);
-                ui.add(Label::new(job).wrap_mode(egui::TextWrapMode::Wrap))
+                ui.add(
+                    Label::new(job)
+                        .selectable(self.options.selectable)
+                        .wrap_mode(egui::TextWrapMode::Wrap),
+                )
             })
             .inner;
         if self.quote_depth > 0 {
@@ -717,7 +762,11 @@ impl RenderState {
             self.theme.palette.label_primary,
         );
         self.hits += hits;
-        let response = ui.add(Label::new(job).wrap_mode(egui::TextWrapMode::Wrap));
+        let response = ui.add(
+            Label::new(job)
+                .selectable(self.options.selectable)
+                .wrap_mode(egui::TextWrapMode::Wrap),
+        );
         if self.heading_index == 0 {
             // first heading needs no extra top margin
         }
@@ -732,6 +781,160 @@ impl RenderState {
     }
 
     fn render_code(&mut self, ui: &mut Ui, language: &str, text: &str) {
+        match language {
+            "diff" | "patch" => self.render_diff(ui, text),
+            "mermaid" => self.render_mermaid(ui, text),
+            _ => self.render_code_plain(ui, language, text),
+        }
+    }
+
+    fn render_diff(&mut self, ui: &mut Ui, text: &str) {
+        let theme = self.theme;
+        ui.add_space(2.0);
+        let mut copy = false;
+        let index = self.code_counter();
+        egui::Frame::new()
+            .fill(theme.palette.code_bg)
+            .stroke(Stroke::new(1.0, theme.palette.border_subtle))
+            .corner_radius(CornerRadius::same(theme.radius.control))
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(rich_text(
+                        &theme,
+                        TextRole::Caption,
+                        theme.palette.label_tertiary,
+                        "diff",
+                    ));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        copy = danmo_ui_egui::IconButton::new(Icon::Copy, "复制 diff")
+                            .size(danmo_ui_egui::ControlSize::Small)
+                            .show(ui)
+                            .clicked();
+                    });
+                });
+                ui.add_space(6.0);
+                ScrollArea::both()
+                    .id_salt(("danmo-md-diff", index))
+                    .max_height(420.0)
+                    .show(ui, |ui| {
+                        let mut job = egui::text::LayoutJob::default();
+                        job.wrap.max_width = f32::INFINITY;
+                        for line in text.lines() {
+                            let (color, background) = if line.starts_with("+++")
+                                || line.starts_with("---")
+                                || line.starts_with("diff --git")
+                                || line.starts_with("index ")
+                            {
+                                (theme.palette.label_tertiary, Color32::TRANSPARENT)
+                            } else if line.starts_with("@@") {
+                                (theme.palette.accent, theme.palette.accent_surface)
+                            } else if line.starts_with('+') {
+                                (theme.palette.success, theme.palette.success_surface)
+                            } else if line.starts_with('-') {
+                                (theme.palette.danger, theme.palette.danger_surface)
+                            } else {
+                                (theme.palette.label_secondary, Color32::TRANSPARENT)
+                            };
+                            job.append(
+                                &format!("{line}\n"),
+                                0.0,
+                                TextFormat {
+                                    font_id: FontId::monospace(theme.typography.mono.size),
+                                    color,
+                                    background,
+                                    line_height: Some(theme.typography.mono.line_height),
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                        ui.add(
+                            Label::new(job)
+                                .selectable(self.options.selectable)
+                                .wrap_mode(egui::TextWrapMode::Extend),
+                        );
+                    });
+            });
+        if copy {
+            ui.ctx().copy_text(text.to_owned());
+        }
+        ui.add_space(10.0);
+    }
+
+    fn render_mermaid(&mut self, ui: &mut Ui, text: &str) {
+        let theme = self.theme;
+        ui.add_space(2.0);
+        let mut copy = false;
+        let index = self.code_counter();
+        egui::Frame::new()
+            .fill(theme.palette.surface_inset)
+            .stroke(Stroke::new(1.0, theme.palette.accent_border))
+            .corner_radius(CornerRadius::same(theme.radius.control))
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(rich_text(
+                        &theme,
+                        TextRole::Caption,
+                        theme.palette.label_tertiary,
+                        "mermaid",
+                    ));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        copy = danmo_ui_egui::IconButton::new(Icon::Copy, "复制 Mermaid 源码")
+                            .size(danmo_ui_egui::ControlSize::Small)
+                            .show(ui)
+                            .clicked();
+                    });
+                });
+                ui.add_space(12.0);
+                ui.vertical_centered(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
+                    Icon::Grid.paint(ui.painter(), rect, theme.palette.accent);
+                    ui.add_space(4.0);
+                    ui.label(rich_text(
+                        &theme,
+                        TextRole::Nav,
+                        theme.palette.label_primary,
+                        "Mermaid 图",
+                    ));
+                    ui.label(rich_text(
+                        &theme,
+                        TextRole::Caption,
+                        theme.palette.label_tertiary,
+                        "图形渲染待接入；源码已保留并可复制",
+                    ));
+                });
+                ui.add_space(10.0);
+                let id = format!("danmo-md-mermaid-{index}");
+                danmo_ui_egui::Collapse::new(&id, "查看源码").show(ui, |ui| {
+                    let mut job = egui::text::LayoutJob::default();
+                    job.wrap.max_width = f32::INFINITY;
+                    job.append(
+                        text,
+                        0.0,
+                        TextFormat {
+                            font_id: FontId::monospace(theme.typography.mono.size),
+                            color: theme.palette.label_secondary,
+                            line_height: Some(theme.typography.mono.line_height),
+                            ..Default::default()
+                        },
+                    );
+                    ui.add(
+                        Label::new(job)
+                            .selectable(self.options.selectable)
+                            .wrap_mode(egui::TextWrapMode::Extend),
+                    );
+                });
+            });
+        if copy {
+            ui.ctx().copy_text(text.to_owned());
+        }
+        ui.add_space(10.0);
+    }
+
+    fn render_code_plain(&mut self, ui: &mut Ui, language: &str, text: &str) {
         let theme = self.theme;
         ui.add_space(2.0);
         let frame = egui::Frame::new()
@@ -777,7 +980,11 @@ impl RenderState {
                             ..Default::default()
                         },
                     );
-                    ui.add(Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+                    ui.add(
+                        Label::new(job)
+                            .selectable(self.options.selectable)
+                            .wrap_mode(egui::TextWrapMode::Extend),
+                    );
                 });
         });
         if copy {
@@ -788,7 +995,9 @@ impl RenderState {
 
     fn code_counter(&mut self) -> usize {
         // Unique salt per code block render; index is stable within a frame.
-        self.heading_index
+        let index = self.code_index;
+        self.code_index += 1;
+        index
     }
 
     fn render_table(&mut self, ui: &mut Ui, table: TableAccum) {
@@ -825,7 +1034,11 @@ impl RenderState {
                                 self.hits += hits;
                                 let mut job = job;
                                 job.wrap.max_width = (column_width - 24.0).max(60.0);
-                                ui.add(Label::new(job).wrap_mode(egui::TextWrapMode::Wrap));
+                                ui.add(
+                                    Label::new(job)
+                                        .selectable(self.options.selectable)
+                                        .wrap_mode(egui::TextWrapMode::Wrap),
+                                );
                             }
                             ui.end_row();
                         }
@@ -1074,6 +1287,40 @@ fn find_ranges(haystack: &str, needle: &str, needle_lower: &str) -> Vec<(usize, 
     ranges
 }
 
+/// Close an unfinished code fence so a streaming document keeps a stable
+/// block structure between tokens. Complete documents are returned unchanged.
+fn prepare_streaming(source: &str) -> String {
+    let mut open: Option<(char, usize)> = None;
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        match open {
+            Some((fence, len)) => {
+                let count = trimmed.chars().take_while(|c| *c == fence).count();
+                if count >= len && trimmed[count..].trim().is_empty() {
+                    open = None;
+                }
+            }
+            None => {
+                for fence in ['`', '~'] {
+                    let count = trimmed.chars().take_while(|c| *c == fence).count();
+                    if count >= 3 {
+                        open = Some((fence, count));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    match open {
+        Some((fence, len)) => {
+            let closing = fence.to_string().repeat(len);
+            let separator = if source.ends_with('\n') { "" } else { "\n" };
+            format!("{source}{separator}{closing}\n")
+        }
+        None => source.to_owned(),
+    }
+}
+
 fn parse_toc(source: &str) -> Vec<TocEntry> {
     let mut entries: Vec<TocEntry> = Vec::new();
     let mut current: Option<(u8, String)> = None;
@@ -1215,6 +1462,20 @@ mod tests {
     fn slugify_keeps_cjk() {
         assert_eq!(slugify("模型目录 Models"), "模型目录-models");
         assert_eq!(slugify("!!!"), "section");
+    }
+
+    #[test]
+    fn streaming_closes_unfinished_fence() {
+        assert_eq!(
+            prepare_streaming("```rust\nfn main() {}"),
+            "```rust\nfn main() {}\n```\n"
+        );
+        assert_eq!(prepare_streaming("text"), "text");
+        assert_eq!(prepare_streaming("```\na\n```\n"), "```\na\n```\n");
+        assert_eq!(
+            prepare_streaming("~~~\nlet a = 1;\n"),
+            "~~~\nlet a = 1;\n~~~\n"
+        );
     }
 
     #[test]

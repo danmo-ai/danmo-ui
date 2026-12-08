@@ -1,0 +1,55 @@
+{"role":"Label","label":"","value":"Danmo UI","selected":false}
+{"role":"TextRun","label":"","value":"Danmo UI","selected":false}
+{"role":"Label","label":"","value":"/","selected":false}
+{"role":"TextRun","label":"","value":"/","selected":false}
+{"role":"Label","label":"","value":"组件画廊","selected":false}
+{"role":"TextRun","label":"","value":"组件画廊","selected":false}
+{"role":"Label","label":"","value":"v0.9.0","selected":false}
+{"role":"Button","label":"搜索命令","value":"","selected":false}
+{"role":"Button","label":"切换到浅色","value":"","selected":false}
+{"role":"Label","label":"","value":"组件","selected":false}
+{"role":"TextRun","label":"","value":"组件","selected":false}
+{"role":"ListItem","label":"概览","value":"","selected":false}
+{"role":"ListItem","label":"设计令牌","value":"","selected":false}
+{"role":"ListItem","label":"按钮","value":"","selected":false}
+{"role":"ListItem","label":"输入","value":"","selected":false}
+{"role":"ListItem","label":"导航","value":"","selected":false}
+{"role":"ListItem","label":"数据展示","value":"","selected":false}
+{"role":"ListItem","label":"布局","value":"","selected":false}
+{"role":"ListItem","label":"Shell 组件","value":"","selected":false}
+{"role":"ListItem","label":"浮层","value":"","selected":false}
+{"role":"ListItem","label":"应用外壳","value":"","selected":false}
+{"role":"ListItem","label":"工作流","value":"","selected":false}
+{"role":"ComboBox","label":"Mac 深色","value":"Mac 深色","selected":false}
+{"role":"Label","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"Label","label":"","value":"概览","selected":false}
+{"role":"TextRun","label":"","value":"概览","selected":false}
+{"role":"Label","label":"","value":"为 Danmo 桌面产品而生的 Native 设计系统：设计令牌、基础组件、Shell 组件与文档 Surface。","selected":false}
+{"role":"TextRun","label":"","value":"为 Danmo 桌面产品而生的 Native 设计系统：设计令牌、基础组件、Shell 组件与文档 Surface。","selected":false}
+{"role":"Label","label":"","value":"Native","selected":false}
+{"role":"Label","label":"","value":"egui 0.38","selected":false}
+{"role":"Label","label":"","value":"wgpu","selected":false}
+{"role":"Label","label":"","value":"MIT","selected":false}
+{"role":"Label","label":"","value":"不加载 Chromium 的桌面体验","selected":false}
+{"role":"TextRun","label":"","value":"不加载 Chromium 的桌面体验","selected":false}
+{"role":"Label","label":"","value":"同一套 Token 服务于会话、文档、检查器与命令面板。组件不依赖产品业务，\n文档 Surface 各自实现，不构建万能文档模型。","selected":false}
+{"role":"TextRun","label":"","value":"同一套 Token 服务于会话、文档、检查器与命令面板。组件不依赖产品业务，\n","selected":false}
+{"role":"TextRun","label":"","value":"文档 Surface 各自实现，不构建万能文档模型。","selected":false}
+{"role":"Button","label":"打开命令面板","value":"","selected":false}
+{"role":"Button","label":"查看设计令牌","value":"","selected":false}
+{"role":"Label","label":"","value":"Native 优先","selected":false}
+{"role":"TextRun","label":"","value":"Native 优先","selected":false}
+{"role":"Label","label":"","value":"直接使用 egui / wgpu 绘制，正常启动不加载浏览器内核。","selected":false}
+{"role":"TextRun","label":"","value":"直接使用 egui / wgpu 绘制，正常启动不加载浏","selected":false}
+{"role":"TextRun","label":"","value":"览器内核。","selected":false}
+{"role":"Label","label":"","value":"中文优先","selected":false}
+{"role":"TextRun","label":"","value":"中文优先","selected":false}
+{"role":"Label","label":"","value":"系统 CJK 字体回退、中文 IME 与文档语料属于验收范围。","selected":false}
+{"role":"TextRun","label":"","value":"系统 CJK 字体回退、中文 IME 与文档语料属于验","selected":false}
+{"role":"TextRun","label":"","value":"收范围。","selected":false}
+{"role":"Label","label":"","value":"协作边界","selected":false}
+{"role":"TextRun","label":"","value":"协作边界","selected":false}
+{"role":"Label","label":"","value":"UI、Agent 与产品业务通过明确接口衔接，不共享隐式文件协议。","selected":false}
+{"role":"TextRun","label":"","value":"UI、Agent 与产品业务通过明确接口衔接，不共","selected":false}
+{"role":"TextRun","label":"","value":"享隐式文件协议。","selected":false}

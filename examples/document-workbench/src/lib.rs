@@ -1041,6 +1041,23 @@ pub struct DocumentMeta {
 - [x] SaveCopyOnly 允许导出
 - [ ] Office 基础编辑（下一阶段）
 
+## 图表与变更
+
+```mermaid
+flowchart LR
+  A[Markdown] --> B[Native Render]
+  B --> C[Selection]
+```
+
+```diff
+@@ -1,3 +1,4 @@
+ pub struct DocumentMeta {
+-    pub kind: DocumentKind,
++    pub kind: DocumentKind,
++    pub title: String,
+ }
+```
+
 ## 中文与 IME
 
 Native UI 必须默认加载系统 CJK 字体，否则所有中文都会显示为方块。输入法候选框、焦点与滚动区域需要在 Windows、macOS、Linux 分别验收。

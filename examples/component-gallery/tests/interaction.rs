@@ -224,3 +224,15 @@ fn tool_card_expands_and_collapses() {
         .query_by_label("工具输出：128 行 · 4.2 KB")
         .is_none());
 }
+
+#[test]
+fn table_row_selection_works() {
+    let (mut harness, app) = harness();
+    harness.run_steps(3);
+    harness.get_by_label("数据展示").click();
+    harness.run_steps(3);
+
+    harness.get_by_label("第 3 行").click();
+    harness.run_steps(3);
+    assert_eq!(app.borrow().as_ref().unwrap().table_selected(), Some(2));
+}

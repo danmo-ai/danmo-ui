@@ -17,6 +17,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo check -p web-demo --target wasm32-unknown-unknown
+UPDATE_A11Y_GOLDEN=1 cargo test -p component-gallery --test a11y_golden
+UPDATE_KIT_SNAPSHOTS=1 cargo test -p component-gallery --test kit_diff -- --ignored
 ```
 
 Visual previews (require wgpu):

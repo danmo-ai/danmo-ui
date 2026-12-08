@@ -1,0 +1,57 @@
+{"role":"Label","label":"","value":"Danmo UI","selected":false}
+{"role":"TextRun","label":"","value":"Danmo UI","selected":false}
+{"role":"Label","label":"","value":"/","selected":false}
+{"role":"TextRun","label":"","value":"/","selected":false}
+{"role":"Label","label":"","value":"组件画廊","selected":false}
+{"role":"TextRun","label":"","value":"组件画廊","selected":false}
+{"role":"Label","label":"","value":"v0.9.0","selected":false}
+{"role":"Button","label":"搜索命令","value":"","selected":false}
+{"role":"Button","label":"切换到浅色","value":"","selected":false}
+{"role":"Label","label":"","value":"组件","selected":false}
+{"role":"TextRun","label":"","value":"组件","selected":false}
+{"role":"ListItem","label":"概览","value":"","selected":false}
+{"role":"ListItem","label":"设计令牌","value":"","selected":false}
+{"role":"ListItem","label":"按钮","value":"","selected":false}
+{"role":"ListItem","label":"输入","value":"","selected":false}
+{"role":"ListItem","label":"导航","value":"","selected":false}
+{"role":"ListItem","label":"数据展示","value":"","selected":false}
+{"role":"ListItem","label":"布局","value":"","selected":false}
+{"role":"ListItem","label":"Shell 组件","value":"","selected":false}
+{"role":"ListItem","label":"浮层","value":"","selected":false}
+{"role":"ListItem","label":"应用外壳","value":"","selected":false}
+{"role":"ListItem","label":"工作流","value":"","selected":false}
+{"role":"ComboBox","label":"Mac 深色","value":"Mac 深色","selected":false}
+{"role":"Label","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"Label","label":"","value":"布局","selected":false}
+{"role":"TextRun","label":"","value":"布局","selected":false}
+{"role":"Label","label":"","value":"可拖拽分栏与卡片组合。分栏比例由调用方持有，便于持久化。","selected":false}
+{"role":"TextRun","label":"","value":"可拖拽分栏与卡片组合。分栏比例由调用方持有，便于持久化。","selected":false}
+{"role":"Label","label":"","value":"可拖拽分栏","selected":false}
+{"role":"TextRun","label":"","value":"可拖拽分栏","selected":false}
+{"role":"ListItem","label":"会话 0","value":"","selected":false}
+{"role":"ListItem","label":"会话 1","value":"","selected":false}
+{"role":"ListItem","label":"会话 2","value":"","selected":false}
+{"role":"ListItem","label":"会话 3","value":"","selected":false}
+{"role":"ListItem","label":"会话 4","value":"","selected":false}
+{"role":"ListItem","label":"会话 5","value":"","selected":false}
+{"role":"Label","label":"","value":"右侧内容","selected":false}
+{"role":"TextRun","label":"","value":"右侧内容","selected":false}
+{"role":"Label","label":"","value":"拖拽中间分隔线调整比例，双击不会重置，保持简单可预期。","selected":false}
+{"role":"TextRun","label":"","value":"拖拽中间分隔线调整比例，双击不会重置，保持简单可预期。","selected":false}
+{"role":"Button","label":"折叠面板","value":"","selected":false}
+{"role":"ListItem","label":"Phase 2","value":"","selected":false}
+{"role":"ListItem","label":"Phase 3","value":"","selected":false}
+{"role":"ListItem","label":"Phase 5","value":"","selected":false}
+{"role":"Label","label":"","value":"Native 文档工作台","selected":false}
+{"role":"TextRun","label":"","value":"Native 文档工作台","selected":false}
+{"role":"Label","label":"","value":"Markdown、代码、PDF 与 Office 只读 Surface 共享同一套设计令牌。","selected":false}
+{"role":"TextRun","label":"","value":"Markdown、代码、PDF 与 Office 只读 Surface 共享同一套设计令牌。","selected":false}
+{"role":"Button","label":"打开 Workbench","value":"","selected":false}
+{"role":"Label","label":"","value":"文档 Workbench","selected":false}
+{"role":"TextRun","label":"","value":"文档 Workbench","selected":false}
+{"role":"Label","label":"","value":"Markdown、代码与 diff 各自实现，共享宿主协议。","selected":false}
+{"role":"TextRun","label":"","value":"Markdown、代码与 diff 各自实现，共享宿主协议。","selected":false}
+{"role":"Label","label":"","value":"模型设置","selected":false}
+{"role":"TextRun","label":"","value":"模型设置","selected":false}
+{"role":"Label","label":"","value":"UI 只消费 Host 返回的 DTO，不读写目录缓存。","selected":false}

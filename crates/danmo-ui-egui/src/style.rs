@@ -107,12 +107,25 @@ pub fn make_style(theme: &Theme) -> Style {
     style.spacing.indent = 16.0;
     style.spacing.slider_width = 160.0;
     style.spacing.combo_width = 180.0;
-    style.spacing.scroll.bar_width = 6.0;
+    // Scrollbar style system: token-driven thumb colours and a thin floating bar.
+    style.spacing.scroll.bar_width = 10.0;
     style.spacing.scroll.floating = true;
-    style.spacing.scroll.floating_width = 4.0;
+    style.spacing.scroll.floating_width = 6.0;
+    style.spacing.scroll.floating_allocated_width = 2.0;
+    style.spacing.scroll.handle_min_length = 28.0;
     style.spacing.scroll.bar_inner_margin = 2.0;
     style.spacing.scroll.bar_outer_margin = 0.0;
     style.spacing.scroll.content_margin = Margin::same(0);
+    style.spacing.scroll.dormant_handle_opacity = 0.45;
+    style.spacing.scroll.active_handle_opacity = 0.7;
+    style.spacing.scroll.interact_handle_opacity = 1.0;
+    style.spacing.scroll.dormant_background_opacity = 0.0;
+    style.spacing.scroll.active_background_opacity = 0.0;
+
+    // Scroll handles read `bg_fill`; custom widgets paint their own surfaces.
+    visuals.widgets.inactive.bg_fill = p.scrollbar_thumb;
+    visuals.widgets.hovered.bg_fill = p.scrollbar_thumb_hover;
+    visuals.widgets.active.bg_fill = p.scrollbar_thumb_hover;
 
     style.text_styles = [
         (TextStyle::Small, theme.font_id(TextRole::Caption)),

@@ -1,0 +1,67 @@
+{"role":"Label","label":"","value":"Danmo UI","selected":false}
+{"role":"TextRun","label":"","value":"Danmo UI","selected":false}
+{"role":"Label","label":"","value":"/","selected":false}
+{"role":"TextRun","label":"","value":"/","selected":false}
+{"role":"Label","label":"","value":"组件画廊","selected":false}
+{"role":"TextRun","label":"","value":"组件画廊","selected":false}
+{"role":"Label","label":"","value":"v0.9.0","selected":false}
+{"role":"Button","label":"搜索命令","value":"","selected":false}
+{"role":"Button","label":"切换到浅色","value":"","selected":false}
+{"role":"Label","label":"","value":"组件","selected":false}
+{"role":"TextRun","label":"","value":"组件","selected":false}
+{"role":"ListItem","label":"概览","value":"","selected":false}
+{"role":"ListItem","label":"设计令牌","value":"","selected":false}
+{"role":"ListItem","label":"按钮","value":"","selected":false}
+{"role":"ListItem","label":"输入","value":"","selected":false}
+{"role":"ListItem","label":"导航","value":"","selected":false}
+{"role":"ListItem","label":"数据展示","value":"","selected":false}
+{"role":"ListItem","label":"布局","value":"","selected":false}
+{"role":"ListItem","label":"Shell 组件","value":"","selected":false}
+{"role":"ListItem","label":"浮层","value":"","selected":false}
+{"role":"ListItem","label":"应用外壳","value":"","selected":false}
+{"role":"ListItem","label":"工作流","value":"","selected":false}
+{"role":"ComboBox","label":"Mac 深色","value":"Mac 深色","selected":false}
+{"role":"Label","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
+{"role":"Label","label":"","value":"导航","selected":false}
+{"role":"TextRun","label":"","value":"导航","selected":false}
+{"role":"Label","label":"","value":"会话侧栏、文档树与页签共用选中态、焦点与键盘语义。","selected":false}
+{"role":"TextRun","label":"","value":"会话侧栏、文档树与页签共用选中态、焦点与键盘语义。","selected":false}
+{"role":"Tab","label":"会话","value":"","selected":false}
+{"role":"Tab","label":"文件","value":"","selected":false}
+{"role":"Tab","label":"轨迹","value":"","selected":false}
+{"role":"Label","label":"","value":"当前页签：会话","selected":false}
+{"role":"TextRun","label":"","value":"当前页签：会话","selected":false}
+{"role":"Label","label":"","value":"紧凑页签","selected":false}
+{"role":"TextRun","label":"","value":"紧凑页签","selected":false}
+{"role":"Label","label":"","value":"PillTabs 用于工作区切换，SectionTabs 用于页面内分区","selected":false}
+{"role":"TextRun","label":"","value":"PillTabs 用于工作区切换，SectionTabs 用于页面内分区","selected":false}
+{"role":"Tab","label":"全部","value":"","selected":false}
+{"role":"Tab","label":"进行中","value":"","selected":false}
+{"role":"Tab","label":"已归档","value":"","selected":false}
+{"role":"Tab","label":"大纲","value":"","selected":false}
+{"role":"Tab","label":"变更","value":"","selected":false}
+{"role":"Tab","label":"历史","value":"","selected":false}
+{"role":"Label","label":"","value":"当前：全部 / 大纲","selected":false}
+{"role":"TextRun","label":"","value":"当前：全部 / 大纲","selected":false}
+{"role":"Label","label":"","value":"列表行","selected":false}
+{"role":"TextRun","label":"","value":"列表行","selected":false}
+{"role":"ListItem","label":"重构方案","value":"","selected":false}
+{"role":"ListItem","label":"Agent 运行时","value":"","selected":false}
+{"role":"ListItem","label":"分镜脚本","value":"","selected":false}
+{"role":"ListItem","label":"素材目录","value":"","selected":false}
+{"role":"Label","label":"","value":"树","selected":false}
+{"role":"TextRun","label":"","value":"树","selected":false}
+{"role":"ListItem","label":"danmo-work","value":"","selected":false}
+{"role":"ListItem","label":"native","value":"","selected":false}
+{"role":"ListItem","label":"danmo-app","value":"","selected":false}
+{"role":"ListItem","label":"danmo-file-stage","value":"","selected":false}
+{"role":"ListItem","label":"core","value":"","selected":false}
+{"role":"ListItem","label":"runtime","value":"","selected":false}
+{"role":"ListItem","label":"service","value":"","selected":false}
+{"role":"ListItem","label":"docs","value":"","selected":false}
+{"role":"ListItem","label":"重构拆分方案.md","value":"","selected":false}
+{"role":"ListItem","label":"danmo-agent","value":"","selected":false}
+{"role":"ListItem","label":"agent-core","value":"","selected":false}
+{"role":"ListItem","label":"agentd","value":"","selected":false}
+{"role":"Label","label":"","value":"选中：runtime","selected":false}

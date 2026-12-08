@@ -8,11 +8,12 @@ use danmo_shell_egui::{ToolCard, ToolStatus};
 use danmo_ui_core::{motion, Icon, Keybinding, Theme, ThemePreset};
 use danmo_ui_egui::{
     apply_theme, fonts, theme, virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant,
-    Card, CheckboxGroup, Collapse, ControlSize, CountBadge, Drawer, IconButton, InputNumber,
-    ListRow, Notice, PillTabs, Progress, RadioGroup, SectionTabs, Select, Skeleton, Slider, Stack,
-    Switch, TabItem, Tabs, TextInput, ToastHost, Tone, Tooltip, TreeItem, TreeState,
+    Card, CheckboxGroup, Collapse, ColorPicker, ControlSize, CountBadge, DateTimeField, Drawer,
+    IconButton, InputNumber, ListRow, Notice, PillTabs, Progress, RadioGroup, RangeSlider,
+    RangeValue, SectionTabs, Select, Skeleton, Slider, Stack, Switch, TabItem, Table, TableColumn,
+    Tabs, TextInput, ToastHost, Tone, Tooltip, TreeItem, TreeState,
 };
-use egui::{Align, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
+use egui::{Align, Color32, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
 
 const WEB_FONT: &[u8] = include_bytes!("../assets/DanmoSansSC.ttf");
 
@@ -86,6 +87,13 @@ struct WebDemo {
     drawer_right: bool,
     pill_tab: usize,
     section_tab: usize,
+    table_selected: Option<usize>,
+    range: RangeValue,
+    accent: Color32,
+    date_value: String,
+    virtual_tree: TreeState,
+    virtual_selected: Option<String>,
+    big_tree: Vec<TreeItem>,
 }
 
 const SECTIONS: [(&str, &str); 7] = [
@@ -168,6 +176,18 @@ impl WebDemo {
             drawer_right: query_param("drawer").as_deref() == Some("right"),
             pill_tab: 0,
             section_tab: 0,
+            table_selected: None,
+            range: RangeValue::new(20.0, 80.0),
+            accent: Color32::from_rgb(0x0a, 0x84, 0xff),
+            date_value: "2026-12-08 09:30".to_owned(),
+            virtual_tree: TreeState::new(),
+            virtual_selected: None,
+            big_tree: (0..1000)
+                .map(|index| {
+                    TreeItem::new(format!("n{index}"), format!("node-{index:04}"))
+                        .icon(Icon::FileText)
+                })
+                .collect(),
         };
         demo.tree.expand_all(&tree_items());
         apply_theme(ctx, &Theme::preset(preset));
@@ -507,6 +527,33 @@ impl WebDemo {
             .horizontal()
             .show(ui);
         });
+        ui.add_space(14.0);
+        Card::new()
+            .title("更多控件")
+            .subtitle("RangeSlider、ColorPicker 与 DateTimeField")
+            .show(ui, |ui| {
+                RangeSlider::new(&mut self.range)
+                    .range(0.0, 100.0)
+                    .step(5.0)
+                    .label("预算范围")
+                    .show(ui);
+                ui.add_space(12.0);
+                ColorPicker::new("web-accent", &mut self.accent)
+                    .label("强调色")
+                    .swatches(&[
+                        Color32::from_rgb(0x0a, 0x84, 0xff),
+                        Color32::from_rgb(0xa9, 0x6b, 0xff),
+                        Color32::from_rgb(0x32, 0xd7, 0x4b),
+                        Color32::from_rgb(0xff, 0x9f, 0x0a),
+                        Color32::from_rgb(0xff, 0x45, 0x3a),
+                    ])
+                    .show(ui);
+                ui.add_space(12.0);
+                DateTimeField::new("web-date", &mut self.date_value)
+                    .label("开始时间")
+                    .with_time(true)
+                    .show(ui);
+            });
     }
 
     fn feedback(&mut self, ui: &mut egui::Ui) {
@@ -636,6 +683,44 @@ impl WebDemo {
                     TabItem::new("历史"),
                 ];
                 SectionTabs::new("web-sections", &mut self.section_tab, &sections).show(ui);
+            });
+        ui.add_space(14.0);
+        let columns = [
+            TableColumn::new("步骤").width(70.0),
+            TableColumn::new("类型"),
+            TableColumn::new("耗时").width(90.0),
+        ];
+        Card::new()
+            .title("虚拟表格")
+            .subtitle("1000 行；仅渲染可见窗口")
+            .show(ui, |ui| {
+                Table::new("web-table", &columns, 1000)
+                    .max_height(180.0)
+                    .selection(&mut self.table_selected)
+                    .show(ui, |ui, row, column| {
+                        let text = match column {
+                            0 => format!("#{:04}", row + 1),
+                            1 if row % 7 == 0 => "工具调用".to_owned(),
+                            _ => "文本".to_owned(),
+                        };
+                        ui.label(RichText::new(text).size(12.0).color(if column == 0 {
+                            theme.palette.label_tertiary
+                        } else {
+                            theme.palette.label_secondary
+                        }));
+                    });
+            });
+        ui.add_space(14.0);
+        Card::new()
+            .title("虚拟树")
+            .subtitle("1000 行；只渲染可见行")
+            .show(ui, |ui| {
+                self.virtual_tree.show_virtual(
+                    ui,
+                    &self.big_tree,
+                    &mut self.virtual_selected,
+                    180.0,
+                );
             });
         ui.add_space(14.0);
         Card::new()

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 — 2026-12-08
+
+- Markdown：`streaming` 渲染（自动闭合未完成 fence、末尾光标）、跨标签选择、diff / patch 行着色 fence、mermaid 占位卡片与源码
+- 新增 `Table`（固定行高虚拟化、表头、斑马纹、行选中）
+- `TreeState::show_virtual`：按可见窗口渲染大型树
+- `virtual_list` 改为 row_pitch 偏移计算，避免逐行测量
+- 滚动条样式系统：浮动宽度、handle 长度 / 透明度、token 色板
+- 新增 `RangeSlider`、`ColorPicker`、`DateTimeField`（日历弹层与校验）
+- 新增 a11y golden（11 个分区）与 kit-diff 像素对拍（4 个基线）
+- Gallery / Web 演示同步新增控件、表格与虚拟树
+
 ## 0.8.0 — 2026-12-08
 
 - 新增 `ToolCard`（danmo-shell-egui）：工具名、状态点 / 标签、摘要、折叠预览、awaiting、trailing link 与展开体；展开状态按 id 记忆

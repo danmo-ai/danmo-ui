@@ -12,13 +12,17 @@
 - 应用外壳：AppBar、Tooltip、遮罩抽屉（Drawer）
 - 导航体系：PillTabs、SectionTabs、CountBadge、Stack 布局原语
 - 工作流与基础：ToolCard、Skeleton、弹簧动效预设（Reduce Motion 静止）、OKLCH 种子色派生
+- 流式 Markdown（自动闭合 fence / 光标）、diff / mermaid fence、跨块选择
+- 虚拟化 Table / Tree / List（固定 row_pitch）、滚动条样式系统
+- RangeSlider、ColorPicker、DateTimeField（日历弹层）
+- a11y golden 与 kit-diff 视觉对拍
 - 5 套主题预设；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
 - 独立 WebAssembly 组件演示（`examples/web-demo`）
 - 中文 / 符号字体回退、可访问名称、kittest 交互与预览
 
 ## 下一步
 
-1. **补齐 dq-ui 组件**：DatePicker、MessageBubble、RangeSlider / ColorPicker / DateTimeField、Inspector / Pref 组合件与响应式 Row / Col 网格。
+1. **补齐 dq-ui 组件**：MessageBubble、Inspector / Pref 组合件、响应式 Row / Col 网格与 Mermaid 图形渲染。
 2. **PDF 复杂排版**：多栏、竖排、曲线文本与跨页选择的语料回归。
 3. **远程图片与附件**：Markdown 远程图片、缓存与离线占位策略。
 4. **Markdown 字符级选择**：代码与 Markdown 的文本框选、复制、查找定位。
