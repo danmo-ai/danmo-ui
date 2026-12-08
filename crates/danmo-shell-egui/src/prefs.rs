@@ -183,3 +183,53 @@ pub fn pref_row(
     })
     .inner
 }
+
+/// A titled surface grouping preference rows.
+pub struct PrefPane<'a> {
+    title: &'a str,
+    description: Option<&'a str>,
+}
+
+impl<'a> PrefPane<'a> {
+    pub fn new(title: &'a str) -> Self {
+        Self {
+            title,
+            description: None,
+        }
+    }
+
+    pub fn description(mut self, description: &'a str) -> Self {
+        self.description = Some(description);
+        self
+    }
+
+    pub fn show<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+        let theme = ui.danmo_theme();
+        egui::Frame::new()
+            .fill(theme.palette.bg_base)
+            .stroke(egui::Stroke::new(1.0, theme.palette.border_subtle))
+            .corner_radius(egui::CornerRadius::same(theme.radius.card))
+            .inner_margin(egui::Margin::symmetric(16, 14))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(rich_text(
+                    &theme,
+                    TextRole::Nav,
+                    theme.palette.label_primary,
+                    self.title,
+                ));
+                if let Some(description) = self.description {
+                    ui.add_space(2.0);
+                    ui.label(rich_text(
+                        &theme,
+                        TextRole::Caption,
+                        theme.palette.label_tertiary,
+                        description,
+                    ));
+                }
+                ui.add_space(10.0);
+                add(ui)
+            })
+            .inner
+    }
+}

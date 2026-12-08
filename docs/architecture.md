@@ -138,7 +138,7 @@ pulldown-cmark events
 
 ## 9. 组件层
 
-基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签（Tabs / PillTabs / SectionTabs）、滑块、RangeSlider、ColorPicker、DateTimeField、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟化树、虚拟表格、虚拟列表、分栏、Stack、Inspector、PrefForm、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer、CountBadge、Skeleton、ToolCard 等。
+基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签（Tabs / PillTabs / SectionTabs）、滑块、RangeSlider、ColorPicker、DateTimeField、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟化树、虚拟表格、虚拟列表、分栏、Stack、Row / Col 响应式栅格、Inspector、PrefForm / PrefPane、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer、CountBadge、Skeleton、ToolCard 等。
 
 应用外壳（AppBar / Tooltip / Drawer）、页签体系（Tabs / PillTabs / SectionTabs）与 ToolCard 已补齐。与 dq-ui 的剩余差距主要是 DatePicker、MessageBubble、RangeSlider / ColorPicker / DateTimeField 与 Inspector / Pref 组合件；这些按产品需求逐项补充。
 
@@ -171,6 +171,10 @@ pulldown-cmark events
 - `ToolCard`：工具名（mono）、状态点、状态标签、摘要、折叠预览与展开体；展开状态按 `id_salt` 存入 egui memory，支持 awaiting 与 trailing link。
 
 `MessageBubble` / `Composer`：角色气泡与多行输入（`Cmd/Ctrl + Enter` 提交），为工作流示例提供骨架。
+
+`Row` / `ColSpan`：24 栏栅格，支持 `sm/md/lg/xl` 断点（768 / 992 / 1200 / 1920），按可用宽度解析 span 并自动换行。
+
+`PrefPane`：带标题与说明的偏好分组容器；`inspector_empty` / `inspector_stack` 补齐 Inspector 的空态与紧凑分组。
 
 `Inspector`：右栏标题、副标题、可折叠 section（状态存入 egui memory），并提供 `inspector_kv` / `inspector_list` / `inspector_callout` 组合件。
 - `PrefForm`：两列表单，label / description / control，`PrefFormState::dirty` 聚合变更。

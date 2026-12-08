@@ -4,7 +4,7 @@
 {"role":"TextRun","label":"","value":"/","selected":false}
 {"role":"Label","label":"","value":"组件画廊","selected":false}
 {"role":"TextRun","label":"","value":"组件画廊","selected":false}
-{"role":"Label","label":"","value":"v0.11.0","selected":false}
+{"role":"Label","label":"","value":"v0.12.0","selected":false}
 {"role":"Button","label":"搜索命令","value":"","selected":false}
 {"role":"Button","label":"切换到浅色","value":"","selected":false}
 {"role":"Label","label":"","value":"组件","selected":false}
@@ -27,6 +27,22 @@
 {"role":"TextRun","label":"","value":"布局","selected":false}
 {"role":"Label","label":"","value":"可拖拽分栏与卡片组合。分栏比例由调用方持有，便于持久化。","selected":false}
 {"role":"TextRun","label":"","value":"可拖拽分栏与卡片组合。分栏比例由调用方持有，便于持久化。","selected":false}
+{"role":"Label","label":"","value":"响应式栅格","selected":false}
+{"role":"TextRun","label":"","value":"响应式栅格","selected":false}
+{"role":"Label","label":"","value":"Row / Col：24 栏；sm 断点三等分","selected":false}
+{"role":"TextRun","label":"","value":"Row / Col：24 栏；sm 断点三等分","selected":false}
+{"role":"Label","label":"","value":"会话","selected":false}
+{"role":"TextRun","label":"","value":"会话","selected":false}
+{"role":"Label","label":"","value":"左侧列表与状态","selected":false}
+{"role":"TextRun","label":"","value":"左侧列表与状态","selected":false}
+{"role":"Label","label":"","value":"文档","selected":false}
+{"role":"TextRun","label":"","value":"文档","selected":false}
+{"role":"Label","label":"","value":"Markdown / PDF / Office","selected":false}
+{"role":"TextRun","label":"","value":"Markdown / PDF / Office","selected":false}
+{"role":"Label","label":"","value":"设置","selected":false}
+{"role":"TextRun","label":"","value":"设置","selected":false}
+{"role":"Label","label":"","value":"PrefPane 与偏好表单","selected":false}
+{"role":"TextRun","label":"","value":"PrefPane 与偏好表单","selected":false}
 {"role":"Label","label":"","value":"可拖拽分栏","selected":false}
 {"role":"TextRun","label":"","value":"可拖拽分栏","selected":false}
 {"role":"ListItem","label":"会话 0","value":"","selected":false}
@@ -49,9 +65,6 @@
 {"role":"TextRun","label":"","value":"Markdown、代码、PDF 与 Office 只读 Surface 共享同一套设计令牌。","selected":false}
 {"role":"Button","label":"打开 Workbench","value":"","selected":false}
 {"role":"Label","label":"","value":"文档 Workbench","selected":false}
-{"role":"TextRun","label":"","value":"文档 Workbench","selected":false}
 {"role":"Label","label":"","value":"Markdown、代码与 diff 各自实现，共享宿主协议。","selected":false}
-{"role":"TextRun","label":"","value":"Markdown、代码与 diff 各自实现，共享宿主协议。","selected":false}
 {"role":"Label","label":"","value":"模型设置","selected":false}
-{"role":"TextRun","label":"","value":"模型设置","selected":false}
 {"role":"Label","label":"","value":"UI 只消费 Host 返回的 DTO，不读写目录缓存。","selected":false}

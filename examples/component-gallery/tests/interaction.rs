@@ -236,3 +236,19 @@ fn table_row_selection_works() {
     harness.run_steps(3);
     assert_eq!(app.borrow().as_ref().unwrap().table_selected(), Some(2));
 }
+
+#[test]
+fn responsive_grid_and_pref_pane_render() {
+    let (mut harness, _app) = harness();
+    harness.run_steps(3);
+    harness.get_by_label("布局").click();
+    harness.run_steps(3);
+    assert!(harness.query_all_by_label("响应式栅格").next().is_some());
+    assert!(harness.query_all_by_label("会话").next().is_some());
+    assert!(harness.query_all_by_label("文档").next().is_some());
+    assert!(harness.query_all_by_label("设置").next().is_some());
+
+    harness.get_by_label("Shell 组件").click();
+    harness.run_steps(3);
+    assert!(harness.query_all_by_label("偏好表单").next().is_some());
+}

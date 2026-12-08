@@ -229,7 +229,7 @@ impl Gallery {
                             .color(theme.palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("v0.11.0")
+                    Badge::new("v0.12.0")
                         .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);
@@ -1296,6 +1296,29 @@ impl Gallery {
             "可拖拽分栏与卡片组合。分栏比例由调用方持有，便于持久化。",
         );
         let theme = theme(ui.ctx());
+        Card::new()
+            .title("响应式栅格")
+            .subtitle("Row / Col：24 栏；sm 断点三等分")
+            .show(ui, |ui| {
+                Row::new().gutter(12.0).show(ui, |row| {
+                    for (title, body) in [
+                        ("会话", "左侧列表与状态"),
+                        ("文档", "Markdown / PDF / Office"),
+                        ("设置", "PrefPane 与偏好表单"),
+                    ] {
+                        row.col(ColSpan::new(24).sm(8), |ui| {
+                            Card::new().title(title).show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(body)
+                                        .size(12.0)
+                                        .color(theme.palette.label_tertiary),
+                                );
+                            });
+                        });
+                    }
+                });
+            });
+        ui.add_space(14.0);
         Card::new().title("可拖拽分栏").show(ui, |ui| {
             let width = ui.available_width();
             ui.allocate_ui(Vec2::new(width, 260.0), |ui| {
@@ -1442,39 +1465,45 @@ impl Gallery {
             });
             ui.add_space(12.0);
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
-                Card::new().title("偏好表单").show(ui, |ui| {
-                    PrefForm::new(&mut self.prefs).show(ui, |form| {
-                        form.text("默认模型", Some("只影响新会话"), &mut self.pref_model);
-                        form.toggle(
-                            "自动更新目录",
-                            Some("一天最多尝试一次"),
-                            &mut self.pref_auto_update,
-                        );
-                        form.checkbox("发送诊断信息", Some("不包含对话内容"), &mut self.checkbox);
+                PrefPane::new("偏好表单")
+                    .description("只影响新会话与目录同步")
+                    .show(ui, |ui| {
+                        PrefForm::new(&mut self.prefs).show(ui, |form| {
+                            form.text("默认模型", Some("只影响新会话"), &mut self.pref_model);
+                            form.toggle(
+                                "自动更新目录",
+                                Some("一天最多尝试一次"),
+                                &mut self.pref_auto_update,
+                            );
+                            form.checkbox(
+                                "发送诊断信息",
+                                Some("不包含对话内容"),
+                                &mut self.checkbox,
+                            );
+                        });
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            Badge::new(if self.prefs.dirty {
+                                "有未保存更改"
+                            } else {
+                                "已保存"
+                            })
+                            .tone(if self.prefs.dirty {
+                                Tone::Warning
+                            } else {
+                                Tone::Success
+                            })
+                            .show(ui);
+                            if Button::primary("保存")
+                                .enabled(self.prefs.dirty)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.prefs.dirty = false;
+                                self.notify(ui.ctx(), "偏好已保存（示例）");
+                            }
+                        });
                     });
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        Badge::new(if self.prefs.dirty {
-                            "有未保存更改"
-                        } else {
-                            "已保存"
-                        })
-                        .tone(if self.prefs.dirty {
-                            Tone::Warning
-                        } else {
-                            Tone::Success
-                        })
-                        .show(ui);
-                        if Button::primary("保存")
-                            .enabled(self.prefs.dirty)
-                            .show(ui)
-                            .clicked()
-                        {
-                            self.prefs.dirty = false;
-                            self.notify(ui.ctx(), "偏好已保存（示例）");
-                        }
-                    });
-                });
                 ui.add_space(12.0);
                 Card::new().title("菜单").show(ui, |ui| {
                     MenuButton::new("更多操作")

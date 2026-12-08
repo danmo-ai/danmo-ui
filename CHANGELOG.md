@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 — 2026-12-08
+
+- 新增 `Row` / `ColSpan` 响应式 24 栏栅格（sm 768 / md 992 / lg 1200 / xl 1920 断点，自动换行）
+- 新增 `PrefPane` 偏好分组容器，以及 `inspector_empty` / `inspector_stack`
+- Gallery 布局页与应用外壳页、Web 演示同步展示栅格与 PrefPane
+- 新增交互测试覆盖栅格列与 PrefPane 渲染
+
 ## 0.11.0 — 2026-12-08
 
 - Markdown Mermaid：解析 `flowchart LR|TD` / `graph` 的节点与 `-->` 边，自动布局节点与箭头；不支持的语法回退为源码卡片

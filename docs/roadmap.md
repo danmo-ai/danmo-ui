@@ -18,13 +18,14 @@
 - a11y golden 与 kit-diff 视觉对拍
 - 主工作流示例：会话流、MessageBubble、Composer、ToolCard、Inspector
 - Markdown：Mermaid 基础 flowchart、find 上/下一个、Host 注入的远程图片加载
+- Row / Col 响应式栅格、PrefPane、Inspector empty / stack 组合件
 - 5 套主题预设；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
 - 独立 WebAssembly 组件演示（`examples/web-demo`）
 - 中文 / 符号字体回退、可访问名称、kittest 交互与预览
 
 ## 下一步
 
-1. **补齐 dq-ui 组件**：响应式 Row / Col 网格、剩余 Pref / Inspector 组合件与 Mermaid 更多图表类型。
+1. **补齐 dq-ui 组件**：Mermaid 更多图表类型、剩余产品专用组件与更完整的设置页示例。
 2. **PDF 复杂排版**：多栏、竖排、曲线文本与跨页选择的语料回归。
 3. **远程图片与附件**：Markdown 远程图片、缓存与离线占位策略。
 4. **Markdown 字符级选择**：代码与 Markdown 的文本框选、复制、查找定位。

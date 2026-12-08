@@ -8,10 +8,10 @@ use danmo_shell_egui::{ToolCard, ToolStatus};
 use danmo_ui_core::{motion, Icon, Keybinding, Theme, ThemePreset};
 use danmo_ui_egui::{
     apply_theme, fonts, theme, virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant,
-    Card, CheckboxGroup, Collapse, ColorPicker, ControlSize, CountBadge, DateTimeField, Drawer,
-    IconButton, InputNumber, ListRow, Notice, PillTabs, Progress, RadioGroup, RangeSlider,
-    RangeValue, SectionTabs, Select, Skeleton, Slider, Stack, Switch, TabItem, Table, TableColumn,
-    Tabs, TextInput, ToastHost, Tone, Tooltip, TreeItem, TreeState,
+    Card, CheckboxGroup, ColSpan, Collapse, ColorPicker, ControlSize, CountBadge, DateTimeField,
+    Drawer, IconButton, InputNumber, ListRow, Notice, PillTabs, Progress, RadioGroup, RangeSlider,
+    RangeValue, Row, SectionTabs, Select, Skeleton, Slider, Stack, Switch, TabItem, Table,
+    TableColumn, Tabs, TextInput, ToastHost, Tone, Tooltip, TreeItem, TreeState,
 };
 use egui::{Align, Color32, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
 
@@ -627,6 +627,29 @@ impl WebDemo {
             "Card、Collapse、ActionCard、ListRow、Tree、Tabs 与虚拟列表。",
         );
         let theme = theme(ui.ctx());
+        Card::new()
+            .title("响应式栅格")
+            .subtitle("Row / Col：24 栏；sm 断点三等分")
+            .show(ui, |ui| {
+                Row::new().gutter(12.0).show(ui, |row| {
+                    for (title, body) in [
+                        ("会话", "左侧列表与状态"),
+                        ("文档", "Markdown / PDF / Office"),
+                        ("设置", "PrefPane 与偏好表单"),
+                    ] {
+                        row.col(ColSpan::new(24).sm(8), |ui| {
+                            Card::new().title(title).show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(body)
+                                        .size(12.0)
+                                        .color(theme.palette.label_tertiary),
+                                );
+                            });
+                        });
+                    }
+                });
+            });
+        ui.add_space(14.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let width = (ui.available_width() - 12.0) / 2.0;

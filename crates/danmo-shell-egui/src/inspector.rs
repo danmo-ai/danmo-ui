@@ -190,3 +190,23 @@ pub fn status_line(ui: &mut Ui, tone: danmo_ui_egui::Tone, label: &str, detail: 
     })
     .inner
 }
+
+/// Muted empty-state text for an inspector section.
+pub fn inspector_empty(ui: &mut Ui, message: &str) -> Response {
+    let theme = ui.danmo_theme();
+    ui.label(rich_text(
+        &theme,
+        TextRole::Caption,
+        theme.palette.label_tertiary,
+        message,
+    ))
+}
+
+/// Vertical group with a tighter gap than the default spacing.
+pub fn inspector_stack<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        add(ui)
+    })
+    .inner
+}

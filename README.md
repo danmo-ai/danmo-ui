@@ -36,8 +36,8 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 - 设计令牌：颜色、字体、间距、圆角、动效；5 套主题预设（Mac 深色 / Mac 浅色 / Nord / Tokyo Night / Minimal 浅色）；OKLCH 种子色派生 accent 家族
 - 基础组件：按钮、图标按钮、文本输入、数字输入、勾选、勾选组、单选组、开关、下拉、分段、页签、滑块
-- 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、虚拟化树、虚拟表格、可拖拽分栏、Stack 布局原语
-- Shell 组件：Inspector、PrefForm（脏状态跟踪）、CommandPalette（模糊搜索 / 快捷键）、MenuButton / MenuItem、ToolCard（工具调用状态 / 折叠预览）
+- 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、虚拟化树、虚拟表格、可拖拽分栏、Stack 与 Row / Col 响应式栅格
+- Shell 组件：Inspector（含 kv / list / callout / empty / stack 组合件）、PrefForm / PrefPane（脏状态跟踪）、CommandPalette、MenuButton / MenuItem、ToolCard
 - 应用外壳：AppBar、Tooltip、Drawer（遮罩、滑入动画、Esc / 遮罩 / 关闭按钮）
 - 工作流壳：MessageBubble、Composer、Stream 布局、Inspector 组合件（`workflow-shell` 示例）
 - 更多控件：RangeSlider、ColorPicker、DateTimeField（日历弹层）、Skeleton
