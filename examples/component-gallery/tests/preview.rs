@@ -56,4 +56,16 @@ fn preview_gallery() {
         .save(&path)
         .expect("save preview-gallery-navigation.png");
     println!("wrote {}", path.display());
+
+    harness.get_by_label("工作流").click();
+    for _ in 0..4 {
+        harness.step();
+    }
+    let image = harness.render().expect("render workflow gallery");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/preview-gallery-workflow.png");
+    image
+        .save(&path)
+        .expect("save preview-gallery-workflow.png");
+    println!("wrote {}", path.display());
 }

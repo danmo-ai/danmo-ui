@@ -4,6 +4,7 @@ use egui::{
     Align, Color32, Context, Id, Key, Layout, Margin, Order, Pos2, Rect, Sense, Stroke, Ui, Vec2,
 };
 
+use danmo_ui_core::motion::SpringSpec;
 use danmo_ui_core::{Icon, TextRole};
 
 use crate::{rich_text, theme, ControlSize, IconButton};
@@ -34,6 +35,7 @@ pub struct Drawer<'a> {
     scrim: bool,
     close_on_escape: bool,
     bounds: Option<Rect>,
+    motion: Option<SpringSpec>,
 }
 
 impl<'a> Drawer<'a> {
@@ -48,6 +50,7 @@ impl<'a> Drawer<'a> {
             scrim: true,
             close_on_escape: true,
             bounds: None,
+            motion: None,
         }
     }
 
@@ -97,14 +100,35 @@ impl<'a> Drawer<'a> {
         self
     }
 
+    /// Animate with a spring preset instead of the theme's duration curve.
+    pub fn motion(mut self, motion: SpringSpec) -> Self {
+        self.motion = Some(motion);
+        self
+    }
+
     /// Show the drawer and return its content output, or `None` when closed.
     pub fn show<R>(self, ctx: &Context, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
         let theme = theme(ctx);
-        let anim = ctx.animate_bool_with_time(
-            Id::unique(self.id_salt).with("anim"),
-            *self.open,
-            theme.motion.normal,
-        );
+        let anim = if crate::motion::reduce_motion(ctx) {
+            if *self.open {
+                1.0
+            } else {
+                0.0
+            }
+        } else if let Some(motion) = self.motion {
+            crate::motion::spring_bool(
+                ctx,
+                Id::unique(self.id_salt).with("spring"),
+                *self.open,
+                motion,
+            )
+        } else {
+            ctx.animate_bool_with_time(
+                Id::unique(self.id_salt).with("anim"),
+                *self.open,
+                theme.motion.normal,
+            )
+        };
         if !*self.open && anim <= 0.0 {
             return None;
         }

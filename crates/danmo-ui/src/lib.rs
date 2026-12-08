@@ -15,8 +15,10 @@ pub use danmo_pdf::{PdfDocument, PdfError, PdfFit, PdfView};
 pub use danmo_sheet::{CellValue, SheetView, Workbook};
 pub use danmo_shell_egui::{
     inspector_section, CommandPalette, CommandPaletteState, Inspector, PrefForm, PrefFormState,
+    ToolCard, ToolCardResult, ToolStatus,
 };
 pub use danmo_slides::{Presentation, SlidesView};
+pub use danmo_ui_core::motion;
 pub use danmo_ui_core::{
     Command, CommandId, CommandRegistry, Icon, Keybinding, Platform, TestId, TextRole, Theme,
     ThemeMode, ThemePreset,
@@ -26,8 +28,8 @@ pub use danmo_ui_egui::{
     AppBar, Badge, Button, ButtonVariant, Card, Checkbox, CheckboxGroup, Collapse, ControlSize,
     CountBadge, Dialog, Divider, Drawer, DrawerSide, EmptyState, IconButton, InputNumber, ListRow,
     MenuButton, Notice, PillTabs, PillTabsSize, Progress, RadioGroup, SectionTabs, Segmented,
-    Select, Slider, Spinner, SplitPane, Stack, StackDirection, StatusDot, Switch, TabItem, Tabs,
-    TextInput, ThemeExt, ToastHost, Tone, Tooltip, TreeItem, TreeState,
+    Select, Skeleton, Slider, Spinner, SplitPane, Stack, StackDirection, StatusDot, Switch,
+    TabItem, Tabs, TextInput, ThemeExt, ToastHost, Tone, Tooltip, TreeItem, TreeState,
 };
 pub use danmo_word::{WordBlock, WordDocument, WordView};
 
@@ -40,10 +42,10 @@ pub mod prelude {
         CommandRegistry, ControlSize, CountBadge, DiffMode, DiffStats, DiffView, Divider, Drawer,
         DrawerSide, EmptyState, Icon, IconButton, InputNumber, Inspector, Keybinding, Language,
         ListRow, MarkdownView, MenuButton, Notice, PdfView, PillTabs, PillTabsSize, PrefForm,
-        PrefFormState, Progress, RadioGroup, SectionTabs, Segmented, Select, SheetView, Slider,
-        SlidesView, SplitPane, Stack, StackDirection, Switch, TabItem, Tabs, TextInput, TextRole,
-        Theme, ThemeExt, ThemeMode, ThemePreset, ToastHost, Tone, Tooltip, TreeItem, TreeState,
-        WordView,
+        PrefFormState, Progress, RadioGroup, SectionTabs, Segmented, Select, SheetView, Skeleton,
+        Slider, SlidesView, SplitPane, Stack, StackDirection, Switch, TabItem, Tabs, TextInput,
+        TextRole, Theme, ThemeExt, ThemeMode, ThemePreset, ToastHost, Tone, ToolCard,
+        ToolCardResult, ToolStatus, Tooltip, TreeItem, TreeState, WordView,
     };
 }
 

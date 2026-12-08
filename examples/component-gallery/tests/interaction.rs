@@ -200,3 +200,27 @@ fn pill_and_section_tabs_change_selection() {
     harness.run_steps(3);
     assert_eq!(app.borrow().as_ref().unwrap().section_tab(), 1);
 }
+
+#[test]
+fn tool_card_expands_and_collapses() {
+    let (mut harness, _app) = harness();
+    harness.run_steps(3);
+    harness.get_by_label("工作流").click();
+    harness.run_steps(3);
+
+    harness
+        .get_by_role_and_label(Role::Button, "read_file")
+        .click();
+    harness.run_steps(3);
+    assert!(harness
+        .query_by_label("工具输出：128 行 · 4.2 KB")
+        .is_some());
+
+    harness
+        .get_by_role_and_label(Role::Button, "read_file")
+        .click();
+    harness.run_steps(3);
+    assert!(harness
+        .query_by_label("工具输出：128 行 · 4.2 KB")
+        .is_none());
+}

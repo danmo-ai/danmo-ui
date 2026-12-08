@@ -108,6 +108,7 @@ impl Gallery {
             ("Shell 组件", Icon::Sliders),
             ("浮层", Icon::Alert),
             ("应用外壳", Icon::Sidebar),
+            ("工作流", Icon::Terminal),
         ];
         for (index, (title, _)) in sections.iter().enumerate() {
             self.commands.register(
@@ -145,7 +146,7 @@ impl Gallery {
         let id = id.as_str();
         if let Some(index) = id.strip_prefix("nav.") {
             if let Ok(index) = index.parse::<usize>() {
-                self.section = index.min(9);
+                self.section = index.min(10);
             }
             return;
         }
@@ -220,7 +221,7 @@ impl Gallery {
                             .color(theme.palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("v0.7.0")
+                    Badge::new("v0.8.0")
                         .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);
@@ -263,7 +264,7 @@ impl Gallery {
                         .color(theme.palette.label_tertiary),
                 );
                 ui.add_space(8.0);
-                let sections: [(&str, Icon); 10] = [
+                let sections: [(&str, Icon); 11] = [
                     ("概览", Icon::Sparkles),
                     ("设计令牌", Icon::Palette),
                     ("按钮", Icon::Command),
@@ -274,6 +275,7 @@ impl Gallery {
                     ("Shell 组件", Icon::Sliders),
                     ("浮层", Icon::Alert),
                     ("应用外壳", Icon::Sidebar),
+                    ("工作流", Icon::Terminal),
                 ];
                 for (index, (label, icon)) in sections.iter().enumerate() {
                     if ListRow::new(label)
@@ -375,7 +377,8 @@ impl Gallery {
             6 => self.layout(ui),
             7 => self.shell(ui),
             8 => self.overlays(ui),
-            _ => self.chrome(ui),
+            9 => self.chrome(ui),
+            _ => self.workflow(ui),
         }
     }
 
@@ -1149,6 +1152,22 @@ impl Gallery {
         });
 
         ui.add_space(14.0);
+        Card::new()
+            .title("骨架屏")
+            .subtitle("加载占位；Reduce Motion 时保持静止")
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    Skeleton::circle(28.0).show(ui);
+                    ui.vertical(|ui| {
+                        Skeleton::text().show(ui);
+                        ui.add_space(6.0);
+                        Skeleton::new(ui.available_width() * 0.6, 12.0).show(ui);
+                    });
+                });
+                ui.add_space(8.0);
+                Skeleton::text().show(ui);
+            });
+        ui.add_space(14.0);
         Card::new().title("通知").show(ui, |ui| {
             ui.horizontal(|ui| {
                 CountBadge::new(3).show(ui, |ui| {
@@ -1438,6 +1457,42 @@ impl Gallery {
         });
     }
 
+    fn workflow(&mut self, ui: &mut egui::Ui) {
+        Self::intro(
+            ui,
+            "工作流",
+            "工具调用卡片：状态点、摘要、折叠预览与展开体；展开状态按 id 记忆。",
+        );
+        Card::new()
+            .title("工具调用")
+            .subtitle("Agent 活动流里的单次工具执行")
+            .show(ui, |ui| {
+                ToolCard::new("gallery-read", "read_file")
+                    .status(ToolStatus::Completed)
+                    .summary("src/lib.rs")
+                    .preview("已读取 128 行")
+                    .link("查看")
+                    .show(ui, |ui| {
+                        ui.label("工具输出：128 行 · 4.2 KB");
+                    });
+                ToolCard::new("gallery-exec", "exec")
+                    .status(ToolStatus::Running)
+                    .awaiting(true)
+                    .awaiting_label("等待审批")
+                    .summary("cargo test --workspace")
+                    .show(ui, |ui| {
+                        ui.label("等待用户批准后执行");
+                    });
+                ToolCard::new("gallery-patch", "apply_patch")
+                    .status(ToolStatus::Error)
+                    .summary("src/runtime.rs")
+                    .preview("1 个 hunk 冲突")
+                    .show(ui, |ui| {
+                        ui.label("冲突：第 42 行上下文已变化");
+                    });
+            });
+    }
+
     fn overlays(&mut self, ui: &mut egui::Ui) {
         Self::intro(
             ui,
@@ -1550,6 +1605,7 @@ impl Gallery {
 
     fn show_drawers(&mut self, ctx: &egui::Context) {
         Drawer::left("gallery-drawer-left", &mut self.drawer_left)
+            .motion(danmo_ui::motion::SNAPPY)
             .title("导航")
             .subtitle("左抽屉 · 300pt")
             .width(300.0)
@@ -1576,6 +1632,7 @@ impl Gallery {
             });
 
         Drawer::right("gallery-drawer-right", &mut self.drawer_right)
+            .motion(danmo_ui::motion::SNAPPY)
             .title("检查器")
             .subtitle("右抽屉 · 360pt")
             .width(360.0)

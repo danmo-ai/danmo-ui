@@ -123,6 +123,48 @@ impl SyntaxPalette {
 }
 
 impl Palette {
+    /// Derive the accent family from a seed colour in OKLCH.
+    ///
+    /// Neutral surfaces and semantic tones stay as they are; only the accent
+    /// ramp, its alpha tints and the on-accent label are re-derived, so a
+    /// product can theme the system with one brand colour.
+    pub fn with_seed(mut self, seed: egui::Color32) -> Self {
+        let base = crate::color::Oklch::from_color(seed);
+        let lightness = base.l.clamp(0.42, 0.86);
+        let chroma = base.c.clamp(0.02, 0.19);
+        let anchor = crate::color::Oklch {
+            l: lightness,
+            c: chroma,
+            h: base.h,
+        };
+        let accent = anchor.to_color();
+        let hover = crate::color::Oklch {
+            l: (lightness + 0.07).min(0.94),
+            ..anchor
+        }
+        .to_color();
+        let pressed = crate::color::Oklch {
+            l: (lightness - 0.07).max(0.18),
+            ..anchor
+        }
+        .to_color();
+
+        self.accent = accent;
+        self.accent_hover = hover;
+        self.accent_pressed = pressed;
+        self.accent_tint = with_alpha(accent, 36);
+        self.accent_tint_strong = with_alpha(accent, 56);
+        self.accent_surface = with_alpha(accent, 20);
+        self.accent_border = with_alpha(accent, 71);
+        self.focus_ring = with_alpha(accent, 160);
+        self.label_on_accent = if crate::color::relative_luminance(accent) > 0.42 {
+            egui::Color32::from_rgb(0x0b, 0x0b, 0x0c)
+        } else {
+            egui::Color32::WHITE
+        };
+        self
+    }
+
     pub fn dark() -> Self {
         Self {
             bg_page: Color32::from_rgb(0x12, 0x12, 0x14),
@@ -697,6 +739,12 @@ impl Default for Theme {
 }
 
 impl Theme {
+    /// Apply a seed colour to the accent family.
+    pub fn with_seed(mut self, seed: egui::Color32) -> Self {
+        self.palette = self.palette.with_seed(seed);
+        self
+    }
+
     pub fn dark() -> Self {
         Self {
             mode: ThemeMode::Dark,
@@ -814,6 +862,23 @@ mod tests {
             ThemeMode::Light
         );
         assert_eq!(ThemePreset::NordDark.toggled(), ThemePreset::MacLight);
+    }
+
+    #[test]
+    fn seed_derives_accent_family() {
+        let base = Theme::dark();
+        let themed = base.with_seed(egui::Color32::from_rgb(0x11, 0xaa, 0x66));
+        assert_ne!(themed.palette.accent, base.palette.accent);
+        assert_eq!(themed.palette.accent_tint.a(), 36);
+        assert!(
+            crate::color::relative_luminance(themed.palette.accent_hover)
+                > crate::color::relative_luminance(themed.palette.accent_pressed)
+        );
+        let light = base.with_seed(egui::Color32::from_rgb(0xf5, 0xe0, 0x63));
+        assert!(
+            crate::color::relative_luminance(light.palette.label_on_accent) < 0.2,
+            "bright seed should use a dark on-accent label"
+        );
     }
 
     #[test]

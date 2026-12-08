@@ -134,11 +134,17 @@ pulldown-cmark events
 
 ## 9. 组件层
 
-基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签（Tabs / PillTabs / SectionTabs）、滑块、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟列表、分栏、Stack、Inspector、PrefForm、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer、CountBadge 等。
+基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签（Tabs / PillTabs / SectionTabs）、滑块、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟列表、分栏、Stack、Inspector、PrefForm、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer、CountBadge、Skeleton、ToolCard 等。
 
-应用外壳（AppBar / Tooltip / Drawer）与页签体系（Tabs / PillTabs / SectionTabs）已补齐。与 dq-ui 的剩余差距主要是 DatePicker、MessageBubble、ToolCard 与 Inspector / Pref 组合件；这些按产品需求逐项补充。
+应用外壳（AppBar / Tooltip / Drawer）、页签体系（Tabs / PillTabs / SectionTabs）与 ToolCard 已补齐。与 dq-ui 的剩余差距主要是 DatePicker、MessageBubble、RangeSlider / ColorPicker / DateTimeField 与 Inspector / Pref 组合件；这些按产品需求逐项补充。
 
-## 10. 应用外壳
+## 10. 动效与种子色
+
+`danmo-ui-core::motion` 提供弹簧预设：`SNAPPY`（180ms UI 过渡）、`SMOOTH`、`GENTLE`、`BOUNCY`，以及 `SpringSpec` / `SpringState` 半隐式 Euler 积分。组件用 `danmo_ui_egui::motion::spring` / `spring_bool` 读取，状态存在 `Context` 中；设置 `set_reduce_motion(ctx, true)` 或环境变量 `DANMO_REDUCE_MOTION=1` 时直接返回目标值，不请求重绘。`Drawer` 已支持 `.motion(motion::SNAPPY)`。
+
+`Palette::with_seed(seed)` 在 OKLCH 空间派生 accent / hover / pressed / 半透明 tint / focus ring，并根据相对亮度选择 on-accent 文字色；中性面与语义色保持不变。
+
+## 11. 应用外壳
 
 `AppBar` 提供全宽标题栏：leading 插槽、标题 / 副标题、右侧动作区，底部发丝线；高度与内边距来自组件常量，颜色来自 theme。
 
@@ -150,25 +156,27 @@ pulldown-cmark events
 
 导航页签分三档：`Tabs` 用于常规页签，`PillTabs` 用于紧凑的工作区切换（可带图标与计数），`SectionTabs` 用于页面内分区（全宽基线 + 强调色下划线）。`CountBadge` 以覆盖方式挂在内容右上角，数字超过上限显示 `99+`，为零时默认隐藏。
 
-## 11. Web 演示
+## 12. Web 演示
 
 `examples/web-demo` 使用 `wasm32-unknown-unknown` + `eframe`（glow/WebGL2）提供浏览器预览。它只依赖 `danmo-ui-core` 与 `danmo-ui-egui`，因此不引入 PDF、Office、tree-sitter 和文件系统依赖。字体使用按需裁剪的 Noto Sans SC 子集（OFL），避免浏览器端依赖系统字体。
 
 该演示不改变 Native 桌面形态：桌面仍使用 eframe + wgpu，正常启动不加载 Chromium。分区与主题可通过查询参数深链接（`?section=themes&theme=tokyo-night`），`ThemePreset::id()` / `from_id()` 提供稳定标识。
 
-## 12. Shell 组件
+## 13. Shell 组件
 
-- `Inspector`：右栏标题、副标题、可折叠 section（状态存入 egui memory）。
+- `ToolCard`：工具名（mono）、状态点、状态标签、摘要、折叠预览与展开体；展开状态按 `id_salt` 存入 egui memory，支持 awaiting 与 trailing link。
+
+`Inspector`：右栏标题、副标题、可折叠 section（状态存入 egui memory）。
 - `PrefForm`：两列表单，label / description / control，`PrefFormState::dirty` 聚合变更。
 - `CommandPalette`：模糊评分、分类、快捷键展示、↑↓ / Enter / Esc、点击背景关闭；打开时自动聚焦搜索框。
 
-## 13. 可访问性与测试
+## 14. 可访问性与测试
 
 - 所有可交互自定义组件调用 `Response::widget_info` 或 `accessible_name`，保证屏幕阅读器与 kittest 查询可用。
 - kittest 渲染会检查未命名输入控件；CI 中运行的组件测试覆盖按钮、命令面板、主题切换、搜索。
 - 预览测试标记为 `#[ignore]`，手动渲染 PNG 用于视觉评审，避免无 GPU 的 CI 失败。
 
-## 14. 已知边界
+## 15. 已知边界
 
 - 代码 / Markdown 尚未实现字符级文本选择；PDF 已支持 glyph 级选区。
 - 未做 Windows / Linux 中文 IME 真机矩阵，只保留设备测试入口。

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 — 2026-12-08
+
+- 新增 `ToolCard`（danmo-shell-egui）：工具名、状态点 / 标签、摘要、折叠预览、awaiting、trailing link 与展开体；展开状态按 id 记忆
+- 新增 `Skeleton` 加载占位（脉冲；Reduce Motion 时静止）
+- 新增 `motion` 弹簧预设 `SNAPPY` / `SMOOTH` / `GENTLE` / `BOUNCY` 与 `SpringSpec` / `SpringState`；`Drawer` 支持 `.motion(...)`，支持 `set_reduce_motion` / `DANMO_REDUCE_MOTION`
+- 新增 OKLCH `Palette::with_seed` / `Theme::with_seed`，从种子色派生 accent 家族与 on-accent 文字色
+- Gallery 新增「工作流」分区；Web 演示同步展示 ToolCard、Skeleton 与弹簧抽屉
+- 测试覆盖 ToolCard 展开 / 收起、弹簧收敛与 Reduce Motion、OKLCH 往返与种子色派生
+
 ## 0.7.0 — 2026-12-08
 
 - 新增 `PillTabs`（紧凑药丸页签，支持图标 / 计数）与 `SectionTabs`（全宽分区页签）

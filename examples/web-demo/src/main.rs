@@ -4,12 +4,13 @@
 //! example intentionally depends only on the design system crates so the wasm
 //! bundle stays small and avoids PDF / Office / tree-sitter dependencies.
 
-use danmo_ui_core::{Icon, Keybinding, Theme, ThemePreset};
+use danmo_shell_egui::{ToolCard, ToolStatus};
+use danmo_ui_core::{motion, Icon, Keybinding, Theme, ThemePreset};
 use danmo_ui_egui::{
     apply_theme, fonts, theme, virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant,
     Card, CheckboxGroup, Collapse, ControlSize, CountBadge, Drawer, IconButton, InputNumber,
-    ListRow, Notice, PillTabs, Progress, RadioGroup, SectionTabs, Select, Slider, Stack, Switch,
-    TabItem, Tabs, TextInput, ToastHost, Tone, Tooltip, TreeItem, TreeState,
+    ListRow, Notice, PillTabs, Progress, RadioGroup, SectionTabs, Select, Skeleton, Slider, Stack,
+    Switch, TabItem, Tabs, TextInput, ToastHost, Tone, Tooltip, TreeItem, TreeState,
 };
 use egui::{Align, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
 
@@ -547,6 +548,20 @@ impl WebDemo {
                 Button::new("成功").icon(Icon::Check).show(ui);
             });
             ui.add_space(12.0);
+            Card::new()
+                .title("骨架屏")
+                .subtitle("加载占位；Reduce Motion 时保持静止")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        Skeleton::circle(28.0).show(ui);
+                        ui.vertical(|ui| {
+                            Skeleton::text().show(ui);
+                            ui.add_space(6.0);
+                            Skeleton::new(ui.available_width() * 0.6, 12.0).show(ui);
+                        });
+                    });
+                });
+            ui.add_space(12.0);
             Notice::info("目录已更新")
                 .body("Provider Index 的 hash 未变化，本次只更新已启用的 Provider Shard。")
                 .show(ui);
@@ -700,11 +715,33 @@ impl WebDemo {
                     }
                 });
             });
+        ui.add_space(14.0);
+        Card::new()
+            .title("工具调用")
+            .subtitle("状态点、摘要、折叠预览与展开体")
+            .show(ui, |ui| {
+                ToolCard::new("web-read", "read_file")
+                    .status(ToolStatus::Completed)
+                    .summary("src/lib.rs")
+                    .preview("已读取 128 行")
+                    .show(ui, |ui| {
+                        ui.label("工具输出：128 行 · 4.2 KB");
+                    });
+                ToolCard::new("web-exec", "exec")
+                    .status(ToolStatus::Running)
+                    .awaiting(true)
+                    .awaiting_label("等待审批")
+                    .summary("cargo test --workspace")
+                    .show(ui, |ui| {
+                        ui.label("等待用户批准后执行");
+                    });
+            });
     }
 
     fn show_drawers(&mut self, ctx: &Context) {
         let theme = theme(ctx);
         Drawer::left("web-drawer-left", &mut self.drawer_left)
+            .motion(motion::SNAPPY)
             .title("导航")
             .subtitle("左抽屉 · 300pt")
             .width(300.0)
@@ -727,6 +764,7 @@ impl WebDemo {
             });
 
         Drawer::right("web-drawer-right", &mut self.drawer_right)
+            .motion(motion::SNAPPY)
             .title("检查器")
             .subtitle("右抽屉 · 360pt")
             .width(360.0)
