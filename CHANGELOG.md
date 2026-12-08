@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 — 2026-12-08
+
+- Markdown Mermaid：解析 `flowchart LR|TD` / `graph` 的节点与 `-->` 边，自动布局节点与箭头；不支持的语法回退为源码卡片
+- Markdown find：当前命中强调、`search_next` / `search_prev` 滚动到命中，Workbench 工具栏增加上/下一个按钮
+- 远程图片：新增 `ImageLoader`（Host 注入），加载成功缓存纹理、失败缓存并显示说明；本地图片行为不变
+- Workbench 示例展示 Mermaid + Diff fence，新增远程图片测试
+- 测试：118 passed
+
 ## 0.10.0 — 2026-12-08
 
 - 新增 `MessageBubble`（用户 / 助手 / 系统角色）与 `Composer`（多行输入、Cmd/Ctrl+Enter、提交态）

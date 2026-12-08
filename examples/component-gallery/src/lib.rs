@@ -229,7 +229,7 @@ impl Gallery {
                             .color(theme.palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("v0.10.0")
+                    Badge::new("v0.11.0")
                         .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);

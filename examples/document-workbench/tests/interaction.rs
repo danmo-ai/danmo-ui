@@ -99,3 +99,25 @@ fn pdf_search_finds_pages() {
     harness.step();
     assert!(app.borrow().as_ref().unwrap().pdf_search_hits() > 0);
 }
+
+#[test]
+fn markdown_find_next_moves_current_match() {
+    let (mut harness, app) = harness();
+    harness.step();
+    harness.step();
+    for _ in 0..3 {
+        harness.step();
+    }
+    harness.get_by_role(Role::TextInput).click();
+    harness.step();
+    harness.get_by_role(Role::TextInput).type_text("文档");
+    harness.step();
+    harness.step();
+
+    let before = app.borrow().as_ref().unwrap().markdown_search_index();
+    harness.get_by_label("下一个匹配").click();
+    harness.step();
+    harness.step();
+    let after = app.borrow().as_ref().unwrap().markdown_search_index();
+    assert_ne!(before, after);
+}

@@ -97,7 +97,9 @@ pulldown-cmark events
 - 代码块提供语言标签与复制按钮；暂不做语法高亮（代码 Surface 已有 tokenizer，后续可复用）。
 - 本地图片通过 `image` 解码并缓存为 egui 纹理；缺失 / 远程图片显示带说明的回退卡片。
 - `MarkdownOptions::streaming` 会在渲染前补齐未闭合的代码 fence，并在末尾绘制光标；`selectable` 让段落、标题、表格与代码标签参与 egui 的跨标签选择。
-- `diff` / `patch` fence 按行着色（新增 / 删除 / hunk）；`mermaid` fence 渲染为占位卡片并保留可复制的源码。
+- `diff` / `patch` fence 按行着色（新增 / 删除 / hunk）；`mermaid` fence 解析 `flowchart LR|TD` / `graph` 的节点与 `-->` 边并自动布局，其他语法回退为占位卡片并保留源码。
+- 搜索支持命中高亮与当前命中强调；`search_next` / `search_prev` 会滚动到所在块。
+- 本地图片由 `image` 解码；远程图片通过 `MarkdownView::with_image_loader` 交给 Host，加载失败会缓存并显示说明。
 
 ## 5. 代码视图
 
@@ -206,6 +208,6 @@ pulldown-cmark events
 - PDF 文本层尚未移植 `/ActualText` 替换、多栏 / 竖排 / 曲线文本的完整 flow 排序，以及 PdfCraft 的连字符/连字搜索细节；Word / Sheet / Slides 编辑尚未实现。
 - 远程 Markdown 图片不加载；本地图片已支持。
 - 抽屉未做焦点陷阱，键盘仍可 Tab 到遮罩后的控件。
-- Mermaid fence 只保留源码与占位，尚未接入图形渲染；Markdown find 只做命中高亮，未提供逐条跳转。
+- Mermaid 仅支持基础 flowchart；sequence / class / state 图仍回退为源码卡片。
 - Web 演示只覆盖组件与主题，不包含文档 Surface、PDF、Office 与 tree-sitter。
 - tree-sitter 是全量重解析 + 行级缓存，尚未使用增量 parse。

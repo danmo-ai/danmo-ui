@@ -5,8 +5,9 @@
 //! the surface; live image decoding is deliberately left to a follow-up (see
 //! the README roadmap) instead of pretending a remote loader exists.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use egui::{
     Align, Color32, CornerRadius, FontFamily, FontId, Label, Layout, ScrollArea, Sense, Stroke,
@@ -14,9 +15,15 @@ use egui::{
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
+mod mermaid;
+
 use danmo_document_core::{DocumentKind, DocumentMeta, DocumentView, EngineSnapshot};
 use danmo_ui_core::{Icon, TextRole, Theme};
 use danmo_ui_egui::{rich_text, ThemeExt};
+
+/// Host-provided image loader. The host decides how to fetch or decode; the
+/// Markdown surface only caches the resulting texture.
+pub type ImageLoader = Arc<dyn Fn(&str) -> Option<egui::ColorImage> + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TocEntry {
@@ -51,11 +58,15 @@ pub struct MarkdownView {
     toc: Vec<TocEntry>,
     search: String,
     search_hits: usize,
+    search_index: usize,
+    scroll_to_match: bool,
     scroll_to_heading: Option<usize>,
     options: MarkdownOptions,
     meta: DocumentMeta,
     base_dir: Option<PathBuf>,
     textures: HashMap<String, TextureHandle>,
+    image_loader: Option<ImageLoader>,
+    image_failures: HashSet<String>,
 }
 
 impl MarkdownView {
@@ -67,11 +78,15 @@ impl MarkdownView {
             toc,
             search: String::new(),
             search_hits: 0,
+            search_index: 0,
+            scroll_to_match: false,
             scroll_to_heading: None,
             options: MarkdownOptions::default(),
             meta: DocumentMeta::new("markdown", "Markdown", DocumentKind::Markdown),
             base_dir: None,
             textures: HashMap::new(),
+            image_loader: None,
+            image_failures: HashSet::new(),
         }
     }
 
@@ -83,6 +98,13 @@ impl MarkdownView {
 
     pub fn base_dir(&self) -> Option<&Path> {
         self.base_dir.as_deref()
+    }
+
+    /// Resolve remote images through a host callback. The loader runs at most
+    /// once per URL; failures are cached for the lifetime of the view.
+    pub fn with_image_loader(mut self, loader: ImageLoader) -> Self {
+        self.image_loader = Some(loader);
+        self
     }
 
     pub fn with_title(source: impl Into<String>, title: impl Into<String>) -> Self {
@@ -106,6 +128,35 @@ impl MarkdownView {
 
     pub fn set_search(&mut self, query: impl Into<String>) {
         self.search = query.into();
+        self.search_index = 0;
+        self.scroll_to_match = false;
+    }
+
+    /// Index of the current match (0-based) among the rendered hits.
+    pub fn search_index(&self) -> usize {
+        self.search_index
+    }
+
+    /// Jump to the next match, wrapping at the end.
+    pub fn search_next(&mut self) {
+        if self.search_hits == 0 {
+            return;
+        }
+        self.search_index = (self.search_index + 1) % self.search_hits;
+        self.scroll_to_match = true;
+    }
+
+    /// Jump to the previous match, wrapping at the start.
+    pub fn search_prev(&mut self) {
+        if self.search_hits == 0 {
+            return;
+        }
+        self.search_index = if self.search_index == 0 {
+            self.search_hits - 1
+        } else {
+            self.search_index - 1
+        };
+        self.scroll_to_match = true;
     }
 
     pub fn search(&self) -> &str {
@@ -212,6 +263,11 @@ impl MarkdownView {
             self.source.clone()
         };
         let mut events = Parser::new_ext(&source, options()).peekable();
+        let current_match = if self.search_hits > 0 {
+            Some(self.search_index.min(self.search_hits - 1))
+        } else {
+            None
+        };
         let mut state = RenderState::new(
             theme,
             self.search.clone(),
@@ -221,6 +277,10 @@ impl MarkdownView {
             width,
             self.base_dir.clone(),
             std::mem::take(&mut self.textures),
+            self.image_loader.clone(),
+            std::mem::take(&mut self.image_failures),
+            current_match,
+            self.scroll_to_match,
         );
 
         ui.scope(|ui| {
@@ -235,7 +295,14 @@ impl MarkdownView {
             }
         });
         self.search_hits = state.hits;
+        if self.search_hits == 0 {
+            self.search_index = 0;
+        } else {
+            self.search_index = self.search_index.min(self.search_hits - 1);
+        }
+        self.scroll_to_match = state.scroll_to_match;
         self.textures = std::mem::take(&mut state.textures);
+        self.image_failures = std::mem::take(&mut state.image_failures);
     }
 
     /// Raw Markdown editing. Returns `true` when the text changed.
@@ -344,6 +411,10 @@ struct RenderState {
     table: Option<TableAccum>,
     base_dir: Option<PathBuf>,
     textures: HashMap<String, TextureHandle>,
+    image_loader: Option<ImageLoader>,
+    image_failures: HashSet<String>,
+    current_match: Option<usize>,
+    scroll_to_match: bool,
 }
 
 impl RenderState {
@@ -357,6 +428,10 @@ impl RenderState {
         width: f32,
         base_dir: Option<PathBuf>,
         textures: HashMap<String, TextureHandle>,
+        image_loader: Option<ImageLoader>,
+        image_failures: HashSet<String>,
+        current_match: Option<usize>,
+        scroll_to_match: bool,
     ) -> Self {
         Self {
             search_lower: search.to_lowercase(),
@@ -380,6 +455,10 @@ impl RenderState {
             table: None,
             base_dir,
             textures,
+            image_loader,
+            image_failures,
+            current_match,
+            scroll_to_match,
         }
     }
 
@@ -717,14 +796,20 @@ impl RenderState {
                     });
                 }
                 all.extend(spans);
-                let (job, hits) = self.layout_job(&all, TextRole::Prose, None, self.body_color());
+                let (job, hits, current) =
+                    self.layout_job(&all, TextRole::Prose, None, self.body_color());
                 self.hits += hits;
                 let _width = (self.width - indent).max(80.0);
-                ui.add(
+                let response = ui.add(
                     Label::new(job)
                         .selectable(self.options.selectable)
                         .wrap_mode(egui::TextWrapMode::Wrap),
-                )
+                );
+                if current && self.scroll_to_match {
+                    ui.scroll_to_rect(response.rect, Some(Align::Center));
+                    self.scroll_to_match = false;
+                }
+                response
             })
             .inner;
         if self.quote_depth > 0 {
@@ -755,7 +840,7 @@ impl RenderState {
             _ => 14.0,
         };
         ui.add_space(top);
-        let (job, hits) = self.layout_job(
+        let (job, hits, current) = self.layout_job(
             &spans,
             TextRole::Prose,
             Some(size),
@@ -767,6 +852,10 @@ impl RenderState {
                 .selectable(self.options.selectable)
                 .wrap_mode(egui::TextWrapMode::Wrap),
         );
+        if current && self.scroll_to_match {
+            ui.scroll_to_rect(response.rect, Some(Align::Center));
+            self.scroll_to_match = false;
+        }
         if self.heading_index == 0 {
             // first heading needs no extra top margin
         }
@@ -889,24 +978,35 @@ impl RenderState {
                     });
                 });
                 ui.add_space(12.0);
-                ui.vertical_centered(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
-                    Icon::Grid.paint(ui.painter(), rect, theme.palette.accent);
+                if mermaid::show(ui, &theme, text) {
                     ui.add_space(4.0);
                     ui.label(rich_text(
                         &theme,
-                        TextRole::Nav,
-                        theme.palette.label_primary,
-                        "Mermaid 图",
-                    ));
-                    ui.label(rich_text(
-                        &theme,
                         TextRole::Caption,
-                        theme.palette.label_tertiary,
-                        "图形渲染待接入；源码已保留并可复制",
+                        theme.palette.label_quaternary,
+                        "flowchart · 自动布局",
                     ));
-                });
-                ui.add_space(10.0);
+                } else {
+                    ui.vertical_centered(|ui| {
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
+                        Icon::Grid.paint(ui.painter(), rect, theme.palette.accent);
+                        ui.add_space(4.0);
+                        ui.label(rich_text(
+                            &theme,
+                            TextRole::Nav,
+                            theme.palette.label_primary,
+                            "Mermaid 图",
+                        ));
+                        ui.label(rich_text(
+                            &theme,
+                            TextRole::Caption,
+                            theme.palette.label_tertiary,
+                            "暂不支持该语法；源码已保留并可复制",
+                        ));
+                    });
+                    ui.add_space(10.0);
+                }
                 let id = format!("danmo-md-mermaid-{index}");
                 danmo_ui_egui::Collapse::new(&id, "查看源码").show(ui, |ui| {
                     let mut job = egui::text::LayoutJob::default();
@@ -1021,7 +1121,7 @@ impl RenderState {
                         for (row_index, row) in table.rows.iter().enumerate() {
                             let header = table.has_head && row_index == 0;
                             for cell in row {
-                                let (job, hits) = self.layout_job(
+                                let (job, hits, current) = self.layout_job(
                                     cell,
                                     TextRole::Caption,
                                     None,
@@ -1034,11 +1134,15 @@ impl RenderState {
                                 self.hits += hits;
                                 let mut job = job;
                                 job.wrap.max_width = (column_width - 24.0).max(60.0);
-                                ui.add(
+                                let response = ui.add(
                                     Label::new(job)
                                         .selectable(self.options.selectable)
                                         .wrap_mode(egui::TextWrapMode::Wrap),
                                 );
+                                if current && self.scroll_to_match {
+                                    ui.scroll_to_rect(response.rect, Some(Align::Center));
+                                    self.scroll_to_match = false;
+                                }
                             }
                             ui.end_row();
                         }
@@ -1054,7 +1158,34 @@ impl RenderState {
         let mut error = None;
 
         if dest.starts_with("http://") || dest.starts_with("https://") {
-            error = Some("远程图片暂不加载".to_owned());
+            let bucket = (max_width / 64.0).round().max(1.0) as u32;
+            let key = format!("{dest}@{bucket}");
+            if let Some(cached) = self.textures.get(&key) {
+                texture = Some(cached.clone());
+            } else if self.image_failures.contains(&key) {
+                error = Some("远程图片加载失败".to_owned());
+            } else if let Some(loader) = &self.image_loader {
+                match loader(dest) {
+                    Some(color) => {
+                        let texture_handle = ui.ctx().load_texture(
+                            format!("danmo-md-image-{key}"),
+                            color,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        if self.textures.len() > 32 {
+                            self.textures.clear();
+                        }
+                        self.textures.insert(key, texture_handle.clone());
+                        texture = Some(texture_handle);
+                    }
+                    None => {
+                        error = Some("远程图片加载失败".to_owned());
+                        self.image_failures.insert(key);
+                    }
+                }
+            } else {
+                error = Some("远程图片：未配置加载器".to_owned());
+            }
         } else {
             let path = match &self.base_dir {
                 Some(directory) => directory.join(dest),
@@ -1174,11 +1305,13 @@ impl RenderState {
         role: TextRole,
         size_override: Option<f32>,
         base_color: Color32,
-    ) -> (egui::text::LayoutJob, usize) {
+    ) -> (egui::text::LayoutJob, usize, bool) {
         let theme = self.theme;
         let mut job = egui::text::LayoutJob::default();
         job.wrap.max_width = self.width;
+        let block_start = self.hits;
         let mut hits = 0;
+        let mut contains_current = false;
         for span in spans {
             let base_size = size_override.unwrap_or(theme.text_style(role).size);
             let font = if span.style.code {
@@ -1233,14 +1366,23 @@ impl RenderState {
                 job.append(&span.text, 0.0, format);
                 continue;
             }
+            let base = hits;
             hits += ranges.len();
             let mut cursor = 0;
-            for (start, end) in ranges {
+            for (offset, (start, end)) in ranges.into_iter().enumerate() {
                 if start > cursor {
                     job.append(&span.text[cursor..start], 0.0, format.clone());
                 }
+                let is_current = self.current_match == Some(block_start + base + offset);
+                if is_current {
+                    contains_current = true;
+                }
                 let mut highlight = format.clone();
-                highlight.background = theme.palette.warning_surface;
+                highlight.background = if is_current {
+                    theme.palette.accent_tint_strong
+                } else {
+                    theme.palette.warning_surface
+                };
                 highlight.color = theme.palette.label_primary;
                 job.append(&span.text[start..end], 0.0, highlight);
                 cursor = end;
@@ -1249,7 +1391,7 @@ impl RenderState {
                 job.append(&span.text[cursor..], 0.0, format);
             }
         }
-        (job, hits)
+        (job, hits, contains_current)
     }
 }
 
@@ -1476,6 +1618,21 @@ mod tests {
             prepare_streaming("~~~\nlet a = 1;\n"),
             "~~~\nlet a = 1;\n~~~\n"
         );
+    }
+
+    #[test]
+    fn search_navigation_wraps() {
+        let mut view = MarkdownView::new("# a b a");
+        view.search_hits = 3;
+        view.search_index = 0;
+        view.search_next();
+        assert_eq!(view.search_index(), 1);
+        view.search_next();
+        assert_eq!(view.search_index(), 2);
+        view.search_next();
+        assert_eq!(view.search_index(), 0);
+        view.search_prev();
+        assert_eq!(view.search_index(), 2);
     }
 
     #[test]

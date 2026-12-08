@@ -28,6 +28,8 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![PDF、Word、Sheet、Slides 只读 Surface](docs/screenshots/surfaces.png)
 
+![Mermaid 与 Diff fence](docs/screenshots/markdown-fences.png)
+
 ## 当前状态
 
 **Phase 0 / Phase 2 切片已落地**（含 PDF 与 Office 只读 Surface），可独立构建、运行与测试：
@@ -42,7 +44,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 - 导航页签：PillTabs（图标 / 计数）、SectionTabs（分区页签，全宽下划线）
 - 反馈组件：Badge、CountBadge、StatusDot、Notice、Progress、Spinner、Skeleton、Modal / Confirm、ToastHost
 - 文档 Surface：
-  - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮、源码模式、本地图片；流式渲染（自动闭合未完成 fence + 光标）、diff / mermaid fence、跨块文本选择
+  - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮与上/下一个跳转、源码模式、本地图片；流式渲染（自动闭合未完成 fence + 光标）、diff fence、mermaid 基础 flowchart 自动布局、跨块文本选择；远程图片由 Host 注入 `ImageLoader`
   - Code：行级虚拟化、行号、tree-sitter 语法着色、行选择、搜索、复制
   - Diff：统一 / 分栏视图、行号、统计、tree-sitter 语法着色
   - PDF：纯 Rust 渲染（hayro）、连续滚动、缩放 / 适应宽度、缩略图、文本层搜索、几何选区、选区复制与命中高亮

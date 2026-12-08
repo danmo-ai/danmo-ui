@@ -14,3 +14,6 @@ danmo-document-core.workspace = true
 egui.workspace = true
 pulldown-cmark.workspace = true
 image.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true

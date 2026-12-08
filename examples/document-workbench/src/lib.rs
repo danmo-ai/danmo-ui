@@ -301,6 +301,10 @@ impl Workbench {
         &self.search
     }
 
+    pub fn markdown_search_index(&self) -> usize {
+        self.markdown.search_index()
+    }
+
     pub fn search_hits(&self) -> usize {
         match self.doc().surface {
             SurfaceKind::Markdown => self.markdown.search_hits(),
@@ -524,6 +528,33 @@ impl Workbench {
                                         Tone::Neutral
                                     })
                                     .show(ui);
+                                if matches!(self.doc().surface, SurfaceKind::Markdown)
+                                    && self.search_hits() > 0
+                                {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "{}/{}",
+                                            self.markdown.search_index() + 1,
+                                            self.search_hits()
+                                        ))
+                                        .size(11.0)
+                                        .color(palette.label_tertiary),
+                                    );
+                                    if IconButton::new(Icon::ChevronUp, "上一个匹配")
+                                        .size(ControlSize::Small)
+                                        .show(ui)
+                                        .clicked()
+                                    {
+                                        self.markdown.search_prev();
+                                    }
+                                    if IconButton::new(Icon::ChevronDown, "下一个匹配")
+                                        .size(ControlSize::Small)
+                                        .show(ui)
+                                        .clicked()
+                                    {
+                                        self.markdown.search_next();
+                                    }
+                                }
                             }
                         }
                         if matches!(self.doc().surface, SurfaceKind::Markdown)
