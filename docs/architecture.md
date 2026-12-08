@@ -134,33 +134,44 @@ pulldown-cmark events
 
 ## 9. 组件层
 
-基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签、滑块、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟列表、分栏、Inspector、PrefForm、MenuButton、CommandPalette、Dialog、ToastHost 等。
+基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签、滑块、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟列表、分栏、Inspector、PrefForm、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer 等。
 
-目前与 dq-ui 的差距主要在 DatePicker、Drawer、Tooltip 等高级交互，以及 MessageBubble、AppBar 等产品专用组件；这些按产品需求逐项补充。
+应用外壳（AppBar / Tooltip / Drawer）已补齐。与 dq-ui 的剩余差距主要是 DatePicker、PillTabs / SectionTabs、MessageBubble、ToolCard 与 Inspector / Pref 组合件；这些按产品需求逐项补充。
 
-## 10. Web 演示
+## 10. 应用外壳
+
+`AppBar` 提供全宽标题栏：leading 插槽、标题 / 副标题、右侧动作区，底部发丝线；高度与内边距来自组件常量，颜色来自 theme。
+
+`Tooltip` 挂在任意 `Response` 上，复用 egui 的悬停延迟与定位，文本、快捷键提示和最大宽度由设计系统控制。
+
+`Drawer` 是覆盖式侧栏：scrim 遮罩、按 `Motion::normal` 滑入、Esc / 遮罩 / 关闭按钮三种收起方式。它从 `Context` 渲染，调用方在 update 循环里传入 `&mut bool`，内容与 Dialog 一样是任意 `Ui`。
+
+三个组件都不感知会话、项目或 Agent，只消费 theme 与调用方状态。
+
+## 11. Web 演示
 
 `examples/web-demo` 使用 `wasm32-unknown-unknown` + `eframe`（glow/WebGL2）提供浏览器预览。它只依赖 `danmo-ui-core` 与 `danmo-ui-egui`，因此不引入 PDF、Office、tree-sitter 和文件系统依赖。字体使用按需裁剪的 Noto Sans SC 子集（OFL），避免浏览器端依赖系统字体。
 
 该演示不改变 Native 桌面形态：桌面仍使用 eframe + wgpu，正常启动不加载 Chromium。分区与主题可通过查询参数深链接（`?section=themes&theme=tokyo-night`），`ThemePreset::id()` / `from_id()` 提供稳定标识。
 
-## 11. Shell 组件
+## 12. Shell 组件
 
 - `Inspector`：右栏标题、副标题、可折叠 section（状态存入 egui memory）。
 - `PrefForm`：两列表单，label / description / control，`PrefFormState::dirty` 聚合变更。
 - `CommandPalette`：模糊评分、分类、快捷键展示、↑↓ / Enter / Esc、点击背景关闭；打开时自动聚焦搜索框。
 
-## 12. 可访问性与测试
+## 13. 可访问性与测试
 
 - 所有可交互自定义组件调用 `Response::widget_info` 或 `accessible_name`，保证屏幕阅读器与 kittest 查询可用。
 - kittest 渲染会检查未命名输入控件；CI 中运行的组件测试覆盖按钮、命令面板、主题切换、搜索。
 - 预览测试标记为 `#[ignore]`，手动渲染 PNG 用于视觉评审，避免无 GPU 的 CI 失败。
 
-## 13. 已知边界
+## 14. 已知边界
 
 - 代码 / Markdown 尚未实现字符级文本选择；PDF 已支持 glyph 级选区。
 - 未做 Windows / Linux 中文 IME 真机矩阵，只保留设备测试入口。
 - PDF 文本层尚未移植 `/ActualText` 替换、多栏 / 竖排 / 曲线文本的完整 flow 排序，以及 PdfCraft 的连字符/连字搜索细节；Word / Sheet / Slides 编辑尚未实现。
 - 远程 Markdown 图片不加载；本地图片已支持。
+- 抽屉未做焦点陷阱，键盘仍可 Tab 到遮罩后的控件。
 - Web 演示只覆盖组件与主题，不包含文档 Surface、PDF、Office 与 tree-sitter。
 - tree-sitter 是全量重解析 + 行级缓存，尚未使用增量 parse。

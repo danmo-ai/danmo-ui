@@ -126,3 +126,61 @@ fn shell_menu_opens_and_selects() {
     harness.step();
     harness.step();
 }
+#[test]
+fn chrome_section_shows_app_bar_and_tooltip_targets() {
+    let (mut harness, app) = harness();
+    harness.run_steps(3);
+
+    harness.get_by_label("应用外壳").click();
+    harness.run_steps(3);
+    assert_eq!(section(&app), 9);
+
+    assert!(harness.query_by_label("Danmo Work").is_some());
+    assert!(harness.query_by_label("打开左抽屉").is_some());
+    assert!(harness.query_by_label("打开右抽屉").is_some());
+}
+
+#[test]
+fn drawer_opens_and_escape_closes_it() {
+    let (mut harness, _app) = harness();
+    harness.run_steps(3);
+    harness.get_by_label("应用外壳").click();
+    harness.run_steps(3);
+
+    harness.get_by_label("打开左抽屉").click();
+    harness.run_steps(30);
+    assert!(harness.query_by_label("抽屉内容：工作区").is_some());
+
+    harness.key_press(Key::Escape);
+    harness.run_steps(30);
+    assert!(harness.query_by_label("抽屉内容：工作区").is_none());
+}
+
+#[test]
+fn drawer_close_button_works() {
+    let (mut harness, _app) = harness();
+    harness.run_steps(3);
+    harness.get_by_label("应用外壳").click();
+    harness.run_steps(3);
+
+    harness.get_by_label("打开右抽屉").click();
+    harness.run_steps(30);
+    assert!(harness.query_by_label("Turn #128").is_some());
+
+    harness.get_by_label("关闭抽屉").click();
+    harness.run_steps(30);
+    assert!(harness.query_by_label("Turn #128").is_none());
+}
+#[test]
+fn tooltip_appears_on_hover() {
+    let (mut harness, _app) = harness();
+    harness.run_steps(3);
+    harness.get_by_label("应用外壳").click();
+    harness.run_steps(3);
+
+    let save = harness.get_by_label("保存");
+    harness.hover_at(save.rect().center());
+    harness.run_steps(40);
+
+    assert!(harness.query_by_label_contains("保存到本地").is_some());
+}

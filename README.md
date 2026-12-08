@@ -12,6 +12,8 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![扩展组件](docs/screenshots/components.png)
 
+![应用外壳](docs/screenshots/chrome.png)
+
 ![Web 演示](docs/screenshots/web-demo.png)
 
 ![Web 演示 · 浅色主题](docs/screenshots/web-demo-light.png)
@@ -26,6 +28,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 - 基础组件：按钮、图标按钮、文本输入、数字输入、勾选、勾选组、单选组、开关、下拉、分段、页签、滑块
 - 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、树、可拖拽分栏
 - Shell 组件：Inspector、PrefForm（脏状态跟踪）、CommandPalette（模糊搜索 / 快捷键）、MenuButton / MenuItem
+- 应用外壳：AppBar、Tooltip、Drawer（遮罩、滑入动画、Esc / 遮罩 / 关闭按钮）
 - 反馈组件：Badge、StatusDot、Notice、Progress、Spinner、Modal / Confirm、ToastHost
 - 文档 Surface：
   - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮、源码模式、本地图片
@@ -99,8 +102,9 @@ trunk serve
 
 页面支持深链接，方便分享某个分区或主题：
 `http://127.0.0.1:8080/?section=themes&theme=tokyo-night`。
-分区：`overview` / `themes` / `buttons` / `inputs` / `feedback` / `layout`；
+分区：`overview` / `themes` / `buttons` / `inputs` / `feedback` / `layout` / `chrome`；
 主题：`mac-dark` / `mac-light` / `nord-dark` / `tokyo-night` / `minimal-light`。
+抽屉深链接：`?section=chrome&drawer=right`（`left` 或 `right`）。
 
 浏览器端没有系统字体，演示内置了按需裁剪的 Noto Sans SC 子集（OFL，约 84 KB）；
 桌面端行为不变，仍优先加载系统 CJK 字体。

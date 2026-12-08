@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — 2026-12-08
+
+- 新增应用外壳组件：`AppBar`（标题 / 副标题 / leading / actions）、`Tooltip`（主题化文本与快捷键提示）、`Drawer`（scrim、滑入动画、Esc / 遮罩 / 关闭按钮）
+- Gallery 新增「应用外壳」分区；Web 演示新增 `chrome` 分区与 `?drawer=left|right` 深链接
+- 交互测试覆盖 Tooltip 悬停、抽屉打开与 Esc / 关闭按钮收起
+
 ## 0.5.0 — 2026-12-08
 
 - 新增 `examples/web-demo`：wasm32 + eframe glow 的浏览器组件演示

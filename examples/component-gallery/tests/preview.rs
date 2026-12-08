@@ -34,4 +34,14 @@ fn preview_gallery() {
         .join("../../target/preview-gallery-light.png");
     image.save(&path).expect("save preview-gallery-light.png");
     println!("wrote {}", path.display());
+
+    harness.get_by_label("应用外壳").click();
+    for _ in 0..4 {
+        harness.step();
+    }
+    let image = harness.render().expect("render chrome gallery");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/preview-gallery-chrome.png");
+    image.save(&path).expect("save preview-gallery-chrome.png");
+    println!("wrote {}", path.display());
 }

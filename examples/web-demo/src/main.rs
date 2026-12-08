@@ -6,10 +6,10 @@
 
 use danmo_ui_core::{Icon, Keybinding, Theme, ThemePreset};
 use danmo_ui_egui::{
-    apply_theme, fonts, theme, virtual_list, ActionCard, Badge, Button, ButtonVariant, Card,
-    CheckboxGroup, Collapse, ControlSize, IconButton, InputNumber, ListRow, Notice, Progress,
-    RadioGroup, Select, Slider, Switch, TabItem, Tabs, TextInput, ToastHost, Tone, TreeItem,
-    TreeState,
+    apply_theme, fonts, theme, virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant,
+    Card, CheckboxGroup, Collapse, ControlSize, Drawer, IconButton, InputNumber, ListRow, Notice,
+    Progress, RadioGroup, Select, Slider, Switch, TabItem, Tabs, TextInput, ToastHost, Tone,
+    Tooltip, TreeItem, TreeState,
 };
 use egui::{Align, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
 
@@ -81,15 +81,18 @@ struct WebDemo {
     tree: TreeState,
     tree_selected: Option<String>,
     progress: f32,
+    drawer_left: bool,
+    drawer_right: bool,
 }
 
-const SECTIONS: [(&str, &str); 6] = [
+const SECTIONS: [(&str, &str); 7] = [
     ("overview", "概览"),
     ("themes", "主题"),
     ("buttons", "按钮"),
     ("inputs", "输入"),
     ("feedback", "反馈"),
     ("layout", "布局与导航"),
+    ("chrome", "应用外壳"),
 ];
 
 #[cfg(target_arch = "wasm32")]
@@ -158,6 +161,8 @@ impl WebDemo {
             tree: TreeState::new(),
             tree_selected: Some("runtime".to_owned()),
             progress: 0.62,
+            drawer_left: query_param("drawer").as_deref() == Some("left"),
+            drawer_right: query_param("drawer").as_deref() == Some("right"),
         };
         demo.tree.expand_all(&tree_items());
         apply_theme(ctx, &Theme::preset(preset));
@@ -204,7 +209,8 @@ impl WebDemo {
             2 => self.buttons(ui),
             3 => self.inputs(ui),
             4 => self.feedback(ui),
-            _ => self.layout(ui),
+            5 => self.layout(ui),
+            _ => self.chrome(ui),
         }
     }
 
@@ -598,6 +604,118 @@ impl WebDemo {
         let _ = theme;
     }
 
+    fn chrome(&mut self, ui: &mut egui::Ui) {
+        Self::intro(
+            ui,
+            "应用外壳",
+            "AppBar、Tooltip 与遮罩抽屉：页面 chrome 也来自同一套 token。",
+        );
+        AppBar::new("Danmo Work")
+            .subtitle("项目 / 重构方案")
+            .leading(|ui| {
+                IconButton::new(Icon::ChevronLeft, "返回")
+                    .size(ControlSize::Small)
+                    .show(ui);
+            })
+            .actions(|ui| {
+                IconButton::new(Icon::Search, "搜索").show(ui);
+                Button::primary("运行")
+                    .icon(Icon::Play)
+                    .size(ControlSize::Small)
+                    .show(ui);
+            })
+            .show(ui);
+        ui.add_space(18.0);
+
+        Card::new()
+            .title("Tooltip")
+            .subtitle("悬停按钮查看；文本与快捷键都走主题样式")
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let save = Button::primary("保存").icon(Icon::Check).show(ui);
+                    Tooltip::new("保存到本地")
+                        .shortcut(Keybinding::key(egui::Key::S).command())
+                        .show(&save);
+                    let copy = Button::new("复制").icon(Icon::Copy).show(ui);
+                    Tooltip::new("复制当前选区").show(&copy);
+                });
+            });
+        ui.add_space(14.0);
+
+        Card::new()
+            .title("抽屉")
+            .subtitle("遮罩、滑入动画，Esc / 遮罩 / 关闭按钮均可收起")
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if Button::new("打开左抽屉")
+                        .icon(Icon::Sidebar)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.drawer_left = true;
+                    }
+                    if Button::new("打开右抽屉")
+                        .icon(Icon::PanelRight)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.drawer_right = true;
+                    }
+                });
+            });
+    }
+
+    fn show_drawers(&mut self, ctx: &Context) {
+        let theme = theme(ctx);
+        Drawer::left("web-drawer-left", &mut self.drawer_left)
+            .title("导航")
+            .subtitle("左抽屉 · 300pt")
+            .width(300.0)
+            .show(ctx, |ui| {
+                ListRow::new("概览")
+                    .icon(Icon::Sparkles)
+                    .selected(true)
+                    .show(ui);
+                ListRow::new("会话").icon(Icon::FileText).show(ui);
+                ListRow::new("轨迹")
+                    .icon(Icon::GitBranch)
+                    .trailing("3")
+                    .show(ui);
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new("抽屉内容是任意 Ui，打开时遮罩内容区。")
+                        .size(12.0)
+                        .color(theme.palette.label_tertiary),
+                );
+            });
+
+        Drawer::right("web-drawer-right", &mut self.drawer_right)
+            .title("检查器")
+            .subtitle("右抽屉 · 360pt")
+            .width(360.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("Turn #128 · 运行中")
+                        .size(13.0)
+                        .color(theme.palette.label_secondary),
+                );
+                ui.add_space(10.0);
+                Card::new().title("运行信息").show(ui, |ui| {
+                    ui.label(
+                        RichText::new("模型  claude-sonnet-4.6")
+                            .size(12.0)
+                            .color(theme.palette.label_tertiary),
+                    );
+                    ui.label(
+                        RichText::new("预算  42%")
+                            .size(12.0)
+                            .color(theme.palette.label_tertiary),
+                    );
+                });
+            });
+    }
+
     fn show_toast(&mut self, ctx: &Context) {
         self.toasts.show(ctx);
     }
@@ -696,6 +814,7 @@ impl eframe::App for WebDemo {
                     Icon::Keyboard,
                     Icon::Alert,
                     Icon::List,
+                    Icon::Sidebar,
                 ];
                 for (index, ((_, label), icon)) in SECTIONS.iter().zip(icons).enumerate() {
                     if ListRow::new(label)
@@ -740,6 +859,7 @@ impl eframe::App for WebDemo {
                     });
             });
 
+        self.show_drawers(&ctx);
         self.show_toast(&ctx);
         let _ = spacing;
     }

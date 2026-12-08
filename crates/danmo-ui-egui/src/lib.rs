@@ -5,10 +5,12 @@
 //! theme changes.
 
 pub mod action_card;
+pub mod app_bar;
 pub mod button;
 pub mod checkbox_group;
 pub mod collapse;
 pub mod dialog;
+pub mod drawer;
 pub mod feedback;
 pub mod fonts;
 pub mod input;
@@ -23,16 +25,19 @@ pub mod split;
 pub mod style;
 pub mod tabs;
 pub mod toast;
+pub mod tooltip;
 pub mod tree;
 pub mod virtual_list;
 
 use egui::Context;
 
 pub use action_card::ActionCard;
+pub use app_bar::{AppBar, APP_BAR_HEIGHT};
 pub use button::{Button, ButtonVariant, ControlSize, IconButton};
 pub use checkbox_group::CheckboxGroup;
 pub use collapse::Collapse;
 pub use dialog::{confirm, Dialog};
+pub use drawer::{Drawer, DrawerSide};
 pub use feedback::{Badge, Notice, Progress, Spinner, StatusDot, Tone};
 pub use input::{Checkbox, Select, Switch, TextInput};
 pub use layout::{section_header, toolbar, Card, Divider, EmptyState};
@@ -45,6 +50,7 @@ pub use slider::Slider;
 pub use split::{Orientation, SplitPane};
 pub use tabs::{TabItem, Tabs};
 pub use toast::ToastHost;
+pub use tooltip::Tooltip;
 pub use tree::{TreeItem, TreeState};
 pub use virtual_list::virtual_list;
 

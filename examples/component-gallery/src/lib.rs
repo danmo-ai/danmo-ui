@@ -39,6 +39,8 @@ pub struct Gallery {
     number: f64,
     radio: usize,
     feature_flags: [bool; 3],
+    drawer_left: bool,
+    drawer_right: bool,
 }
 
 impl Gallery {
@@ -81,6 +83,8 @@ impl Gallery {
             number: 120.0,
             radio: 0,
             feature_flags: [true, false, true],
+            drawer_left: false,
+            drawer_right: false,
         };
         gallery.build_commands();
         let tree = sample_tree();
@@ -99,6 +103,7 @@ impl Gallery {
             ("布局", Icon::PanelRight),
             ("Shell 组件", Icon::Sliders),
             ("浮层", Icon::Alert),
+            ("应用外壳", Icon::Sidebar),
         ];
         for (index, (title, _)) in sections.iter().enumerate() {
             self.commands.register(
@@ -136,7 +141,7 @@ impl Gallery {
         let id = id.as_str();
         if let Some(index) = id.strip_prefix("nav.") {
             if let Ok(index) = index.parse::<usize>() {
-                self.section = index.min(8);
+                self.section = index.min(9);
             }
             return;
         }
@@ -211,7 +216,7 @@ impl Gallery {
                             .color(theme.palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("v0.5.0")
+                    Badge::new("v0.6.0")
                         .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);
@@ -254,7 +259,7 @@ impl Gallery {
                         .color(theme.palette.label_tertiary),
                 );
                 ui.add_space(8.0);
-                let sections: [(&str, Icon); 9] = [
+                let sections: [(&str, Icon); 10] = [
                     ("概览", Icon::Sparkles),
                     ("设计令牌", Icon::Palette),
                     ("按钮", Icon::Command),
@@ -264,6 +269,7 @@ impl Gallery {
                     ("布局", Icon::PanelRight),
                     ("Shell 组件", Icon::Sliders),
                     ("浮层", Icon::Alert),
+                    ("应用外壳", Icon::Sidebar),
                 ];
                 for (index, (label, icon)) in sections.iter().enumerate() {
                     if ListRow::new(label)
@@ -317,6 +323,7 @@ impl Gallery {
                     });
             });
 
+        self.show_drawers(ctx);
         self.toasts.show(ctx);
         let _ = spacing;
     }
@@ -355,7 +362,8 @@ impl Gallery {
             5 => self.data(ui),
             6 => self.layout(ui),
             7 => self.shell(ui),
-            _ => self.overlays(ui),
+            8 => self.overlays(ui),
+            _ => self.chrome(ui),
         }
     }
 
@@ -1411,6 +1419,126 @@ impl Gallery {
                 .show(ui);
         });
         let _ = theme;
+    }
+    fn chrome(&mut self, ui: &mut egui::Ui) {
+        Self::intro(
+            ui,
+            "应用外壳",
+            "顶部 AppBar、悬浮 Tooltip 与遮罩抽屉；页面 chrome 也由同一套令牌驱动。",
+        );
+
+        AppBar::new("Danmo Work")
+            .subtitle("项目 / 重构方案")
+            .leading(|ui| {
+                IconButton::new(Icon::ChevronLeft, "返回")
+                    .size(ControlSize::Small)
+                    .show(ui);
+            })
+            .actions(|ui| {
+                IconButton::new(Icon::Search, "搜索").show(ui);
+                IconButton::new(Icon::PanelRight, "打开检查器").show(ui);
+                Button::primary("运行")
+                    .icon(Icon::Play)
+                    .size(ControlSize::Small)
+                    .show(ui);
+            })
+            .show(ui);
+        ui.add_space(18.0);
+
+        Card::new()
+            .title("Tooltip")
+            .subtitle("悬停查看；延迟与位置沿用 egui，样式来自主题")
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let save = Button::primary("保存").icon(Icon::Check).show(ui);
+                    Tooltip::new("保存到本地")
+                        .shortcut(Keybinding::key(Key::S).command())
+                        .show(&save);
+
+                    let copy = Button::new("复制").icon(Icon::Copy).show(ui);
+                    Tooltip::new("复制当前选区").show(&copy);
+
+                    let icon_only = IconButton::new(Icon::Refresh, "刷新").show(ui);
+                    Tooltip::new("重新加载文档").show(&icon_only);
+                });
+            });
+        ui.add_space(14.0);
+
+        Card::new()
+            .title("抽屉")
+            .subtitle("覆盖式侧栏：遮罩、滑入动画、Esc / 遮罩 / 关闭按钮")
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if Button::new("打开左抽屉")
+                        .icon(Icon::Sidebar)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.drawer_left = true;
+                    }
+                    if Button::new("打开右抽屉")
+                        .icon(Icon::PanelRight)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.drawer_right = true;
+                    }
+                    ui.label(
+                        RichText::new("抽屉内容是任意 Ui；演示里放了导航与检查器。")
+                            .size(12.0)
+                            .color(theme(ui.ctx()).palette.label_tertiary),
+                    );
+                });
+            });
+    }
+
+    fn show_drawers(&mut self, ctx: &egui::Context) {
+        Drawer::left("gallery-drawer-left", &mut self.drawer_left)
+            .title("导航")
+            .subtitle("左抽屉 · 300pt")
+            .width(300.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("抽屉内容：工作区")
+                        .size(12.0)
+                        .color(theme(ui.ctx()).palette.label_tertiary),
+                );
+                ui.add_space(6.0);
+                ListRow::new("会话")
+                    .icon(Icon::Sparkles)
+                    .selected(true)
+                    .show(ui);
+                ListRow::new("文件").icon(Icon::FileText).show(ui);
+                ListRow::new("轨迹")
+                    .icon(Icon::GitBranch)
+                    .trailing("3")
+                    .show(ui);
+                ui.add_space(12.0);
+                Notice::info("覆盖式抽屉")
+                    .body("打开时遮罩内容区，Esc、点击遮罩或关闭按钮都能收起。")
+                    .show(ui);
+            });
+
+        Drawer::right("gallery-drawer-right", &mut self.drawer_right)
+            .title("检查器")
+            .subtitle("右抽屉 · 360pt")
+            .width(360.0)
+            .show(ctx, |ui| {
+                Inspector::new("Turn #128")
+                    .subtitle("运行中 · 3/12 步")
+                    .show(ui, |ui| {
+                        inspector_section(ui, "run", "运行信息", |ui| {
+                            danmo_ui_egui::layout::property_row(ui, "模型", "claude-sonnet-4.6");
+                            danmo_ui_egui::layout::property_row(ui, "预算", "42%");
+                        });
+                        inspector_section(ui, "tools", "工具调用", |ui| {
+                            Badge::new("read_file").tone(Tone::Success).show(ui);
+                            ui.add_space(4.0);
+                            Badge::new("git_diff").tone(Tone::Accent).show(ui);
+                        });
+                    });
+            });
     }
 }
 
