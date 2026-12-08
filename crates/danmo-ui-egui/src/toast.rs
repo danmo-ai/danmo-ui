@@ -83,8 +83,9 @@ impl ToastHost {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
         let theme = ctx.danmo_theme();
         egui::Area::new(Id::unique("danmo-toast-host"))
-            .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -20.0))
+            .anchor(Align2::RIGHT_TOP, Vec2::new(-20.0, 20.0))
             .order(egui::Order::Foreground)
+            .interactable(false)
             .show(ctx, |ui| {
                 ui.set_max_width(360.0);
                 for toast in self.toasts.iter().rev() {
