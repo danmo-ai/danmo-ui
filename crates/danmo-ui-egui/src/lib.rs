@@ -4,31 +4,47 @@
 //! application calls [`install`] once, then [`apply_theme`] whenever the
 //! theme changes.
 
+pub mod action_card;
 pub mod button;
+pub mod checkbox_group;
+pub mod collapse;
 pub mod dialog;
 pub mod feedback;
 pub mod fonts;
 pub mod input;
 pub mod layout;
 pub mod list;
+pub mod menu;
+pub mod number;
+pub mod radio;
 pub mod select;
+pub mod slider;
 pub mod split;
 pub mod style;
 pub mod tabs;
+pub mod toast;
 pub mod tree;
 pub mod virtual_list;
 
 use egui::Context;
 
+pub use action_card::ActionCard;
 pub use button::{Button, ButtonVariant, ControlSize, IconButton};
+pub use checkbox_group::CheckboxGroup;
+pub use collapse::Collapse;
 pub use dialog::{confirm, Dialog};
 pub use feedback::{Badge, Notice, Progress, Spinner, StatusDot, Tone};
 pub use input::{Checkbox, Select, Switch, TextInput};
 pub use layout::{section_header, toolbar, Card, Divider, EmptyState};
 pub use list::ListRow;
+pub use menu::{menu_button, menu_item, menu_separator, MenuButton};
+pub use number::InputNumber;
+pub use radio::RadioGroup;
 pub use select::Segmented;
+pub use slider::Slider;
 pub use split::{Orientation, SplitPane};
 pub use tabs::{TabItem, Tabs};
+pub use toast::ToastHost;
 pub use tree::{TreeItem, TreeState};
 pub use virtual_list::virtual_list;
 

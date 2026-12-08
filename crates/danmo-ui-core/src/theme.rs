@@ -252,6 +252,172 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// Nord dark, aligned with dq-ui's `dq-nord-dark` palette.
+    pub fn nord_dark() -> Self {
+        let mut palette = Self::dark();
+        palette.bg_page = Color32::from_rgb(0x1b, 0x1f, 0x27);
+        palette.bg_base = Color32::from_rgb(0x2e, 0x34, 0x40);
+        palette.bg_elevated = Color32::from_rgb(0x3b, 0x42, 0x52);
+        palette.bg_overlay = Color32::from_rgb(0x43, 0x4c, 0x5e);
+        palette.surface_inset = Color32::from_rgba_unmultiplied(236, 239, 244, 10);
+        palette.surface_inset_hover = Color32::from_rgba_unmultiplied(236, 239, 244, 20);
+        palette.surface_selected = Color32::from_rgba_unmultiplied(136, 192, 208, 36);
+        palette.fill_secondary = Color32::from_rgb(0x24, 0x29, 0x33);
+        palette.fill_tertiary = Color32::from_rgb(0x43, 0x4c, 0x5e);
+        palette.fill_quaternary = Color32::from_rgb(0x4c, 0x56, 0x6a);
+        palette.fill_muted = Color32::from_rgba_unmultiplied(76, 86, 106, 110);
+        palette.fill_control_hover = Color32::from_rgba_unmultiplied(76, 86, 106, 150);
+        palette.label_primary = Color32::from_rgba_unmultiplied(236, 239, 244, 245);
+        palette.label_secondary = Color32::from_rgba_unmultiplied(236, 239, 244, 173);
+        palette.label_tertiary = Color32::from_rgba_unmultiplied(236, 239, 244, 112);
+        palette.label_quaternary = Color32::from_rgba_unmultiplied(236, 239, 244, 71);
+        palette.label_disabled = Color32::from_rgba_unmultiplied(236, 239, 244, 51);
+        palette.label_on_accent = Color32::from_rgb(0x2e, 0x34, 0x40);
+        palette.border = Color32::from_rgba_unmultiplied(236, 239, 244, 26);
+        palette.border_subtle = Color32::from_rgba_unmultiplied(236, 239, 244, 15);
+        palette.border_strong = Color32::from_rgba_unmultiplied(236, 239, 244, 41);
+        palette.border_hairline = Color32::from_rgba_unmultiplied(236, 239, 244, 15);
+        palette.separator = Color32::from_rgba_unmultiplied(76, 86, 106, 107);
+        palette.accent = Color32::from_rgb(0x88, 0xc0, 0xd0);
+        palette.accent_hover = Color32::from_rgb(0x8f, 0xbc, 0xbb);
+        palette.accent_pressed = Color32::from_rgb(0x5e, 0x81, 0xac);
+        palette.accent_tint = Color32::from_rgba_unmultiplied(136, 192, 208, 36);
+        palette.accent_tint_strong = Color32::from_rgba_unmultiplied(136, 192, 208, 56);
+        palette.accent_surface = Color32::from_rgba_unmultiplied(136, 192, 208, 20);
+        palette.accent_border = Color32::from_rgba_unmultiplied(136, 192, 208, 71);
+        palette.focus_ring = Color32::from_rgba_unmultiplied(136, 192, 208, 140);
+        palette.success = Color32::from_rgb(0xa3, 0xbe, 0x8c);
+        palette.success_surface = Color32::from_rgba_unmultiplied(163, 190, 140, 26);
+        palette.success_border = Color32::from_rgba_unmultiplied(163, 190, 140, 71);
+        palette.warning = Color32::from_rgb(0xeb, 0xcb, 0x8b);
+        palette.warning_surface = Color32::from_rgba_unmultiplied(235, 203, 139, 31);
+        palette.warning_border = Color32::from_rgba_unmultiplied(235, 203, 139, 56);
+        palette.danger = Color32::from_rgb(0xbf, 0x61, 0x6a);
+        palette.danger_surface = Color32::from_rgba_unmultiplied(191, 97, 106, 31);
+        palette.danger_border = Color32::from_rgba_unmultiplied(191, 97, 106, 56);
+        palette.scrollbar_thumb = Color32::from_rgba_unmultiplied(236, 239, 244, 26);
+        palette.scrollbar_thumb_hover = Color32::from_rgba_unmultiplied(236, 239, 244, 56);
+        palette.scrim = Color32::from_rgba_unmultiplied(0, 0, 0, 230);
+        palette.shadow = Color32::from_rgba_unmultiplied(0, 0, 0, 100);
+        palette.code_bg = Color32::from_rgba_unmultiplied(236, 239, 244, 12);
+        palette.user_bubble = Color32::from_rgba_unmultiplied(136, 192, 208, 34);
+        palette.syntax = SyntaxPalette {
+            keyword: Color32::from_rgb(0x81, 0xa1, 0xc1),
+            string: Color32::from_rgb(0xa3, 0xbe, 0x8c),
+            number: Color32::from_rgb(0xb4, 0x8e, 0xad),
+            comment: Color32::from_rgb(0x61, 0x6e, 0x88),
+            function: Color32::from_rgb(0x88, 0xc0, 0xd0),
+            type_name: Color32::from_rgb(0x8f, 0xbc, 0xbb),
+        };
+        palette
+    }
+
+    /// Tokyo Night, aligned with dq-ui's `dq-tokyo-night` palette.
+    pub fn tokyo_night() -> Self {
+        let mut palette = Self::dark();
+        palette.bg_page = Color32::from_rgb(0x12, 0x13, 0x1c);
+        palette.bg_base = Color32::from_rgb(0x1a, 0x1b, 0x26);
+        palette.bg_elevated = Color32::from_rgb(0x24, 0x28, 0x3b);
+        palette.bg_overlay = Color32::from_rgb(0x29, 0x2e, 0x42);
+        palette.surface_inset = Color32::from_rgba_unmultiplied(192, 202, 245, 10);
+        palette.surface_inset_hover = Color32::from_rgba_unmultiplied(192, 202, 245, 20);
+        palette.surface_selected = Color32::from_rgba_unmultiplied(122, 162, 247, 36);
+        palette.fill_secondary = Color32::from_rgb(0x16, 0x16, 0x1e);
+        palette.fill_tertiary = Color32::from_rgb(0x41, 0x48, 0x68);
+        palette.fill_quaternary = Color32::from_rgb(0x56, 0x5f, 0x89);
+        palette.fill_muted = Color32::from_rgba_unmultiplied(86, 95, 137, 110);
+        palette.fill_control_hover = Color32::from_rgba_unmultiplied(86, 95, 137, 150);
+        palette.label_primary = Color32::from_rgba_unmultiplied(192, 202, 245, 242);
+        palette.label_secondary = Color32::from_rgba_unmultiplied(192, 202, 245, 173);
+        palette.label_tertiary = Color32::from_rgba_unmultiplied(192, 202, 245, 112);
+        palette.label_quaternary = Color32::from_rgba_unmultiplied(192, 202, 245, 71);
+        palette.label_disabled = Color32::from_rgba_unmultiplied(192, 202, 245, 51);
+        palette.label_on_accent = Color32::from_rgb(0x1a, 0x1b, 0x26);
+        palette.border = Color32::from_rgba_unmultiplied(192, 202, 245, 26);
+        palette.border_subtle = Color32::from_rgba_unmultiplied(192, 202, 245, 15);
+        palette.border_strong = Color32::from_rgba_unmultiplied(192, 202, 245, 41);
+        palette.border_hairline = Color32::from_rgba_unmultiplied(192, 202, 245, 15);
+        palette.separator = Color32::from_rgba_unmultiplied(65, 72, 104, 128);
+        palette.accent = Color32::from_rgb(0x7a, 0xa2, 0xf7);
+        palette.accent_hover = Color32::from_rgb(0x9d, 0xb6, 0xf9);
+        palette.accent_pressed = Color32::from_rgb(0x3d, 0x59, 0xa1);
+        palette.accent_tint = Color32::from_rgba_unmultiplied(122, 162, 247, 36);
+        palette.accent_tint_strong = Color32::from_rgba_unmultiplied(122, 162, 247, 56);
+        palette.accent_surface = Color32::from_rgba_unmultiplied(122, 162, 247, 20);
+        palette.accent_border = Color32::from_rgba_unmultiplied(122, 162, 247, 71);
+        palette.focus_ring = Color32::from_rgba_unmultiplied(122, 162, 247, 150);
+        palette.success = Color32::from_rgb(0x9e, 0xce, 0x6a);
+        palette.success_surface = Color32::from_rgba_unmultiplied(158, 206, 106, 26);
+        palette.success_border = Color32::from_rgba_unmultiplied(158, 206, 106, 71);
+        palette.warning = Color32::from_rgb(0xe0, 0xaf, 0x68);
+        palette.warning_surface = Color32::from_rgba_unmultiplied(224, 175, 104, 31);
+        palette.warning_border = Color32::from_rgba_unmultiplied(224, 175, 104, 56);
+        palette.danger = Color32::from_rgb(0xf7, 0x76, 0x8e);
+        palette.danger_surface = Color32::from_rgba_unmultiplied(247, 118, 142, 31);
+        palette.danger_border = Color32::from_rgba_unmultiplied(247, 118, 142, 56);
+        palette.scrollbar_thumb = Color32::from_rgba_unmultiplied(192, 202, 245, 26);
+        palette.scrollbar_thumb_hover = Color32::from_rgba_unmultiplied(192, 202, 245, 56);
+        palette.scrim = Color32::from_rgba_unmultiplied(0, 0, 0, 230);
+        palette.shadow = Color32::from_rgba_unmultiplied(0, 0, 0, 100);
+        palette.code_bg = Color32::from_rgba_unmultiplied(192, 202, 245, 12);
+        palette.user_bubble = Color32::from_rgba_unmultiplied(122, 162, 247, 34);
+        palette.syntax = SyntaxPalette {
+            keyword: Color32::from_rgb(0xbb, 0x9a, 0xf7),
+            string: Color32::from_rgb(0x9e, 0xce, 0x6a),
+            number: Color32::from_rgb(0xff, 0x9e, 0x64),
+            comment: Color32::from_rgb(0x56, 0x5f, 0x89),
+            function: Color32::from_rgb(0x7a, 0xa2, 0xf7),
+            type_name: Color32::from_rgb(0x2a, 0xc3, 0xde),
+        };
+        palette
+    }
+
+    /// Minimal light, aligned with dq-ui's `dq-minimal-light` palette.
+    pub fn minimal_light() -> Self {
+        let mut palette = Self::light();
+        palette.bg_page = Color32::from_rgb(0xe8, 0xe8, 0xed);
+        palette.bg_base = Color32::from_rgb(0xff, 0xff, 0xff);
+        palette.bg_elevated = Color32::from_rgb(0xf2, 0xf2, 0xf7);
+        palette.bg_overlay = Color32::from_rgb(0xff, 0xff, 0xff);
+        palette.surface_inset = Color32::from_rgba_unmultiplied(0, 0, 0, 4);
+        palette.surface_inset_hover = Color32::from_rgba_unmultiplied(0, 0, 0, 8);
+        palette.surface_selected = Color32::from_rgba_unmultiplied(0, 102, 204, 20);
+        palette.fill_secondary = Color32::from_rgb(0xf5, 0xf5, 0xf5);
+        palette.fill_tertiary = Color32::from_rgb(0xe8, 0xe8, 0xe8);
+        palette.fill_quaternary = Color32::from_rgb(0xd4, 0xd4, 0xd4);
+        palette.fill_muted = Color32::from_rgba_unmultiplied(120, 120, 128, 42);
+        palette.fill_control_hover = Color32::from_rgba_unmultiplied(120, 120, 128, 64);
+        palette.label_primary = Color32::from_rgb(0x11, 0x11, 0x11);
+        palette.label_secondary = Color32::from_rgb(0x33, 0x33, 0x33);
+        palette.label_tertiary = Color32::from_rgb(0x55, 0x55, 0x55);
+        palette.label_quaternary = Color32::from_rgb(0x77, 0x77, 0x77);
+        palette.label_disabled = Color32::from_rgba_unmultiplied(0, 0, 0, 90);
+        palette.border = Color32::from_rgba_unmultiplied(0, 0, 0, 20);
+        palette.border_subtle = Color32::from_rgba_unmultiplied(0, 0, 0, 13);
+        palette.border_strong = Color32::from_rgba_unmultiplied(0, 0, 0, 36);
+        palette.border_hairline = Color32::from_rgba_unmultiplied(0, 0, 0, 10);
+        palette.separator = Color32::from_rgba_unmultiplied(0, 0, 0, 15);
+        palette.accent = Color32::from_rgb(0x00, 0x66, 0xcc);
+        palette.accent_hover = Color32::from_rgb(0x00, 0x52, 0xa3);
+        palette.accent_pressed = Color32::from_rgb(0x00, 0x4a, 0x94);
+        palette.accent_tint = Color32::from_rgba_unmultiplied(0, 102, 204, 20);
+        palette.accent_tint_strong = Color32::from_rgba_unmultiplied(0, 102, 204, 32);
+        palette.accent_surface = Color32::from_rgba_unmultiplied(0, 102, 204, 13);
+        palette.accent_border = Color32::from_rgba_unmultiplied(0, 102, 204, 71);
+        palette.focus_ring = Color32::from_rgba_unmultiplied(0, 102, 204, 115);
+        palette.success = Color32::from_rgb(0x34, 0xc7, 0x59);
+        palette.warning = Color32::from_rgb(0xff, 0x95, 0x00);
+        palette.danger = Color32::from_rgb(0xff, 0x3b, 0x30);
+        palette.scrollbar_thumb = Color32::from_rgba_unmultiplied(0, 0, 0, 31);
+        palette.scrollbar_thumb_hover = Color32::from_rgba_unmultiplied(0, 0, 0, 56);
+        palette.scrim = Color32::from_rgba_unmultiplied(0, 0, 0, 174);
+        palette.code_bg = Color32::from_rgba_unmultiplied(0, 0, 0, 8);
+        palette.user_bubble = Color32::WHITE;
+        palette
+    }
+}
+
 /// Semantic text roles from the design system. Four steps only; hierarchy is
 /// expressed through weight and colour, not a ladder of font sizes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -451,6 +617,52 @@ impl Default for Motion {
     }
 }
 
+/// Named theme presets. Applications can persist this enum and call
+/// [`Theme::preset`] without knowing individual palettes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ThemePreset {
+    #[default]
+    MacDark,
+    MacLight,
+    NordDark,
+    TokyoNight,
+    MinimalLight,
+}
+
+impl ThemePreset {
+    pub const ALL: [Self; 5] = [
+        Self::MacDark,
+        Self::MacLight,
+        Self::NordDark,
+        Self::TokyoNight,
+        Self::MinimalLight,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::MacDark => "Mac 深色",
+            Self::MacLight => "Mac 浅色",
+            Self::NordDark => "Nord",
+            Self::TokyoNight => "Tokyo Night",
+            Self::MinimalLight => "Minimal 浅色",
+        }
+    }
+
+    pub const fn mode(self) -> ThemeMode {
+        match self {
+            Self::MacDark | Self::NordDark | Self::TokyoNight => ThemeMode::Dark,
+            Self::MacLight | Self::MinimalLight => ThemeMode::Light,
+        }
+    }
+
+    pub const fn toggled(self) -> Self {
+        match self.mode() {
+            ThemeMode::Dark => Self::MacLight,
+            ThemeMode::Light => Self::MacDark,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub mode: ThemeMode,
@@ -500,6 +712,43 @@ impl Theme {
         }
     }
 
+    pub fn nord_dark() -> Self {
+        Self {
+            mode: ThemeMode::Dark,
+            name: "Danmo Nord",
+            palette: Palette::nord_dark(),
+            ..Self::dark()
+        }
+    }
+
+    pub fn tokyo_night() -> Self {
+        Self {
+            mode: ThemeMode::Dark,
+            name: "Danmo Tokyo Night",
+            palette: Palette::tokyo_night(),
+            ..Self::dark()
+        }
+    }
+
+    pub fn minimal_light() -> Self {
+        Self {
+            mode: ThemeMode::Light,
+            name: "Danmo Minimal",
+            palette: Palette::minimal_light(),
+            ..Self::light()
+        }
+    }
+
+    pub fn preset(preset: ThemePreset) -> Self {
+        match preset {
+            ThemePreset::MacDark => Self::dark(),
+            ThemePreset::MacLight => Self::light(),
+            ThemePreset::NordDark => Self::nord_dark(),
+            ThemePreset::TokyoNight => Self::tokyo_night(),
+            ThemePreset::MinimalLight => Self::minimal_light(),
+        }
+    }
+
     pub fn font_id(&self, role: TextRole) -> FontId {
         self.typography.font_id(role)
     }
@@ -535,6 +784,20 @@ mod tests {
         assert!(typo.body.size <= typo.title.size);
         assert!(typo.title.size < typo.display.size);
         assert!(typo.prose.line_height > typo.body.line_height);
+    }
+
+    #[test]
+    fn presets_are_distinct_and_consistent() {
+        let dark = Theme::preset(ThemePreset::NordDark);
+        let tokyo = Theme::preset(ThemePreset::TokyoNight);
+        assert_eq!(dark.mode, ThemeMode::Dark);
+        assert_eq!(tokyo.mode, ThemeMode::Dark);
+        assert_ne!(dark.palette.bg_page, tokyo.palette.bg_page);
+        assert_eq!(
+            Theme::preset(ThemePreset::MinimalLight).mode,
+            ThemeMode::Light
+        );
+        assert_eq!(ThemePreset::NordDark.toggled(), ThemePreset::MacLight);
     }
 
     #[test]

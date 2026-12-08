@@ -87,3 +87,42 @@ fn command_palette_toggles_theme() {
     let next = app.borrow().as_ref().unwrap().theme_mode();
     assert_ne!(mode, next);
 }
+
+#[test]
+fn command_palette_selects_theme_preset() {
+    let (mut harness, app) = harness();
+    harness.step();
+    harness.step();
+
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
+    harness.step();
+    harness.step();
+    harness.get_by_role(Role::TextInput).type_text("主题");
+    harness.step();
+    harness.step();
+    harness.get_by_label("主题：Nord").click();
+    harness.step();
+    harness.step();
+
+    assert_eq!(
+        app.borrow().as_ref().unwrap().theme_preset(),
+        danmo_ui::ThemePreset::NordDark
+    );
+}
+
+#[test]
+fn shell_menu_opens_and_selects() {
+    let (mut harness, _app) = harness();
+    harness.step();
+    harness.step();
+
+    harness.get_by_label("Shell 组件").click();
+    harness.step();
+    harness.step();
+    harness.get_by_label("更多操作").click();
+    harness.step();
+    harness.step();
+    harness.get_by_label("重命名").click();
+    harness.step();
+    harness.step();
+}

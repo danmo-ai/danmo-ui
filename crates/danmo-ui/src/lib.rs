@@ -19,26 +19,29 @@ pub use danmo_shell_egui::{
 pub use danmo_slides::{Presentation, SlidesView};
 pub use danmo_ui_core::{
     Command, CommandId, CommandRegistry, Icon, Keybinding, Platform, TestId, TextRole, Theme,
-    ThemeMode,
+    ThemeMode, ThemePreset,
 };
 pub use danmo_ui_egui::{
-    apply_theme, install, theme, virtual_list, Badge, Button, ButtonVariant, Card, Checkbox,
-    ControlSize, Dialog, Divider, EmptyState, IconButton, ListRow, Notice, Progress, Segmented,
-    Select, Spinner, SplitPane, StatusDot, Switch, TabItem, Tabs, TextInput, ThemeExt, Tone,
-    TreeItem, TreeState,
+    apply_theme, install, menu_button, menu_item, menu_separator, theme, virtual_list, ActionCard,
+    Badge, Button, ButtonVariant, Card, Checkbox, CheckboxGroup, Collapse, ControlSize, Dialog,
+    Divider, EmptyState, IconButton, InputNumber, ListRow, MenuButton, Notice, Progress,
+    RadioGroup, Segmented, Select, Slider, Spinner, SplitPane, StatusDot, Switch, TabItem, Tabs,
+    TextInput, ThemeExt, ToastHost, Tone, TreeItem, TreeState,
 };
 pub use danmo_word::{WordBlock, WordDocument, WordView};
 
 /// Everything needed in a typical application.
 pub mod prelude {
     pub use crate::{
-        apply_theme, inspector_section, install, theme, virtual_list, Badge, Button, ButtonVariant,
-        Card, Checkbox, CodeView, Command, CommandId, CommandPalette, CommandPaletteState,
+        apply_theme, inspector_section, install, menu_button, menu_item, menu_separator, theme,
+        virtual_list, ActionCard, Badge, Button, ButtonVariant, Card, Checkbox, CheckboxGroup,
+        CodeView, Collapse, Command, CommandId, CommandPalette, CommandPaletteState,
         CommandRegistry, ControlSize, DiffMode, DiffStats, DiffView, Divider, EmptyState, Icon,
-        IconButton, Inspector, Keybinding, Language, ListRow, MarkdownView, Notice, PdfView,
-        PrefForm, PrefFormState, Progress, Segmented, Select, SheetView, SlidesView, SplitPane,
-        Switch, TabItem, Tabs, TextInput, TextRole, Theme, ThemeExt, ThemeMode, Tone, TreeItem,
-        TreeState, WordView,
+        IconButton, InputNumber, Inspector, Keybinding, Language, ListRow, MarkdownView,
+        MenuButton, Notice, PdfView, PrefForm, PrefFormState, Progress, RadioGroup, Segmented,
+        Select, SheetView, Slider, SlidesView, SplitPane, Switch, TabItem, Tabs, TextInput,
+        TextRole, Theme, ThemeExt, ThemeMode, ThemePreset, ToastHost, Tone, TreeItem, TreeState,
+        WordView,
     };
 }
 

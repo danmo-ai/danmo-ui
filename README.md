@@ -8,17 +8,21 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![文档 Workbench](docs/screenshots/workbench.png)
 
+![主题预设](docs/screenshots/themes.png)
+
+![扩展组件](docs/screenshots/components.png)
+
 ![PDF、Word、Sheet、Slides 只读 Surface](docs/screenshots/surfaces.png)
 
 ## 当前状态
 
 **Phase 0 / Phase 2 切片已落地**（含 PDF 与 Office 只读 Surface），可独立构建、运行与测试：
 
-- 设计令牌：颜色、字体、间距、圆角、动效，深色 / 浅色主题
-- 基础组件：按钮、图标按钮、文本输入、勾选、开关、下拉、分段、页签
-- 结构组件：Card、Section、Toolbar、Divider、EmptyState、虚拟列表、树、可拖拽分栏
-- Shell 组件：Inspector、PrefForm（脏状态跟踪）、CommandPalette（模糊搜索 / 快捷键）
-- 反馈组件：Badge、StatusDot、Notice、Progress、Spinner、Modal / Confirm
+- 设计令牌：颜色、字体、间距、圆角、动效；5 套主题预设（Mac 深色 / Mac 浅色 / Nord / Tokyo Night / Minimal 浅色）
+- 基础组件：按钮、图标按钮、文本输入、数字输入、勾选、勾选组、单选组、开关、下拉、分段、页签、滑块
+- 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、树、可拖拽分栏
+- Shell 组件：Inspector、PrefForm（脏状态跟踪）、CommandPalette（模糊搜索 / 快捷键）、MenuButton / MenuItem
+- 反馈组件：Badge、StatusDot、Notice、Progress、Spinner、Modal / Confirm、ToastHost
 - 文档 Surface：
   - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮、源码模式、本地图片
   - Code：行级虚拟化、行号、tree-sitter 语法着色、行选择、搜索、复制
@@ -43,7 +47,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 | Crate | 职责 |
 |---|---|
-| `danmo-ui-core` | Token、主题、图标、命令、快捷键、TestId |
+| `danmo-ui-core` | Token、5 套主题预设、图标、命令、快捷键、TestId |
 | `danmo-ui-egui` | egui 基础组件、布局、字体安装、主题应用 |
 | `danmo-shell-egui` | Inspector、PrefForm、CommandPalette |
 | `danmo-document-core` | 文档宿主协议、能力声明、SavePolicy、不透明快照 |
@@ -97,6 +101,7 @@ PNG 输出在仓库根目录的 `target/` 下。
 ## 设计约束
 
 - 颜色、字体、间距、圆角只来自 `danmo-ui-core`，不在组件里硬编码。
+- 主题预设参考 dq-ui 的 token 主题（Mac / Nord / Tokyo Night / Minimal），但在 Native 侧独立维护，不依赖 CSS。
 - 组件不感知会话、项目、Agent、数据库等产品概念。
 - 文档 Surface 各自实现，不构建统一文档模型；共享的只有生命周期、能力声明、不透明快照和保存策略。
 - 无法安全写回的文档只允许阅读或另存副本；Agent 编辑前必须创建快照。

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — 2026-12-08
+
+- 参考 dq-ui 增加 5 套主题预设：Mac 深色、Mac 浅色、Nord、Tokyo Night、Minimal 浅色
+- 新增 Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、MenuButton/MenuItem、ActionCard、ToastHost
+- Gallery 增加主题预设卡片、主题切换、数值 / 单选 / 复选、折叠面板、菜单、ActionCard 展示
+- Workbench 顶部主题菜单与命令面板主题切换
+- 修复命令面板打开后搜索框自动聚焦
+
 ## 0.3.0 — 2026-12-08
 
 - PDF 文本层改为 hayro Device 采集 glyph（rect / quad / 方向），移除 `pdf-extract`

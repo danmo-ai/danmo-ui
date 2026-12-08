@@ -1,0 +1,224 @@
+//! Slider control.
+
+use egui::{
+    Color32, CornerRadius, CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+};
+
+use danmo_ui_core::TextRole;
+
+use crate::{rich_text, theme};
+
+pub struct Slider<'a> {
+    value: &'a mut f32,
+    min: f32,
+    max: f32,
+    step: Option<f32>,
+    label: Option<&'a str>,
+    show_value: bool,
+    width: Option<f32>,
+    enabled: bool,
+}
+
+impl<'a> Slider<'a> {
+    pub fn new(value: &'a mut f32) -> Self {
+        Self {
+            value,
+            min: 0.0,
+            max: 100.0,
+            step: None,
+            label: None,
+            show_value: true,
+            width: None,
+            enabled: true,
+        }
+    }
+
+    pub fn range(mut self, min: f32, max: f32) -> Self {
+        self.min = min;
+        self.max = max.max(min);
+        self
+    }
+
+    pub fn step(mut self, step: f32) -> Self {
+        self.step = (step > 0.0).then_some(step);
+        self
+    }
+
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
+    pub fn show_value(mut self, show: bool) -> Self {
+        self.show_value = show;
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = theme(ui.ctx());
+        let enabled = self.enabled && ui.is_enabled();
+        let width = self
+            .width
+            .unwrap_or_else(|| ui.available_width().min(360.0));
+        let value_text = format_number(*self.value, self.step);
+        if self.label.is_some() || self.show_value {
+            ui.horizontal(|ui| {
+                if let Some(label) = self.label {
+                    ui.label(rich_text(
+                        &theme,
+                        TextRole::Caption,
+                        theme.palette.label_secondary,
+                        label,
+                    ));
+                }
+                if self.show_value {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(rich_text(
+                            &theme,
+                            TextRole::MonoSmall,
+                            theme.palette.label_tertiary,
+                            value_text.clone(),
+                        ));
+                    });
+                }
+            });
+            ui.add_space(2.0);
+        }
+
+        let (rect, mut response) =
+            ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click_and_drag());
+        let knob_radius = 7.0;
+        let track = egui::Rect::from_center_size(
+            rect.center(),
+            Vec2::new((rect.width() - knob_radius * 2.0).max(1.0), 4.0),
+        );
+        let radius = CornerRadius::same(2);
+        let painter = ui.painter();
+        painter.rect_filled(
+            track,
+            radius,
+            if enabled {
+                theme.palette.fill_tertiary
+            } else {
+                theme.palette.fill_secondary
+            },
+        );
+
+        let mut value = *self.value;
+        let mut changed = false;
+        if enabled {
+            if let Some(pos) = response.interact_pointer_pos() {
+                if response.clicked() || response.dragged() {
+                    let fraction = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
+                    let next = self.min + fraction * (self.max - self.min);
+                    value = quantize(next, self.min, self.max, self.step);
+                    changed = true;
+                }
+            }
+            if response.has_focus() {
+                let delta = if ui.input(|input| input.key_pressed(egui::Key::ArrowLeft)) {
+                    -1.0
+                } else if ui.input(|input| input.key_pressed(egui::Key::ArrowRight)) {
+                    1.0
+                } else {
+                    0.0
+                };
+                if delta != 0.0 {
+                    value = quantize(
+                        value + delta * self.step.unwrap_or(1.0),
+                        self.min,
+                        self.max,
+                        self.step,
+                    );
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            *self.value = value;
+            response.mark_changed();
+        }
+
+        let fraction =
+            ((value - self.min) / (self.max - self.min).max(f32::EPSILON)).clamp(0.0, 1.0);
+        let filled = egui::Rect::from_min_size(
+            track.min,
+            Vec2::new(track.width() * fraction, track.height()),
+        );
+        painter.rect_filled(
+            filled,
+            radius,
+            if enabled {
+                theme.palette.accent
+            } else {
+                theme.palette.label_quaternary
+            },
+        );
+        let knob_x = track.left() + track.width() * fraction;
+        let knob = egui::Pos2::new(knob_x, track.center().y);
+        painter.circle_filled(
+            knob,
+            knob_radius,
+            if enabled {
+                Color32::WHITE
+            } else {
+                theme.palette.fill_quaternary
+            },
+        );
+        painter.circle_stroke(
+            knob,
+            knob_radius,
+            Stroke::new(
+                1.5,
+                if enabled {
+                    theme.palette.accent
+                } else {
+                    theme.palette.label_quaternary
+                },
+            ),
+        );
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(theme.radius.button),
+                Stroke::new(1.5, theme.palette.focus_ring),
+                StrokeKind::Inside,
+            );
+        }
+        if enabled {
+            response = response.on_hover_cursor(CursorIcon::PointingHand);
+        }
+        let name = self.label.unwrap_or("滑块");
+        let value = *self.value;
+        response.widget_info(|| {
+            WidgetInfo::labeled(egui::Role::Slider, enabled, format!("{name}: {value:.2}"))
+        });
+        response
+    }
+}
+
+fn quantize(value: f32, min: f32, max: f32, step: Option<f32>) -> f32 {
+    let value = value.clamp(min, max);
+    match step {
+        Some(step) => (min + ((value - min) / step).round() * step).clamp(min, max),
+        None => value,
+    }
+}
+
+fn format_number(value: f32, step: Option<f32>) -> String {
+    if step.is_some_and(|step| step.fract().abs() < f32::EPSILON) {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.2}")
+    }
+}

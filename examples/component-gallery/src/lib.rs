@@ -1,18 +1,18 @@
 //! Component gallery for the Danmo native design system.
 
 use danmo_ui::egui::{
-    self, Align, Align2, Color32, Context, CornerRadius, FontId, Id, Key, Layout, Margin,
-    Modifiers, RichText, ScrollArea, Sense, Stroke, Vec2,
+    self, Align, Align2, Color32, Context, CornerRadius, FontId, Key, Layout, Margin, Modifiers,
+    RichText, ScrollArea, Sense, Stroke, Vec2,
 };
 use danmo_ui::prelude::*;
 use danmo_ui::{Command, CommandId, CommandRegistry};
 
 pub struct Gallery {
-    mode: ThemeMode,
+    preset: ThemePreset,
     section: usize,
     palette: CommandPaletteState,
     commands: CommandRegistry,
-    toast: Option<(String, f64)>,
+    toasts: ToastHost,
     clicks: usize,
     project_name: String,
     model_id: String,
@@ -35,6 +35,10 @@ pub struct Gallery {
     pref_model: String,
     pref_auto_update: bool,
     progress: f32,
+    slider: f32,
+    number: f64,
+    radio: usize,
+    feature_flags: [bool; 3],
 }
 
 impl Gallery {
@@ -46,11 +50,11 @@ impl Gallery {
     pub fn new_headless(ctx: &egui::Context) -> Self {
         danmo_ui_egui::install(ctx);
         let mut gallery = Self {
-            mode: ThemeMode::Dark,
+            preset: ThemePreset::MacDark,
             section: 0,
             palette: CommandPaletteState::new(),
             commands: CommandRegistry::new(),
-            toast: None,
+            toasts: ToastHost::new(),
             clicks: 0,
             project_name: "danmo-work".to_owned(),
             model_id: String::new(),
@@ -73,6 +77,10 @@ impl Gallery {
             pref_model: "claude-sonnet-4.6".to_owned(),
             pref_auto_update: true,
             progress: 0.62,
+            slider: 42.0,
+            number: 120.0,
+            radio: 0,
+            feature_flags: [true, false, true],
         };
         gallery.build_commands();
         let tree = sample_tree();
@@ -105,19 +113,23 @@ impl Gallery {
                     .category("外观")
                     .keyword("theme dark light"),
             )
+            .register(Command::new("theme.mac-dark", "主题：Mac 深色").category("外观"))
+            .register(Command::new("theme.mac-light", "主题：Mac 浅色").category("外观"))
+            .register(Command::new("theme.nord", "主题：Nord").category("外观"))
+            .register(Command::new("theme.tokyo", "主题：Tokyo Night").category("外观"))
+            .register(Command::new("theme.minimal", "主题：Minimal 浅色").category("外观"))
             .register(Command::new("dialog.open", "打开示例对话框").category("演示"))
             .register(Command::new("confirm.open", "打开删除确认").category("演示"))
             .register(Command::new("notify", "显示一条通知").category("演示"));
     }
 
-    fn set_mode(&mut self, ctx: &Context, mode: ThemeMode) {
-        self.mode = mode;
-        danmo_ui_egui::apply_theme(ctx, &Theme::for_mode(mode));
+    pub fn set_preset(&mut self, ctx: &Context, preset: ThemePreset) {
+        self.preset = preset;
+        danmo_ui_egui::apply_theme(ctx, &Theme::preset(preset));
     }
 
     fn notify(&mut self, ctx: &Context, text: impl Into<String>) {
-        let time = ctx.input(|input| input.time);
-        self.toast = Some((text.into(), time));
+        self.toasts.success(ctx, text);
     }
 
     fn handle_command(&mut self, ctx: &Context, id: &CommandId) {
@@ -130,9 +142,14 @@ impl Gallery {
         }
         match id {
             "theme.toggle" => {
-                let mode = self.mode.toggled();
-                self.set_mode(ctx, mode);
+                let preset = self.preset.toggled();
+                self.set_preset(ctx, preset);
             }
+            "theme.mac-dark" => self.set_preset(ctx, ThemePreset::MacDark),
+            "theme.mac-light" => self.set_preset(ctx, ThemePreset::MacLight),
+            "theme.nord" => self.set_preset(ctx, ThemePreset::NordDark),
+            "theme.tokyo" => self.set_preset(ctx, ThemePreset::TokyoNight),
+            "theme.minimal" => self.set_preset(ctx, ThemePreset::MinimalLight),
             "dialog.open" => {
                 self.dialog_name.clear();
                 self.dialog_open = true;
@@ -156,7 +173,7 @@ impl Gallery {
             self.handle_command(ctx, &id);
         }
 
-        let theme = Theme::for_mode(self.mode);
+        let theme = Theme::preset(self.preset);
         let spacing = theme.spacing;
 
         egui::Panel::top("gallery-top")
@@ -194,7 +211,7 @@ impl Gallery {
                             .color(theme.palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("v0.1.0")
+                    Badge::new("v0.4.0")
                         .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);
@@ -209,14 +226,14 @@ impl Gallery {
                             self.palette.open();
                         }
                         ui.add_space(4.0);
-                        let (icon, label) = if self.mode.is_dark() {
+                        let (icon, label) = if self.preset.mode().is_dark() {
                             (Icon::Sun, "切换到浅色")
                         } else {
                             (Icon::Moon, "切换到深色")
                         };
                         if IconButton::new(icon, label).show(ui).clicked() {
-                            let mode = self.mode.toggled();
-                            self.set_mode(ctx, mode);
+                            let preset = self.preset.toggled();
+                            self.set_preset(ctx, preset);
                         }
                     });
                 });
@@ -261,14 +278,17 @@ impl Gallery {
 
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.add_space(6.0);
-                    let options = [(ThemeMode::Dark, "深色"), (ThemeMode::Light, "浅色")];
-                    let mut mode = self.mode;
-                    if Segmented::new("theme-mode", &mut mode, &options)
-                        .full_width(true)
+                    let options: Vec<(ThemePreset, &str)> = ThemePreset::ALL
+                        .iter()
+                        .map(|preset| (*preset, preset.label()))
+                        .collect();
+                    let mut preset = self.preset;
+                    if Select::new("theme-preset", &mut preset, &options)
+                        .width(ui.available_width())
                         .show(ui)
                         .changed()
                     {
-                        self.set_mode(ctx, mode);
+                        self.set_preset(ctx, preset);
                     }
                     ui.add_space(8.0);
                     ui.label(
@@ -297,7 +317,7 @@ impl Gallery {
                     });
             });
 
-        self.show_toast(ctx);
+        self.toasts.show(ctx);
         let _ = spacing;
     }
 }
@@ -314,7 +334,11 @@ impl Gallery {
     }
 
     pub fn theme_mode(&self) -> ThemeMode {
-        self.mode
+        self.preset.mode()
+    }
+
+    pub fn theme_preset(&self) -> ThemePreset {
+        self.preset
     }
 
     pub fn set_section(&mut self, index: usize) {
@@ -460,11 +484,11 @@ impl Gallery {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let width = (ui.available_width() - 48.0) / 2.0;
-            for (mode, label) in [
-                (ThemeMode::Dark, "深色主题"),
-                (ThemeMode::Light, "浅色主题"),
+            for (preset, label) in [
+                (ThemePreset::MacDark, "Mac 深色"),
+                (ThemePreset::MacLight, "Mac 浅色"),
             ] {
-                let preview = Theme::for_mode(mode);
+                let preview = Theme::preset(preset);
                 ui.allocate_ui_with_layout(
                     Vec2::new(width, 0.0),
                     Layout::top_down(Align::Min),
@@ -517,7 +541,7 @@ impl Gallery {
                             FontId::proportional(11.0),
                             preview.palette.label_secondary,
                         );
-                        if self.mode == mode {
+                        if self.preset == preset {
                             ui.painter().rect_stroke(
                                 rect,
                                 radius,
@@ -526,7 +550,7 @@ impl Gallery {
                             );
                         }
                         if response.clicked() {
-                            self.set_mode(ui.ctx(), mode);
+                            self.set_preset(ui.ctx(), preset);
                         }
                     },
                 );
@@ -544,6 +568,79 @@ impl Gallery {
         let theme = theme(ui.ctx());
         let p = theme.palette;
 
+        Card::new()
+            .title("主题预设")
+            .subtitle("dq-ui 主题迁移到 Native Token；点击切换")
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
+                    for preset in ThemePreset::ALL {
+                        let preview = Theme::preset(preset);
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::new(172.0, 74.0), Sense::click());
+                        let radius = CornerRadius::same(theme.radius.control);
+                        ui.painter()
+                            .rect_filled(rect, radius, preview.palette.bg_page);
+                        let sidebar =
+                            egui::Rect::from_min_size(rect.min, Vec2::new(34.0, rect.height()));
+                        ui.painter()
+                            .rect_filled(sidebar, radius, preview.palette.bg_base);
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(
+                                egui::Pos2::new(rect.left() + 46.0, rect.top() + 18.0),
+                                Vec2::new(72.0, 8.0),
+                            ),
+                            CornerRadius::same(4),
+                            preview.palette.label_primary,
+                        );
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(
+                                egui::Pos2::new(rect.left() + 46.0, rect.top() + 33.0),
+                                Vec2::new(108.0, 6.0),
+                            ),
+                            CornerRadius::same(3),
+                            preview.palette.label_tertiary,
+                        );
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(
+                                egui::Pos2::new(rect.left() + 46.0, rect.top() + 47.0),
+                                Vec2::new(38.0, 10.0),
+                            ),
+                            CornerRadius::same(5),
+                            preview.palette.accent,
+                        );
+                        ui.painter().text(
+                            egui::Pos2::new(rect.left() + 8.0, rect.bottom() - 15.0),
+                            Align2::LEFT_CENTER,
+                            preset.label(),
+                            FontId::proportional(10.5),
+                            preview.palette.label_secondary,
+                        );
+                        if self.preset == preset {
+                            ui.painter().rect_stroke(
+                                rect,
+                                radius,
+                                Stroke::new(1.5, theme.palette.accent),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if response.clicked() {
+                            self.set_preset(ui.ctx(), preset);
+                        }
+                        let selected = self.preset == preset;
+                        response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::Button,
+                                true,
+                                selected,
+                                preset.label(),
+                            )
+                        });
+                    }
+                });
+            });
+
+        ui.add_space(14.0);
         Card::new()
             .title("颜色")
             .subtitle("语义色板，组件只读取角色而不是十六进制值")
@@ -824,6 +921,40 @@ impl Gallery {
         });
 
         ui.add_space(14.0);
+        Card::new().title("数值与单选").show(ui, |ui| {
+            Slider::new(&mut self.slider)
+                .range(0.0, 100.0)
+                .step(1.0)
+                .label("采样温度")
+                .show(ui);
+            ui.add_space(10.0);
+            InputNumber::new(&mut self.number)
+                .range(0.0, 1000.0)
+                .step(10.0)
+                .label("最大步数")
+                .width(220.0)
+                .show(ui);
+            ui.add_space(10.0);
+            RadioGroup::new(
+                "gallery-radio",
+                &mut self.radio,
+                &[(0, "串行"), (1, "并行"), (2, "自动")],
+            )
+            .label("工具调度")
+            .horizontal()
+            .show(ui);
+            ui.add_space(10.0);
+            CheckboxGroup::new(
+                "gallery-checkboxes",
+                &mut self.feature_flags,
+                &["工具审批", "自动同步", "离线模式"],
+            )
+            .label("功能开关")
+            .horizontal()
+            .show(ui);
+        });
+
+        ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let width = (ui.available_width() - 48.0) / 2.0;
@@ -1057,6 +1188,32 @@ impl Gallery {
         });
 
         ui.add_space(14.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let width = (ui.available_width() - 48.0) / 2.0;
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                Collapse::new("gallery-collapse", "折叠面板")
+                    .subtitle("3 个阶段")
+                    .open(true)
+                    .show(ui, |ui| {
+                        for (title, text) in [
+                            ("Phase 2", "只读文档与组件"),
+                            ("Phase 3", "Native 主工作流"),
+                            ("Phase 5", "Office 基础编辑"),
+                        ] {
+                            ListRow::new(title).trailing(text).show(ui);
+                        }
+                    });
+            });
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                ActionCard::new(Icon::Sparkles, "Native 文档工作台")
+                    .description("Markdown、代码、PDF 与 Office 只读 Surface 共享同一套设计令牌。")
+                    .action("打开 Workbench")
+                    .show(ui);
+            });
+        });
+
+        ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let width = (ui.available_width() - 48.0) / 2.0;
@@ -1171,6 +1328,23 @@ impl Gallery {
                     });
                 });
                 ui.add_space(12.0);
+                Card::new().title("菜单").show(ui, |ui| {
+                    MenuButton::new("更多操作")
+                        .icon(Icon::MoreHorizontal)
+                        .show(ui, |ui| {
+                            if menu_item(ui, "重命名", Some(Icon::FileText), None, true).clicked()
+                            {
+                                self.notify(ui.ctx(), "已选择：重命名");
+                            }
+                            if menu_item(ui, "复制链接", Some(Icon::Copy), None, true).clicked()
+                            {
+                                self.notify(ui.ctx(), "已选择：复制链接");
+                            }
+                            menu_separator(ui);
+                            menu_item(ui, "删除", Some(Icon::Trash), None, false);
+                        });
+                });
+                ui.add_space(12.0);
                 Card::new().title("快捷键").show(ui, |ui| {
                     ui.horizontal(|ui| {
                         danmo_ui_egui::feedback::kbd(
@@ -1237,37 +1411,6 @@ impl Gallery {
                 .show(ui);
         });
         let _ = theme;
-    }
-
-    fn show_toast(&mut self, ctx: &Context) {
-        let Some((text, started)) = self.toast.clone() else {
-            return;
-        };
-        let now = ctx.input(|input| input.time);
-        if now - started > 2.4 {
-            self.toast = None;
-            return;
-        }
-        ctx.request_repaint_after(std::time::Duration::from_millis(120));
-        egui::Area::new(Id::unique("gallery-toast"))
-            .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -20.0))
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(theme(ctx).palette.bg_elevated)
-                    .stroke(Stroke::new(1.0, theme(ctx).palette.border))
-                    .corner_radius(CornerRadius::same(theme(ctx).radius.control))
-                    .shadow(egui::epaint::Shadow {
-                        offset: [0, 8],
-                        blur: 24,
-                        spread: 0,
-                        color: theme(ctx).palette.shadow,
-                    })
-                    .inner_margin(Margin::symmetric(6, 2))
-                    .show(ui, |ui| {
-                        Notice::success(&text).show(ui);
-                    });
-            });
     }
 }
 

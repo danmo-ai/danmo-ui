@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use danmo_ui::egui::{
-    self, Align, Align2, Context, CornerRadius, Id, Key, Layout, Margin, Modifiers, RichText,
-    ScrollArea, Sense, Stroke, Vec2,
+    self, Align, Context, CornerRadius, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea,
+    Sense, Stroke, Vec2,
 };
 use danmo_ui::prelude::*;
 use danmo_ui::{DocumentCapabilities, SavePolicy};
@@ -33,13 +33,13 @@ struct DocInfo {
 }
 
 pub struct Workbench {
-    mode: ThemeMode,
+    preset: ThemePreset,
     active: usize,
     docs: Vec<DocInfo>,
     tree: TreeState,
     palette: CommandPaletteState,
     commands: CommandRegistry,
-    toast: Option<(String, f64)>,
+    toasts: ToastHost,
     inspector_open: bool,
     toc_open: bool,
     source_mode: bool,
@@ -149,13 +149,13 @@ impl Workbench {
         let mut tree = TreeState::new();
         tree.expand_all(&tree_items());
         let mut workbench = Self {
-            mode: ThemeMode::Dark,
+            preset: ThemePreset::MacDark,
             active: 0,
             docs,
             tree,
             palette: CommandPaletteState::new(),
             commands: CommandRegistry::new(),
-            toast: None,
+            toasts: ToastHost::new(),
             inspector_open: true,
             toc_open: true,
             source_mode: false,
@@ -193,17 +193,22 @@ impl Workbench {
             .register(Command::new("view.source", "切换 Markdown 源码 / 预览").category("视图"))
             .register(Command::new("view.inspector", "切换检查器").category("视图"))
             .register(Command::new("theme.toggle", "切换深色 / 浅色主题").category("外观"))
+            .register(Command::new("theme.mac-dark", "主题：Mac 深色").category("外观"))
+            .register(Command::new("theme.mac-light", "主题：Mac 浅色").category("外观"))
+            .register(Command::new("theme.nord", "主题：Nord").category("外观"))
+            .register(Command::new("theme.tokyo", "主题：Tokyo Night").category("外观"))
+            .register(Command::new("theme.minimal", "主题：Minimal 浅色").category("外观"))
             .register(Command::new("doc.export", "另存副本").category("文件"))
             .register(Command::new("search.focus", "在文档中搜索").category("查找"));
     }
 
-    fn set_mode(&mut self, ctx: &Context, mode: ThemeMode) {
-        self.mode = mode;
-        danmo_ui_egui::apply_theme(ctx, &Theme::for_mode(mode));
+    fn set_preset(&mut self, ctx: &Context, preset: ThemePreset) {
+        self.preset = preset;
+        danmo_ui_egui::apply_theme(ctx, &Theme::preset(preset));
     }
 
     fn notify(&mut self, ctx: &Context, text: impl Into<String>) {
-        self.toast = Some((text.into(), ctx.input(|input| input.time)));
+        self.toasts.success(ctx, text);
     }
 
     fn doc(&self) -> &DocInfo {
@@ -215,7 +220,11 @@ impl Workbench {
     }
 
     pub fn theme_mode(&self) -> ThemeMode {
-        self.mode
+        self.preset.mode()
+    }
+
+    pub fn theme_preset(&self) -> ThemePreset {
+        self.preset
     }
 
     pub fn open_doc(&mut self, index: usize) {
@@ -242,9 +251,14 @@ impl Workbench {
             "view.source" => self.source_mode = !self.source_mode,
             "view.inspector" => self.inspector_open = !self.inspector_open,
             "theme.toggle" => {
-                let mode = self.mode.toggled();
-                self.set_mode(ctx, mode);
+                let preset = self.preset.toggled();
+                self.set_preset(ctx, preset);
             }
+            "theme.mac-dark" => self.set_preset(ctx, ThemePreset::MacDark),
+            "theme.mac-light" => self.set_preset(ctx, ThemePreset::MacLight),
+            "theme.nord" => self.set_preset(ctx, ThemePreset::NordDark),
+            "theme.tokyo" => self.set_preset(ctx, ThemePreset::TokyoNight),
+            "theme.minimal" => self.set_preset(ctx, ThemePreset::MinimalLight),
             "search.focus" => self.search_focus = true,
             "doc.export" => {
                 let title = self.doc().title;
@@ -295,38 +309,6 @@ impl Workbench {
             _ => 0,
         }
     }
-
-    fn show_toast(&mut self, ctx: &Context) {
-        let Some((text, started)) = self.toast.clone() else {
-            return;
-        };
-        let now = ctx.input(|input| input.time);
-        if now - started > 2.4 {
-            self.toast = None;
-            return;
-        }
-        ctx.request_repaint_after(std::time::Duration::from_millis(120));
-        egui::Area::new(Id::unique("workbench-toast"))
-            .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -44.0))
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                let theme = theme(ctx);
-                egui::Frame::new()
-                    .fill(theme.palette.bg_elevated)
-                    .stroke(Stroke::new(1.0, theme.palette.border))
-                    .corner_radius(CornerRadius::same(theme.radius.control))
-                    .shadow(egui::epaint::Shadow {
-                        offset: [0, 8],
-                        blur: 24,
-                        spread: 0,
-                        color: theme.palette.shadow,
-                    })
-                    .inner_margin(Margin::symmetric(6, 2))
-                    .show(ui, |ui| {
-                        Notice::success(&text).show(ui);
-                    });
-            });
-    }
 }
 
 impl Workbench {
@@ -344,7 +326,7 @@ impl Workbench {
             self.handle_command(ctx, &id);
         }
 
-        let theme = Theme::for_mode(self.mode);
+        let theme = Theme::preset(self.preset);
         let palette = theme.palette;
 
         egui::Panel::top("wb-top")
@@ -397,15 +379,17 @@ impl Workbench {
                             self.palette.open();
                         }
                         ui.add_space(4.0);
-                        let (icon, label) = if self.mode.is_dark() {
-                            (Icon::Sun, "切换到浅色")
-                        } else {
-                            (Icon::Moon, "切换到深色")
-                        };
-                        if IconButton::new(icon, label).show(ui).clicked() {
-                            let mode = self.mode.toggled();
-                            self.set_mode(ctx, mode);
-                        }
+                        let current = self.preset;
+                        MenuButton::new(current.label())
+                            .icon(Icon::Palette)
+                            .width(180.0)
+                            .show(ui, |ui| {
+                                for preset in ThemePreset::ALL {
+                                    if menu_item(ui, preset.label(), None, None, true).clicked() {
+                                        self.set_preset(ctx, preset);
+                                    }
+                                }
+                            });
                         ui.add_space(4.0);
                         if IconButton::new(Icon::PanelRight, "切换检查器")
                             .selected(self.inspector_open)
@@ -720,7 +704,7 @@ impl Workbench {
                 });
             });
 
-        self.show_toast(ctx);
+        self.toasts.show(ctx);
     }
 }
 

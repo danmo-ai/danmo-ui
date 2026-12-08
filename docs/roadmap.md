@@ -8,18 +8,20 @@
 - Phase 2 只读文档：Markdown、代码、Diff、PDF、Word、Sheet、Slides、数据保护门
 - 本地 Markdown 图片、tree-sitter 语法着色
 - PDF 文本层、几何选区、搜索命中高亮与选区复制
-- Shell 基础：Inspector、PrefForm、CommandPalette
+- Shell 基础：Inspector、PrefForm、CommandPalette、MenuButton、ToastHost
+- 5 套主题预设；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
 - 中文 / 符号字体回退、可访问名称、kittest 交互与预览
 
 ## 下一步
 
-1. **PDF 复杂排版**：多栏、竖排、曲线文本与跨页选择的语料回归。
-2. **远程图片与附件**：Markdown 远程图片、缓存与离线占位策略。
-3. **Markdown 字符级选择**：代码与 Markdown 的文本框选、复制、查找定位。
-4. **IME 矩阵**：Windows / macOS / Linux 中文输入法、候选框位置、滚动跟随。
-5. **Office 基础编辑**：WordCraft / GridCraft / DeckCraft 与类型化 change set。
-6. **Native 主工作流**：会话侧栏、Agent Stream、Composer、Plan、Trajectory，对接 Go 控制面 HTTP/SSE。
-7. **模型设置 UI**：只消费 Host 返回的 DTO，不读写 models.dev 缓存。
+1. **补齐 dq-ui 组件**：DatePicker、Drawer、Tooltip、AppBar / MessageBubble 等按产品需求评估。
+2. **PDF 复杂排版**：多栏、竖排、曲线文本与跨页选择的语料回归。
+3. **远程图片与附件**：Markdown 远程图片、缓存与离线占位策略。
+4. **Markdown 字符级选择**：代码与 Markdown 的文本框选、复制、查找定位。
+5. **IME 矩阵**：Windows / macOS / Linux 中文输入法、候选框位置、滚动跟随。
+6. **Office 基础编辑**：WordCraft / GridCraft / DeckCraft 与类型化 change set。
+7. **Native 主工作流**：会话侧栏、Agent Stream、Composer、Plan、Trajectory，对接 Go 控制面 HTTP/SSE。
+8. **模型设置 UI**：只消费 Host 返回的 DTO，不读写 models.dev 缓存。
 
 ## 明确不在本仓库
 

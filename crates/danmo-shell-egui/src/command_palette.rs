@@ -122,10 +122,7 @@ impl<'a> CommandPalette<'a> {
         let modal = modal.show(ctx, |ui| {
             ui.set_width(560.0);
             let search_id = ui.make_persistent_id("danmo-command-palette-search");
-            if self.state.just_opened {
-                ui.memory_mut(|memory| memory.request_focus(search_id));
-                self.state.just_opened = false;
-            }
+            let just_opened = self.state.just_opened;
             let search_frame = egui::Frame::new()
                 .fill(theme.palette.fill_secondary)
                 .stroke(Stroke::new(1.0, theme.palette.border_subtle))
@@ -139,7 +136,7 @@ impl<'a> CommandPalette<'a> {
                         theme.palette.label_tertiary,
                     );
                     ui.add_space(22.0);
-                    ui.add(
+                    let response = ui.add(
                         egui::TextEdit::singleline(&mut self.state.query)
                             .id(search_id)
                             .frame(egui::Frame::NONE)
@@ -149,6 +146,10 @@ impl<'a> CommandPalette<'a> {
                             .text_color(theme.palette.label_primary)
                             .font(theme.font_id(TextRole::Body)),
                     );
+                    if just_opened {
+                        response.request_focus();
+                        self.state.just_opened = false;
+                    }
                 });
             });
             ui.add_space(6.0);

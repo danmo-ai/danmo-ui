@@ -17,7 +17,7 @@ pub use keybinding::{Keybinding, Platform};
 pub use test_id::TestId;
 pub use theme::{
     Motion, Palette, Radius, Spacing, SyntaxPalette, TextRole, TextStyle, Theme, ThemeMode,
-    Typography,
+    ThemePreset, Typography,
 };
 
 /// Everything most widgets and applications need.
@@ -27,6 +27,6 @@ pub mod prelude {
         icon::Icon,
         keybinding::{Keybinding, Platform},
         test_id::TestId,
-        theme::{Palette, TextRole, Theme, ThemeMode},
+        theme::{Palette, TextRole, Theme, ThemeMode, ThemePreset},
     };
 }
