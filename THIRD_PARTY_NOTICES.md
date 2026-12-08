@@ -53,6 +53,7 @@ PDF rasterization and PDF interpretation are provided by hayro 0.10
 See `Cargo.lock` and each crate's `Cargo.toml`. egui/eframe, pulldown-cmark,
 ropey, similar, zip, quick-xml, image, tree-sitter and the tree-sitter grammars
 retain their upstream licenses.
+
 ## Noto Sans SC (web demo subset)
 
 `examples/web-demo/assets/DanmoSansSC.ttf` is a character-subset generated from
