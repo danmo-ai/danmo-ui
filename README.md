@@ -14,6 +14,8 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![应用外壳](docs/screenshots/chrome.png)
 
+![页签与计数徽标](docs/screenshots/navigation.png)
+
 ![Web 演示](docs/screenshots/web-demo.png)
 
 ![Web 演示 · 浅色主题](docs/screenshots/web-demo-light.png)
@@ -26,10 +28,11 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 - 设计令牌：颜色、字体、间距、圆角、动效；5 套主题预设（Mac 深色 / Mac 浅色 / Nord / Tokyo Night / Minimal 浅色）
 - 基础组件：按钮、图标按钮、文本输入、数字输入、勾选、勾选组、单选组、开关、下拉、分段、页签、滑块
-- 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、树、可拖拽分栏
+- 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、树、可拖拽分栏、Stack 布局原语
 - Shell 组件：Inspector、PrefForm（脏状态跟踪）、CommandPalette（模糊搜索 / 快捷键）、MenuButton / MenuItem
 - 应用外壳：AppBar、Tooltip、Drawer（遮罩、滑入动画、Esc / 遮罩 / 关闭按钮）
-- 反馈组件：Badge、StatusDot、Notice、Progress、Spinner、Modal / Confirm、ToastHost
+- 导航页签：PillTabs（图标 / 计数）、SectionTabs（分区页签，全宽下划线）
+- 反馈组件：Badge、CountBadge、StatusDot、Notice、Progress、Spinner、Modal / Confirm、ToastHost
 - 文档 Surface：
   - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮、源码模式、本地图片
   - Code：行级虚拟化、行号、tree-sitter 语法着色、行选择、搜索、复制

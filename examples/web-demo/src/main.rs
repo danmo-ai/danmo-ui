@@ -7,9 +7,9 @@
 use danmo_ui_core::{Icon, Keybinding, Theme, ThemePreset};
 use danmo_ui_egui::{
     apply_theme, fonts, theme, virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant,
-    Card, CheckboxGroup, Collapse, ControlSize, Drawer, IconButton, InputNumber, ListRow, Notice,
-    Progress, RadioGroup, Select, Slider, Switch, TabItem, Tabs, TextInput, ToastHost, Tone,
-    Tooltip, TreeItem, TreeState,
+    Card, CheckboxGroup, Collapse, ControlSize, CountBadge, Drawer, IconButton, InputNumber,
+    ListRow, Notice, PillTabs, Progress, RadioGroup, SectionTabs, Select, Slider, Stack, Switch,
+    TabItem, Tabs, TextInput, ToastHost, Tone, Tooltip, TreeItem, TreeState,
 };
 use egui::{Align, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
 
@@ -83,6 +83,8 @@ struct WebDemo {
     progress: f32,
     drawer_left: bool,
     drawer_right: bool,
+    pill_tab: usize,
+    section_tab: usize,
 }
 
 const SECTIONS: [(&str, &str); 7] = [
@@ -163,6 +165,8 @@ impl WebDemo {
             progress: 0.62,
             drawer_left: query_param("drawer").as_deref() == Some("left"),
             drawer_right: query_param("drawer").as_deref() == Some("right"),
+            pill_tab: 0,
+            section_tab: 0,
         };
         demo.tree.expand_all(&tree_items());
         apply_theme(ctx, &Theme::preset(preset));
@@ -520,6 +524,20 @@ impl WebDemo {
         });
         ui.add_space(14.0);
         Card::new().title("进度与通知").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                CountBadge::new(3).show(ui, |ui| {
+                    IconButton::new(Icon::Sparkles, "通知").show(ui);
+                });
+                ui.add_space(12.0);
+                CountBadge::new(128).show(ui, |ui| {
+                    IconButton::new(Icon::FileText, "归档").show(ui);
+                });
+                ui.add_space(12.0);
+                CountBadge::new(0).show(ui, |ui| {
+                    IconButton::new(Icon::Check, "消息").show(ui);
+                });
+            });
+            ui.add_space(10.0);
             Progress::new(self.progress).show(ui);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -587,6 +605,25 @@ impl WebDemo {
         });
         ui.add_space(14.0);
         Card::new()
+            .title("紧凑页签")
+            .subtitle("PillTabs 用于工作区切换，SectionTabs 用于页面内分区")
+            .show(ui, |ui| {
+                let pills = [
+                    TabItem::new("全部").badge("8"),
+                    TabItem::new("进行中").icon(Icon::Play).badge("3"),
+                    TabItem::new("已归档"),
+                ];
+                PillTabs::new("web-pills", &mut self.pill_tab, &pills).show(ui);
+                ui.add_space(14.0);
+                let sections = [
+                    TabItem::new("大纲"),
+                    TabItem::new("变更").icon(Icon::GitBranch),
+                    TabItem::new("历史"),
+                ];
+                SectionTabs::new("web-sections", &mut self.section_tab, &sections).show(ui);
+            });
+        ui.add_space(14.0);
+        Card::new()
             .title("虚拟列表")
             .subtitle("仅渲染可见行")
             .show(ui, |ui| {
@@ -631,8 +668,7 @@ impl WebDemo {
             .title("Tooltip")
             .subtitle("悬停按钮查看；文本与快捷键都走主题样式")
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
+                Stack::row().gap(10.0).wrap(true).show(ui, |ui| {
                     let save = Button::primary("保存").icon(Icon::Check).show(ui);
                     Tooltip::new("保存到本地")
                         .shortcut(Keybinding::key(egui::Key::S).command())

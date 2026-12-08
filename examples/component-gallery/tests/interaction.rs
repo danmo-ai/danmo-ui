@@ -184,3 +184,19 @@ fn tooltip_appears_on_hover() {
 
     assert!(harness.query_by_label_contains("保存到本地").is_some());
 }
+
+#[test]
+fn pill_and_section_tabs_change_selection() {
+    let (mut harness, app) = harness();
+    harness.run_steps(3);
+    harness.get_by_label("导航").click();
+    harness.run_steps(3);
+
+    harness.get_by_label("已归档").click();
+    harness.run_steps(3);
+    assert_eq!(app.borrow().as_ref().unwrap().pill_tab(), 2);
+
+    harness.get_by_label("变更").click();
+    harness.run_steps(3);
+    assert_eq!(app.borrow().as_ref().unwrap().section_tab(), 1);
+}

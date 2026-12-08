@@ -321,3 +321,78 @@ pub(crate) fn row_background(
         painter.rect_filled(bar, CornerRadius::same(1), theme.palette.accent);
     }
 }
+
+/// Direction of a [`Stack`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StackDirection {
+    #[default]
+    Row,
+    Column,
+}
+
+/// A small layout helper that applies the theme-independent gap between children.
+///
+/// It is deliberately thin: egui layouts already handle alignment, this only
+/// centralises the "space between items" decision so pages don't hand-set
+/// `item_spacing` in every block.
+pub struct Stack {
+    direction: StackDirection,
+    gap: f32,
+    wrap: bool,
+}
+
+impl Default for Stack {
+    fn default() -> Self {
+        Self::row()
+    }
+}
+
+impl Stack {
+    pub fn row() -> Self {
+        Self {
+            direction: StackDirection::Row,
+            gap: 8.0,
+            wrap: false,
+        }
+    }
+
+    pub fn column() -> Self {
+        Self {
+            direction: StackDirection::Column,
+            gap: 8.0,
+            wrap: false,
+        }
+    }
+
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap.max(0.0);
+        self
+    }
+
+    /// Wrap onto new lines (rows only).
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+
+    pub fn show<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+        let gap = self.gap;
+        let set_gap = move |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(gap);
+        };
+        match self.direction {
+            StackDirection::Row if self.wrap => ui.horizontal_wrapped(|ui| {
+                set_gap(ui);
+                add(ui)
+            }),
+            StackDirection::Row => ui.horizontal(|ui| {
+                set_gap(ui);
+                add(ui)
+            }),
+            StackDirection::Column => ui.vertical(|ui| {
+                set_gap(ui);
+                add(ui)
+            }),
+        }
+    }
+}

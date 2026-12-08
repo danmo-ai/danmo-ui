@@ -24,9 +24,10 @@ pub use danmo_ui_core::{
 pub use danmo_ui_egui::{
     apply_theme, install, menu_button, menu_item, menu_separator, theme, virtual_list, ActionCard,
     AppBar, Badge, Button, ButtonVariant, Card, Checkbox, CheckboxGroup, Collapse, ControlSize,
-    Dialog, Divider, Drawer, DrawerSide, EmptyState, IconButton, InputNumber, ListRow, MenuButton,
-    Notice, Progress, RadioGroup, Segmented, Select, Slider, Spinner, SplitPane, StatusDot, Switch,
-    TabItem, Tabs, TextInput, ThemeExt, ToastHost, Tone, Tooltip, TreeItem, TreeState,
+    CountBadge, Dialog, Divider, Drawer, DrawerSide, EmptyState, IconButton, InputNumber, ListRow,
+    MenuButton, Notice, PillTabs, PillTabsSize, Progress, RadioGroup, SectionTabs, Segmented,
+    Select, Slider, Spinner, SplitPane, Stack, StackDirection, StatusDot, Switch, TabItem, Tabs,
+    TextInput, ThemeExt, ToastHost, Tone, Tooltip, TreeItem, TreeState,
 };
 pub use danmo_word::{WordBlock, WordDocument, WordView};
 
@@ -36,12 +37,13 @@ pub mod prelude {
         apply_theme, inspector_section, install, menu_button, menu_item, menu_separator, theme,
         virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant, Card, Checkbox,
         CheckboxGroup, CodeView, Collapse, Command, CommandId, CommandPalette, CommandPaletteState,
-        CommandRegistry, ControlSize, DiffMode, DiffStats, DiffView, Divider, Drawer, DrawerSide,
-        EmptyState, Icon, IconButton, InputNumber, Inspector, Keybinding, Language, ListRow,
-        MarkdownView, MenuButton, Notice, PdfView, PrefForm, PrefFormState, Progress, RadioGroup,
-        Segmented, Select, SheetView, Slider, SlidesView, SplitPane, Switch, TabItem, Tabs,
-        TextInput, TextRole, Theme, ThemeExt, ThemeMode, ThemePreset, ToastHost, Tone, Tooltip,
-        TreeItem, TreeState, WordView,
+        CommandRegistry, ControlSize, CountBadge, DiffMode, DiffStats, DiffView, Divider, Drawer,
+        DrawerSide, EmptyState, Icon, IconButton, InputNumber, Inspector, Keybinding, Language,
+        ListRow, MarkdownView, MenuButton, Notice, PdfView, PillTabs, PillTabsSize, PrefForm,
+        PrefFormState, Progress, RadioGroup, SectionTabs, Segmented, Select, SheetView, Slider,
+        SlidesView, SplitPane, Stack, StackDirection, Switch, TabItem, Tabs, TextInput, TextRole,
+        Theme, ThemeExt, ThemeMode, ThemePreset, ToastHost, Tone, Tooltip, TreeItem, TreeState,
+        WordView,
     };
 }
 

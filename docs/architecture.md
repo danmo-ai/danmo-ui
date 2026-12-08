@@ -134,9 +134,9 @@ pulldown-cmark events
 
 ## 9. 组件层
 
-基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签、滑块、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟列表、分栏、Inspector、PrefForm、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer 等。
+基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签（Tabs / PillTabs / SectionTabs）、滑块、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟列表、分栏、Stack、Inspector、PrefForm、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer、CountBadge 等。
 
-应用外壳（AppBar / Tooltip / Drawer）已补齐。与 dq-ui 的剩余差距主要是 DatePicker、PillTabs / SectionTabs、MessageBubble、ToolCard 与 Inspector / Pref 组合件；这些按产品需求逐项补充。
+应用外壳（AppBar / Tooltip / Drawer）与页签体系（Tabs / PillTabs / SectionTabs）已补齐。与 dq-ui 的剩余差距主要是 DatePicker、MessageBubble、ToolCard 与 Inspector / Pref 组合件；这些按产品需求逐项补充。
 
 ## 10. 应用外壳
 
@@ -147,6 +147,8 @@ pulldown-cmark events
 `Drawer` 是覆盖式侧栏：scrim 遮罩、按 `Motion::normal` 滑入、Esc / 遮罩 / 关闭按钮三种收起方式。它从 `Context` 渲染，调用方在 update 循环里传入 `&mut bool`，内容与 Dialog 一样是任意 `Ui`。
 
 三个组件都不感知会话、项目或 Agent，只消费 theme 与调用方状态。
+
+导航页签分三档：`Tabs` 用于常规页签，`PillTabs` 用于紧凑的工作区切换（可带图标与计数），`SectionTabs` 用于页面内分区（全宽基线 + 强调色下划线）。`CountBadge` 以覆盖方式挂在内容右上角，数字超过上限显示 `99+`，为零时默认隐藏。
 
 ## 11. Web 演示
 

@@ -432,3 +432,122 @@ pub(crate) fn spinner_at(ui: &Ui, cx: f32, cy: f32, size: f32, color: Color32) {
     );
     ui.ctx().request_repaint();
 }
+
+/// A numeric notification badge anchored to the top-right corner of its content.
+///
+/// Values above `max` render as `"{max}+"`. The badge is decorative: the
+/// content keeps its own accessible name.
+pub struct CountBadge {
+    value: u32,
+    max: u32,
+    hidden: bool,
+    show_zero: bool,
+    tone: Tone,
+}
+
+impl CountBadge {
+    pub fn new(value: u32) -> Self {
+        Self {
+            value,
+            max: 99,
+            hidden: false,
+            show_zero: false,
+            tone: Tone::Danger,
+        }
+    }
+
+    /// Largest value shown verbatim; anything above renders as `"{max}+"`.
+    pub fn max(mut self, max: u32) -> Self {
+        self.max = max.max(1);
+        self
+    }
+
+    pub fn hidden(mut self, hidden: bool) -> Self {
+        self.hidden = hidden;
+        self
+    }
+
+    /// Render `0` instead of hiding the badge (hidden by default).
+    pub fn show_zero(mut self, show_zero: bool) -> Self {
+        self.show_zero = show_zero;
+        self
+    }
+
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// Text shown inside the badge, if visible.
+    pub fn label(&self) -> Option<String> {
+        if self.hidden || (self.value == 0 && !self.show_zero) {
+            return None;
+        }
+        Some(if self.value > self.max {
+            format!("{}+", self.max)
+        } else {
+            self.value.to_string()
+        })
+    }
+
+    /// Draw `content`, then overlay the badge on its top-right corner.
+    pub fn show<R>(
+        self,
+        ui: &mut Ui,
+        content: impl FnOnce(&mut Ui) -> R,
+    ) -> egui::InnerResponse<R> {
+        let inner = ui.scope(content);
+        let Some(text) = self.label() else {
+            return inner;
+        };
+        let theme = theme(ui.ctx());
+        let (fill, fg) = match self.tone {
+            Tone::Danger => (theme.palette.danger, Color32::WHITE),
+            Tone::Warning => (theme.palette.warning, theme.palette.label_on_accent),
+            Tone::Success => (theme.palette.success, theme.palette.label_on_accent),
+            Tone::Accent => (theme.palette.accent, theme.palette.label_on_accent),
+            Tone::Neutral => (theme.palette.fill_tertiary, theme.palette.label_primary),
+        };
+        let font = theme.font_id(TextRole::Caption);
+        let galley = ui.painter().layout_no_wrap(text, font, fg);
+        let width = (galley.size().x + 10.0).max(18.0);
+        let height = 18.0;
+        let rect = inner.response.rect;
+        let center = Pos2::new(rect.right() - width * 0.1, rect.top() + height * 0.1);
+        let chip = Rect::from_center_size(center, Vec2::new(width, height));
+        let painter = ui.painter().with_clip_rect(ui.clip_rect().expand(32.0));
+        painter.rect_filled(
+            chip.expand(2.0),
+            CornerRadius::same(theme.radius.pill),
+            theme.palette.bg_elevated,
+        );
+        painter.rect_filled(chip, CornerRadius::same(theme.radius.pill), fill);
+        painter.galley(
+            Pos2::new(
+                chip.center().x - galley.size().x / 2.0,
+                chip.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            fg,
+        );
+        inner
+    }
+}
+
+#[cfg(test)]
+mod count_badge_tests {
+    use super::*;
+
+    #[test]
+    fn label_caps_at_max() {
+        assert_eq!(CountBadge::new(3).label().as_deref(), Some("3"));
+        assert_eq!(CountBadge::new(99).max(99).label().as_deref(), Some("99"));
+        assert_eq!(CountBadge::new(100).max(99).label().as_deref(), Some("99+"));
+        assert_eq!(CountBadge::new(5).hidden(true).label(), None);
+        assert_eq!(CountBadge::new(0).label(), None);
+        assert_eq!(
+            CountBadge::new(0).show_zero(true).label().as_deref(),
+            Some("0")
+        );
+    }
+}

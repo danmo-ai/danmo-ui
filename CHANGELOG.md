@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 — 2026-12-08
+
+- 新增 `PillTabs`（紧凑药丸页签，支持图标 / 计数）与 `SectionTabs`（全宽分区页签）
+- 新增 `CountBadge`：数字角标，超过上限显示 `99+`，为零默认隐藏
+- 新增 `Stack` 布局原语（行 / 列、gap、换行），收敛页面里的 `item_spacing`
+- Gallery「导航」「数据展示」「应用外壳」与 Web 演示同步展示新组件
+- 交互测试覆盖 PillTabs / SectionTabs 选择与 CountBadge 上限 / 零值行为
+
 ## 0.6.0 — 2026-12-08
 
 - 新增应用外壳组件：`AppBar`（标题 / 副标题 / leading / actions）、`Tooltip`（主题化文本与快捷键提示）、`Drawer`（scrim、滑入动画、Esc / 遮罩 / 关闭按钮）

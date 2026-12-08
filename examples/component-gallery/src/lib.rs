@@ -41,6 +41,8 @@ pub struct Gallery {
     feature_flags: [bool; 3],
     drawer_left: bool,
     drawer_right: bool,
+    pill_tab: usize,
+    section_tab: usize,
 }
 
 impl Gallery {
@@ -85,6 +87,8 @@ impl Gallery {
             feature_flags: [true, false, true],
             drawer_left: false,
             drawer_right: false,
+            pill_tab: 0,
+            section_tab: 0,
         };
         gallery.build_commands();
         let tree = sample_tree();
@@ -216,7 +220,7 @@ impl Gallery {
                             .color(theme.palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("v0.6.0")
+                    Badge::new("v0.7.0")
                         .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);
@@ -346,6 +350,14 @@ impl Gallery {
 
     pub fn theme_preset(&self) -> ThemePreset {
         self.preset
+    }
+
+    pub fn pill_tab(&self) -> usize {
+        self.pill_tab
+    }
+
+    pub fn section_tab(&self) -> usize {
+        self.section_tab
     }
 
     pub fn set_section(&mut self, index: usize) {
@@ -1030,6 +1042,36 @@ impl Gallery {
         );
 
         ui.add_space(18.0);
+        Card::new()
+            .title("紧凑页签")
+            .subtitle("PillTabs 用于工作区切换，SectionTabs 用于页面内分区")
+            .show(ui, |ui| {
+                let pills = [
+                    TabItem::new("全部").badge("8"),
+                    TabItem::new("进行中").icon(Icon::Play).badge("3"),
+                    TabItem::new("已归档"),
+                ];
+                PillTabs::new("gallery-pills", &mut self.pill_tab, &pills).show(ui);
+                ui.add_space(14.0);
+                let sections = [
+                    TabItem::new("大纲"),
+                    TabItem::new("变更").icon(Icon::GitBranch),
+                    TabItem::new("历史"),
+                ];
+                SectionTabs::new("gallery-sections", &mut self.section_tab, &sections).show(ui);
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(format!(
+                        "当前：{} / {}",
+                        ["全部", "进行中", "已归档"][self.pill_tab],
+                        ["大纲", "变更", "历史"][self.section_tab]
+                    ))
+                    .size(12.0)
+                    .color(theme(ui.ctx()).palette.label_tertiary),
+                );
+            });
+
+        ui.add_space(18.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let width = (ui.available_width() - 48.0) / 2.0;
@@ -1108,6 +1150,20 @@ impl Gallery {
 
         ui.add_space(14.0);
         Card::new().title("通知").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                CountBadge::new(3).show(ui, |ui| {
+                    IconButton::new(Icon::Sparkles, "通知").show(ui);
+                });
+                ui.add_space(12.0);
+                CountBadge::new(128).show(ui, |ui| {
+                    IconButton::new(Icon::FileText, "归档").show(ui);
+                });
+                ui.add_space(12.0);
+                CountBadge::new(0).show(ui, |ui| {
+                    IconButton::new(Icon::Check, "消息").show(ui);
+                });
+            });
+            ui.add_space(10.0);
             Notice::info("目录已更新")
                 .body("Provider Index 的 hash 未变化，本次只更新了已启用的 Provider Shard。")
                 .show(ui);
@@ -1449,8 +1505,7 @@ impl Gallery {
             .title("Tooltip")
             .subtitle("悬停查看；延迟与位置沿用 egui，样式来自主题")
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
+                Stack::row().gap(10.0).wrap(true).show(ui, |ui| {
                     let save = Button::primary("保存").icon(Icon::Check).show(ui);
                     Tooltip::new("保存到本地")
                         .shortcut(Keybinding::key(Key::S).command())
