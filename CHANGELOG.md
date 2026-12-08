@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0 — 2026-12-08
+
+- 调整仓库边界：`examples/workflow-shell` 移至 `danmo-work/native`，danmo-ui 只保留跨产品共享的组件与通用示例
+- 保留 `MessageBubble` / `Composer` / `ToolCard` 作为可复用原语；产品页面组合不再放在本仓库
+- README / architecture / roadmap 同步说明 danmo-work 与 danmo-ui 的职责边界
+
 ## 0.12.0 — 2026-12-08
 
 - 新增 `Row` / `ColSpan` 响应式 24 栏栅格（sm 768 / md 992 / lg 1200 / xl 1920 断点，自动换行）

@@ -8,7 +8,6 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![文档 Workbench](docs/screenshots/workbench.png)
 
-![Native 主工作流](docs/screenshots/workflow-shell.png)
 
 ![主题预设](docs/screenshots/themes.png)
 
@@ -39,7 +38,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 - 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、虚拟化树、虚拟表格、可拖拽分栏、Stack 与 Row / Col 响应式栅格
 - Shell 组件：Inspector（含 kv / list / callout / empty / stack 组合件）、PrefForm / PrefPane（脏状态跟踪）、CommandPalette、MenuButton / MenuItem、ToolCard
 - 应用外壳：AppBar、Tooltip、Drawer（遮罩、滑入动画、Esc / 遮罩 / 关闭按钮）
-- 工作流壳：MessageBubble、Composer、Stream 布局、Inspector 组合件（`workflow-shell` 示例）
+- Shell 原语：MessageBubble、Composer、ToolCard；产品工作流组合在 `danmo-work/native`
 - 更多控件：RangeSlider、ColorPicker、DateTimeField（日历弹层）、Skeleton
 - 导航页签：PillTabs（图标 / 计数）、SectionTabs（分区页签，全宽下划线）
 - 反馈组件：Badge、CountBadge、StatusDot、Notice、Progress、Spinner、Skeleton、Modal / Confirm、ToastHost
@@ -81,7 +80,6 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 | `danmo-ui` | Facade 与 prelude |
 | `component-gallery` | 组件画廊（示例应用） |
 | `document-workbench` | 文档工作台（示例应用） |
-| `workflow-shell` | Native 主工作流示例（会话流 / 工具卡 / Composer） |
 | `web-demo` | 浏览器 / WebAssembly 组件演示 |
 
 依赖方向：产品 → `danmo-ui` → 各组件 crate。组件 crate 不依赖任何产品业务、数据库或 Agent 运行时。
@@ -93,7 +91,6 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 ```bash
 cargo run -p component-gallery      # 组件画廊
 cargo run -p document-workbench     # 文档工作台
-cargo run -p workflow-shell         # Native 主工作流示例
 ```
 
 系统需要可用的中文与符号字体。默认按平台查找（PingFang / 微软雅黑 / Noto Sans CJK / Apple Symbols / DejaVu 等），也可以用环境变量覆盖：

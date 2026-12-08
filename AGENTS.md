@@ -12,7 +12,6 @@ logic are out of scope.
 ```bash
 cargo run -p component-gallery
 cargo run -p document-workbench
-cargo run -p workflow-shell
 cd examples/web-demo && trunk serve   # browser demo
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
