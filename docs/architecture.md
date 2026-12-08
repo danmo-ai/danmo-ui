@@ -168,7 +168,9 @@ pulldown-cmark events
 
 - `ToolCard`：工具名（mono）、状态点、状态标签、摘要、折叠预览与展开体；展开状态按 `id_salt` 存入 egui memory，支持 awaiting 与 trailing link。
 
-`Inspector`：右栏标题、副标题、可折叠 section（状态存入 egui memory）。
+`MessageBubble` / `Composer`：角色气泡与多行输入（`Cmd/Ctrl + Enter` 提交），为工作流示例提供骨架。
+
+`Inspector`：右栏标题、副标题、可折叠 section（状态存入 egui memory），并提供 `inspector_kv` / `inspector_list` / `inspector_callout` 组合件。
 - `PrefForm`：两列表单，label / description / control，`PrefFormState::dirty` 聚合变更。
 - `CommandPalette`：模糊评分、分类、快捷键展示、↑↓ / Enter / Esc、点击背景关闭；打开时自动聚焦搜索框。
 
@@ -185,7 +187,19 @@ pulldown-cmark events
 - `tests/a11y_golden.rs` 把每个 Gallery 分区的 AccessKit 树（role / label / value / selected）与 `tests/a11y/golden/*.json` 对拍，默认在 CI 运行；`UPDATE_A11Y_GOLDEN=1` 更新。
 - `tests/kit_diff.rs` 渲染固定分区并与 `tests/kit/*.png` 做像素对拍（容差 8/255，差异上限 0.2%）；需要 GPU，标记为 `#[ignore]`，用 `UPDATE_KIT_SNAPSHOTS=1` 更新基线。
 
-## 16. 已知边界
+## 16. 主工作流示例
+
+`examples/workflow-shell` 只组装设计系统，不接触网络或产品状态：
+
+- `AppBar` + 会话侧栏 + 中央 Agent Stream + 右侧 Inspector + 底部 `Composer`
+- Stream 混合系统消息、用户 `MessageBubble`、助手 Markdown 与 `ToolCard`
+- 发送后创建流式助手消息，`MarkdownView::streaming(true)` 逐帧追加并绘制光标
+- `Composer` 支持多行输入、`Cmd/Ctrl + Enter` 提交、附件入口与提交按钮状态
+- Inspector 使用 `inspector_section` / `inspector_kv` / `inspector_list` / `inspector_callout`
+
+它验证了「UI 层只依赖 DTO 与回调」的边界：真实产品把示例中的假数据替换为 `danmo-work` 的控制面数据即可。
+
+## 17. 已知边界
 
 - 代码 / Markdown 尚未实现字符级文本选择；PDF 已支持 glyph 级选区。
 - 未做 Windows / Linux 中文 IME 真机矩阵，只保留设备测试入口。

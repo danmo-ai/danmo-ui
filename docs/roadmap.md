@@ -16,6 +16,7 @@
 - 虚拟化 Table / Tree / List（固定 row_pitch）、滚动条样式系统
 - RangeSlider、ColorPicker、DateTimeField（日历弹层）
 - a11y golden 与 kit-diff 视觉对拍
+- 主工作流示例：会话流、MessageBubble、Composer、ToolCard、Inspector
 - 5 套主题预设；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
 - 独立 WebAssembly 组件演示（`examples/web-demo`）
 - 中文 / 符号字体回退、可访问名称、kittest 交互与预览
@@ -28,7 +29,7 @@
 4. **Markdown 字符级选择**：代码与 Markdown 的文本框选、复制、查找定位。
 5. **IME 矩阵**：Windows / macOS / Linux 中文输入法、候选框位置、滚动跟随。
 6. **Office 基础编辑**：WordCraft / GridCraft / DeckCraft 与类型化 change set。
-7. **Native 主工作流**：会话侧栏、Agent Stream、Composer、Plan、Trajectory，对接 Go 控制面 HTTP/SSE。
+7. **Native 主工作流接入**：在 `danmo-work` 用真实控制面替换 `workflow-shell` 的假数据（HTTP/SSE）。
 8. **模型设置 UI**：只消费 Host 返回的 DTO，不读写 models.dev 缓存。
 
 ## 明确不在本仓库

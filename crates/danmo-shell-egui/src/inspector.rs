@@ -121,6 +121,52 @@ pub fn property(ui: &mut Ui, label: &str, value: &str) -> Response {
     danmo_ui_egui::layout::property_row(ui, label, value)
 }
 
+/// Alias with the inspector-specific name.
+pub fn inspector_kv(ui: &mut Ui, label: &str, value: &str) -> Response {
+    property(ui, label, value)
+}
+
+/// A list of label/value rows with a subtle separator between entries.
+pub fn inspector_list(ui: &mut Ui, rows: &[(&str, &str)]) {
+    let theme = ui.danmo_theme();
+    for (index, (label, value)) in rows.iter().enumerate() {
+        if index > 0 {
+            let width = ui.available_width();
+            let (rect, _) =
+                ui.allocate_exact_size(egui::Vec2::new(width, 1.0), egui::Sense::hover());
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::ZERO,
+                theme.palette.border_hairline,
+            );
+        }
+        property(ui, label, value);
+        ui.add_space(4.0);
+    }
+}
+
+/// A tinted callout for a successful or risky state inside an inspector.
+pub fn inspector_callout(ui: &mut Ui, tone: danmo_ui_egui::Tone, title: &str, body: &str) {
+    let theme = ui.danmo_theme();
+    let (fill, border, accent) = danmo_ui_egui::feedback::tone_colors(&theme, tone);
+    egui::Frame::new()
+        .fill(fill)
+        .stroke(egui::Stroke::new(1.0, border))
+        .corner_radius(egui::CornerRadius::same(theme.radius.control))
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rich_text(&theme, TextRole::Caption, accent, title));
+            ui.add_space(2.0);
+            ui.label(rich_text(
+                &theme,
+                TextRole::Caption,
+                theme.palette.label_secondary,
+                body,
+            ));
+        });
+}
+
 /// A small status line with a coloured dot.
 pub fn status_line(ui: &mut Ui, tone: danmo_ui_egui::Tone, label: &str, detail: &str) -> Response {
     let theme = ui.danmo_theme();

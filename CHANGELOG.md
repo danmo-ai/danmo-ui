@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 — 2026-12-08
+
+- 新增 `MessageBubble`（用户 / 助手 / 系统角色）与 `Composer`（多行输入、Cmd/Ctrl+Enter、提交态）
+- 新增 Inspector 组合件：`inspector_kv`、`inspector_list`、`inspector_callout`
+- 新增 `examples/workflow-shell`：会话侧栏、Agent Stream、ToolCard、流式 Markdown、Composer、Inspector 的主工作流示例
+- 发送消息后逐帧流式追加助手回复，演示流式渲染与自动滚动
+- 交互测试覆盖发送 / 流式结束、检查器切换、命令面板与可访问名称
+
 ## 0.9.0 — 2026-12-08
 
 - Markdown：`streaming` 渲染（自动闭合未完成 fence、末尾光标）、跨标签选择、diff / patch 行着色 fence、mermaid 占位卡片与源码
