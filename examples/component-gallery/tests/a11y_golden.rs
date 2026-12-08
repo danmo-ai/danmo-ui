@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use egui_kittest::kittest::NodeT;
 use egui_kittest::Harness;
 
-const SECTIONS: [(usize, &str); 11] = [
+const SECTIONS: [(usize, &str); 10] = [
     (0, "overview"),
     (1, "tokens"),
     (2, "buttons"),
@@ -19,7 +19,6 @@ const SECTIONS: [(usize, &str); 11] = [
     (7, "shell"),
     (8, "overlays"),
     (9, "chrome"),
-    (10, "workflow"),
 ];
 
 fn harness_for(section: usize) -> Harness<'static, ()> {

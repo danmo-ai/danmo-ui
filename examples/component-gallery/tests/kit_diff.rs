@@ -7,12 +7,7 @@ use std::path::PathBuf;
 
 use egui_kittest::Harness;
 
-const SECTIONS: [(usize, &str); 4] = [
-    (0, "overview"),
-    (3, "inputs"),
-    (6, "layout"),
-    (10, "workflow"),
-];
+const SECTIONS: [(usize, &str); 3] = [(0, "overview"), (3, "inputs"), (6, "layout")];
 
 const PIXEL_TOLERANCE: u8 = 8;
 const MAX_DIFF_RATIO: f32 = 0.002;

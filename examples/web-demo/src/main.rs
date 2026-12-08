@@ -4,7 +4,6 @@
 //! example intentionally depends only on the design system crates so the wasm
 //! bundle stays small and avoids PDF / Office / tree-sitter dependencies.
 
-use danmo_shell_egui::{ToolCard, ToolStatus};
 use danmo_ui_core::{motion, Icon, Keybinding, Theme, ThemePreset};
 use danmo_ui_egui::{
     apply_theme, fonts, theme, virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant,
@@ -822,27 +821,6 @@ impl WebDemo {
                         self.drawer_right = true;
                     }
                 });
-            });
-        ui.add_space(14.0);
-        Card::new()
-            .title("工具调用")
-            .subtitle("状态点、摘要、折叠预览与展开体")
-            .show(ui, |ui| {
-                ToolCard::new("web-read", "read_file")
-                    .status(ToolStatus::Completed)
-                    .summary("src/lib.rs")
-                    .preview("已读取 128 行")
-                    .show(ui, |ui| {
-                        ui.label("工具输出：128 行 · 4.2 KB");
-                    });
-                ToolCard::new("web-exec", "exec")
-                    .status(ToolStatus::Running)
-                    .awaiting(true)
-                    .awaiting_label("等待审批")
-                    .summary("cargo test --workspace")
-                    .show(ui, |ui| {
-                        ui.label("等待用户批准后执行");
-                    });
             });
     }
 

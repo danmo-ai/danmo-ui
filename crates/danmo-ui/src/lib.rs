@@ -15,9 +15,8 @@ pub use danmo_pdf::{PdfDocument, PdfError, PdfFit, PdfView};
 pub use danmo_sheet::{CellValue, SheetView, Workbook};
 pub use danmo_shell_egui::{
     inspector_callout, inspector_empty, inspector_kv, inspector_list, inspector_section,
-    inspector_stack, CommandPalette, CommandPaletteState, Composer, ComposerResult, Inspector,
-    MessageBubble, MessageRole, PrefForm, PrefFormState, PrefPane, ToolCard, ToolCardResult,
-    ToolStatus,
+    inspector_stack, CommandPalette, CommandPaletteState, Inspector, PrefForm, PrefFormState,
+    PrefPane,
 };
 pub use danmo_slides::{Presentation, SlidesView};
 pub use danmo_ui_core::motion;
@@ -44,15 +43,14 @@ pub mod prelude {
         inspector_section, inspector_stack, install, menu_button, menu_item, menu_separator, theme,
         virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant, Card, Checkbox,
         CheckboxGroup, CodeView, ColSpan, Collapse, ColorPicker, Command, CommandId,
-        CommandPalette, CommandPaletteState, CommandRegistry, Composer, ControlSize, CountBadge,
+        CommandPalette, CommandPaletteState, CommandRegistry, ControlSize, CountBadge,
         DateTimeField, DateTimeKind, DiffMode, DiffStats, DiffView, Divider, Drawer, DrawerSide,
         EmptyState, Icon, IconButton, InputNumber, Inspector, Keybinding, Language, ListRow,
-        MarkdownView, MenuButton, MessageBubble, MessageRole, Notice, PdfView, PillTabs,
-        PillTabsSize, PrefForm, PrefFormState, PrefPane, Progress, RadioGroup, RangeSlider,
-        RangeValue, Row, SectionTabs, Segmented, Select, SheetView, Skeleton, Slider, SlidesView,
-        SplitPane, Stack, StackDirection, Switch, TabItem, Table, TableColumn, Tabs, TextInput,
-        TextRole, Theme, ThemeExt, ThemeMode, ThemePreset, ToastHost, Tone, ToolCard,
-        ToolCardResult, ToolStatus, Tooltip, TreeItem, TreeState, WordView,
+        MarkdownView, MenuButton, Notice, PdfView, PillTabs, PillTabsSize, PrefForm, PrefFormState,
+        PrefPane, Progress, RadioGroup, RangeSlider, RangeValue, Row, SectionTabs, Segmented,
+        Select, SheetView, Skeleton, Slider, SlidesView, SplitPane, Stack, StackDirection, Switch,
+        TabItem, Table, TableColumn, Tabs, TextInput, TextRole, Theme, ThemeExt, ThemeMode,
+        ThemePreset, ToastHost, Tone, Tooltip, TreeItem, TreeState, WordView,
     };
 }
 

@@ -4,7 +4,7 @@
 {"role":"TextRun","label":"","value":"/","selected":false}
 {"role":"Label","label":"","value":"组件画廊","selected":false}
 {"role":"TextRun","label":"","value":"组件画廊","selected":false}
-{"role":"Label","label":"","value":"v0.13.0","selected":false}
+{"role":"Label","label":"","value":"v0.14.0","selected":false}
 {"role":"Button","label":"搜索命令","value":"","selected":false}
 {"role":"Button","label":"切换到浅色","value":"","selected":false}
 {"role":"Label","label":"","value":"组件","selected":false}
@@ -19,7 +19,6 @@
 {"role":"ListItem","label":"Shell 组件","value":"","selected":false}
 {"role":"ListItem","label":"浮层","value":"","selected":false}
 {"role":"ListItem","label":"应用外壳","value":"","selected":false}
-{"role":"ListItem","label":"工作流","value":"","selected":false}
 {"role":"ComboBox","label":"Mac 深色","value":"Mac 深色","selected":false}
 {"role":"Label","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
 {"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}

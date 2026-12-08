@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 — 2026-12-08
+
+- 边界收紧：`MessageBubble`、`Composer`、`ToolCard` 从 danmo-ui 移至 `danmo-work/native`（Agent 工作流原语，不属于跨产品共享组件）
+- Gallery 移除「工作流」分区与 ToolCard 演示，a11y golden / kit-diff 基线和 Web 演示同步清理
+- danmo-ui 保持纯共享层；产品页面组合只存在于 danmo-work
+
 ## 0.13.0 — 2026-12-08
 
 - 调整仓库边界：`examples/workflow-shell` 移至 `danmo-work/native`，danmo-ui 只保留跨产品共享的组件与通用示例

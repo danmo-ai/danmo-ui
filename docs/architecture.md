@@ -138,9 +138,9 @@ pulldown-cmark events
 
 ## 9. 组件层
 
-基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签（Tabs / PillTabs / SectionTabs）、滑块、RangeSlider、ColorPicker、DateTimeField、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟化树、虚拟表格、虚拟列表、分栏、Stack、Row / Col 响应式栅格、Inspector、PrefForm / PrefPane、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer、CountBadge、Skeleton、ToolCard 等。
+基础控件覆盖按钮、图标按钮、文本 / 数字输入、勾选 / 勾选组 / 单选组、开关、下拉、分段、页签（Tabs / PillTabs / SectionTabs）、滑块、RangeSlider、ColorPicker、DateTimeField、Toolbar、Card、Collapse、ActionCard、列表、树、虚拟化树、虚拟表格、虚拟列表、分栏、Stack、Row / Col 响应式栅格、Inspector、PrefForm / PrefPane、MenuButton、CommandPalette、Dialog、ToastHost、AppBar、Tooltip、Drawer、CountBadge、Skeleton 等。
 
-应用外壳（AppBar / Tooltip / Drawer）、页签体系（Tabs / PillTabs / SectionTabs）与 ToolCard 已补齐。与 dq-ui 的剩余差距主要是 DatePicker、MessageBubble、RangeSlider / ColorPicker / DateTimeField 与 Inspector / Pref 组合件；这些按产品需求逐项补充。
+应用外壳（AppBar / Tooltip / Drawer）与页签体系（Tabs / PillTabs / SectionTabs）已补齐。Agent 工作流原语与页面组合（MessageBubble / Composer / ToolCard）属于产品 UI，位于 `danmo-work/native`。与 dq-ui 的剩余共享差距主要是 DatePicker、RangeSlider / ColorPicker / DateTimeField 等。
 
 ## 10. 动效与种子色
 
@@ -168,9 +168,7 @@ pulldown-cmark events
 
 ## 13. Shell 组件
 
-- `ToolCard`：工具名（mono）、状态点、状态标签、摘要、折叠预览与展开体；展开状态按 `id_salt` 存入 egui memory，支持 awaiting 与 trailing link。
-
-`MessageBubble` / `Composer`：角色气泡与多行输入（`Cmd/Ctrl + Enter` 提交），作为产品工作流可复用的原语。产品页面组合（会话侧栏、Agent Stream、Composer 布局）在 `danmo-work/native`，不放进本仓库。
+Agent 工作流原语（MessageBubble、Composer、ToolCard）与页面组合（会话侧栏、Agent Stream）位于 `danmo-work/native`，不放进本仓库。
 
 `Row` / `ColSpan`：24 栏栅格，支持 `sm/md/lg/xl` 断点（768 / 992 / 1200 / 1920），按可用宽度解析 span 并自动换行。
 
