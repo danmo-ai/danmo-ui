@@ -88,3 +88,31 @@ fn preview_diff() {
     image.save(&path).expect("save preview");
     println!("wrote {}", path.display());
 }
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_pdf_selection_and_search() {
+    let mut app: Option<document_workbench::Workbench> = None;
+    let mut harness = Harness::builder()
+        .with_size([1280.0, 860.0])
+        .with_pixels_per_point(1.0)
+        .build_ui(move |ui| {
+            let app = app.get_or_insert_with(|| {
+                let mut app = document_workbench::Workbench::new_headless(ui.ctx());
+                app.open_doc(3);
+                app.pdf_search("DANMO-UI-PDF-SEARCH-TOKEN");
+                app.pdf_select(0, 0, 18);
+                app
+            });
+            app.show_ui(ui);
+        });
+    for _ in 0..4 {
+        harness.step();
+    }
+    let image = harness.render().expect("render pdf selection");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/preview-pdf-selection.png");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    image.save(&path).expect("save preview");
+    println!("wrote {}", path.display());
+}

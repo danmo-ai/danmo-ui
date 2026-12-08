@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-12-08
+
+- PDF 文本层改为 hayro Device 采集 glyph（rect / quad / 方向），移除 `pdf-extract`
+- 支持 PDF 几何选区、选区复制、搜索命中高亮与 Cmd+C
+- 文本层参考并移植自 PdfCraft `pdfcraft-render`（MIT OR Apache-2.0），新增第三方声明
+- 新增 PDF 选区 / 搜索预览与文本层测试
+
 ## 0.2.0 — 2026-12-08
 
 - 新增 `danmo-pdf`：hayro 纯 Rust 渲染、连续滚动、缩放 / 适应宽度、缩略图、页级搜索与复制

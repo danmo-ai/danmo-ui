@@ -275,6 +275,14 @@ impl Workbench {
         self.pdf.search_hits()
     }
 
+    pub fn pdf_search(&mut self, query: &str) {
+        self.pdf.set_search(query);
+    }
+
+    pub fn pdf_select(&mut self, page: usize, start: usize, end: usize) {
+        self.pdf.select_range(page, start, end);
+    }
+
     pub fn search_query(&self) -> &str {
         &self.search
     }

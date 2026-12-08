@@ -1,8 +1,8 @@
 //! PDF document surface.
 //!
 //! Rendering is pure Rust (hayro). Pages are rasterized on demand and cached as
-//! egui textures; only visible pages are rendered. Text is extracted per page
-//! for search and copy, but geometric text selection is not implemented yet.
+//! egui textures; only visible pages are rendered. The text layer records glyph
+//! boxes and supports search, selection and copy.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -21,6 +21,10 @@ use danmo_document_core::{
 };
 use danmo_ui_core::{Icon, TextRole};
 use danmo_ui_egui::{theme, ControlSize, IconButton, Segmented, TextInput};
+
+mod text;
+
+pub use text::{PageText, TextGlyph};
 
 #[derive(Debug)]
 pub enum PdfError {
@@ -42,8 +46,15 @@ impl std::error::Error for PdfError {}
 pub struct PdfPageInfo {
     pub width: f32,
     pub height: f32,
-    pub text: String,
+    pub text: PageText,
 }
+
+static EMPTY_PAGE_TEXT: PageText = PageText {
+    glyphs: Vec::new(),
+    line_of: Vec::new(),
+    space_before: Vec::new(),
+    truncated: false,
+};
 
 pub struct PdfDocument {
     pdf: Pdf,
@@ -55,14 +66,15 @@ impl PdfDocument {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, PdfError> {
         let pdf = Pdf::new(bytes.clone())
             .map_err(|error| PdfError::Load(format!("无法读取 PDF：{error:?}")))?;
-        let texts = pdf_extract::extract_text_from_mem_by_pages(&bytes).unwrap_or_default();
+        let settings = interpreter_settings();
         let mut pages = Vec::with_capacity(pdf.pages().len());
         for (index, page) in pdf.pages().iter().enumerate() {
             let (width, height) = page.render_dimensions();
+            let text = text::extract_page_text(&pdf, index, &settings).unwrap_or_default();
             pages.push(PdfPageInfo {
                 width,
                 height,
-                text: texts.get(index).cloned().unwrap_or_default(),
+                text,
             });
         }
         Ok(Self {
@@ -97,11 +109,15 @@ impl PdfDocument {
         &self.pages
     }
 
-    pub fn page_text(&self, index: usize) -> &str {
+    pub fn page_text(&self, index: usize) -> &PageText {
         self.pages
             .get(index)
-            .map(|page| page.text.as_str())
-            .unwrap_or("")
+            .map(|page| &page.text)
+            .unwrap_or(&EMPTY_PAGE_TEXT)
+    }
+
+    pub fn page_plain_text(&self, index: usize) -> String {
+        self.page_text(index).plain_text()
     }
 
     /// Render one page at a target pixel width. Returns unpremultiplied RGBA.
@@ -223,6 +239,14 @@ pub struct PdfView {
     hit_index: usize,
     show_thumbnails: bool,
     scroll_to_page: Option<usize>,
+    selection: Option<PdfSelection>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PdfSelection {
+    page: usize,
+    start: usize,
+    end: usize,
 }
 
 impl PdfView {
@@ -253,6 +277,7 @@ impl PdfView {
             hit_index: 0,
             show_thumbnails: true,
             scroll_to_page: None,
+            selection: None,
         }
     }
 
@@ -272,7 +297,7 @@ impl PdfView {
         self.current_page
     }
 
-    pub fn page_text(&self, index: usize) -> &str {
+    pub fn page_text(&self, index: usize) -> &PageText {
         self.document.page_text(index)
     }
 
@@ -297,10 +322,8 @@ impl PdfView {
         self.page_hits = vec![0; self.page_count()];
         self.hit_pages.clear();
         if !self.search.is_empty() {
-            let needle = self.search.to_lowercase();
             for index in 0..self.page_count() {
-                let text = self.document.page_text(index).to_lowercase();
-                let count = text.match_indices(&needle).count();
+                let count = self.document.page_text(index).find(&self.search).len();
                 self.page_hits[index] = count;
                 if count > 0 {
                     self.hit_pages.push(index);
@@ -335,6 +358,43 @@ impl PdfView {
 
     pub fn scroll_to_page(&mut self, page: usize) {
         self.scroll_to_page = Some(page.min(self.page_count().saturating_sub(1)));
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selection = None;
+    }
+
+    /// Select a glyph range on a page (used by selection tests and host integrations).
+    pub fn select_range(&mut self, page: usize, start: usize, end: usize) {
+        let count = self.document.page_text(page).glyphs.len();
+        if count == 0 {
+            return;
+        }
+        self.selection = Some(PdfSelection {
+            page: page.min(self.page_count().saturating_sub(1)),
+            start: start.min(count - 1),
+            end: end.min(count - 1),
+        });
+        self.current_page = page.min(self.page_count().saturating_sub(1));
+    }
+
+    pub fn selection_text(&self) -> Option<String> {
+        let selection = self.selection?;
+        let text = self.document.page_text(selection.page);
+        if selection.start >= text.glyphs.len() || selection.end >= text.glyphs.len() {
+            return None;
+        }
+        Some(text.selection_text(selection.start, selection.end))
+    }
+
+    fn copy_text(&self, ctx: &egui::Context) {
+        let text = self
+            .selection_text()
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| self.page_text(self.current_page).plain_text());
+        if !text.is_empty() {
+            ctx.copy_text(text);
+        }
     }
 
     fn texture_for(
@@ -410,10 +470,7 @@ impl PdfView {
                 .show(ui)
                 .clicked()
             {
-                let text = self.page_text(self.current_page).to_owned();
-                if !text.is_empty() {
-                    ui.ctx().copy_text(text);
-                }
+                self.copy_text(ui.ctx());
             }
 
             ui.add_space(8.0);
@@ -690,6 +747,94 @@ impl PdfView {
                             theme.palette.label_tertiary,
                         );
                     }
+
+                    let page_info = &self.document.pages()[index];
+                    let page_text = self.document.page_text(index);
+                    let response = ui.interact(
+                        page_rect,
+                        ui.scope_id().with(("danmo-pdf-page", index)),
+                        egui::Sense::click_and_drag(),
+                    );
+                    let point_to_view = |pos: egui::Pos2| {
+                        (
+                            (pos.x - page_rect.left()) / page_rect.width() * page_info.width,
+                            (pos.y - page_rect.top()) / page_rect.height() * page_info.height,
+                        )
+                    };
+                    if response.clicked() {
+                        self.selection = None;
+                        self.current_page = index;
+                    }
+                    if response.drag_started() {
+                        if let Some(pos) = response.interact_pointer_pos() {
+                            let (x, y) = point_to_view(pos);
+                            if let Some(glyph) = page_text.nearest(x, y) {
+                                self.selection = Some(PdfSelection {
+                                    page: index,
+                                    start: glyph,
+                                    end: glyph,
+                                });
+                                self.current_page = index;
+                            }
+                        }
+                    }
+                    if response.dragged() {
+                        if let Some(pos) = response.interact_pointer_pos() {
+                            let (x, y) = point_to_view(pos);
+                            if let Some(glyph) = page_text.nearest(x, y) {
+                                if let Some(selection) = &mut self.selection {
+                                    if selection.page == index {
+                                        selection.end = glyph;
+                                    }
+                                } else {
+                                    self.selection = Some(PdfSelection {
+                                        page: index,
+                                        start: glyph,
+                                        end: glyph,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    if response.hovered()
+                        && ui.input_mut(|input| {
+                            input.consume_key(egui::Modifiers::COMMAND, egui::Key::C)
+                        })
+                        && self.selection.is_some()
+                    {
+                        self.copy_text(ui.ctx());
+                    }
+
+                    if !self.search.is_empty() {
+                        for range in page_text.find(&self.search) {
+                            paint_glyph_range(
+                                ui,
+                                page_rect,
+                                page_info,
+                                page_text,
+                                range,
+                                theme.palette.warning_surface,
+                            );
+                        }
+                    }
+                    if let Some(selection) = self.selection {
+                        if selection.page == index {
+                            let range = if selection.start <= selection.end {
+                                selection.start..selection.end + 1
+                            } else {
+                                selection.end..selection.start + 1
+                            };
+                            paint_glyph_range(
+                                ui,
+                                page_rect,
+                                page_info,
+                                page_text,
+                                range,
+                                theme.palette.accent_tint_strong,
+                            );
+                        }
+                    }
+
                     let label = ui.painter().layout_no_wrap(
                         format!("{}", index + 1),
                         theme.font_id(TextRole::Caption),
@@ -724,6 +869,39 @@ impl PdfView {
     }
 }
 
+fn paint_glyph_range(
+    ui: &egui::Ui,
+    page_rect: egui::Rect,
+    page_info: &PdfPageInfo,
+    page_text: &PageText,
+    range: std::ops::Range<usize>,
+    fill: Color32,
+) {
+    if page_info.width <= 0.0 || page_info.height <= 0.0 {
+        return;
+    }
+    let scale_x = page_rect.width() / page_info.width;
+    let scale_y = page_rect.height() / page_info.height;
+    let painter = ui.painter();
+    for glyph in page_text.glyphs.iter().take(range.end).skip(range.start) {
+        let points: Vec<egui::Pos2> = glyph
+            .quad
+            .iter()
+            .map(|point| {
+                egui::pos2(
+                    page_rect.left() + point[0] * scale_x,
+                    page_rect.top() + point[1] * scale_y,
+                )
+            })
+            .collect();
+        painter.add(egui::Shape::convex_polygon(
+            points,
+            fill,
+            egui::Stroke::NONE,
+        ));
+    }
+}
+
 impl DocumentView for PdfView {
     fn meta(&self) -> &DocumentMeta {
         &self.meta
@@ -749,9 +927,11 @@ mod tests {
         let view = PdfView::from_bytes(SAMPLE.to_vec()).expect("load pdf");
         assert_eq!(view.page_count(), 1);
         assert!(
-            view.page_text(0).contains("DANMO-UI-PDF-SEARCH-TOKEN"),
-            "extracted text: {:?}",
             view.page_text(0)
+                .plain_text()
+                .contains("DANMO-UI-PDF-SEARCH-TOKEN"),
+            "extracted text: {:?}",
+            view.page_text(0).plain_text()
         );
     }
 
@@ -762,6 +942,30 @@ mod tests {
         assert!(page.width > 300);
         assert!(page.height > 400);
         assert_eq!(page.rgba.len(), (page.width * page.height * 4) as usize);
+    }
+
+    #[test]
+    fn text_layer_has_glyph_boxes() {
+        let view = PdfView::from_bytes(SAMPLE.to_vec()).expect("load pdf");
+        let text = view.page_text(0);
+        assert!(text.glyphs.len() > 20);
+        assert!(text.line_of.iter().any(|line| *line > 0));
+        let first = &text.glyphs[0];
+        assert!(first.rect[2] > first.rect[0]);
+        assert!(view
+            .page_text(0)
+            .text_of(0..text.glyphs.len())
+            .contains("Danmo UI"));
+    }
+
+    #[test]
+    fn selection_uses_glyph_range() {
+        let mut view = PdfView::from_bytes(SAMPLE.to_vec()).expect("load pdf");
+        view.select_range(0, 0, 7);
+        let selected = view.selection_text().expect("selection");
+        assert!(selected.contains("Danmo"), "selected: {selected:?}");
+        view.clear_selection();
+        assert!(view.selection_text().is_none());
     }
 
     #[test]

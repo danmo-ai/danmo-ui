@@ -7,14 +7,15 @@
 - Phase 0 基础：workspace、CI、示例宿主、设计令牌、组件测试
 - Phase 2 只读文档：Markdown、代码、Diff、PDF、Word、Sheet、Slides、数据保护门
 - 本地 Markdown 图片、tree-sitter 语法着色
+- PDF 文本层、几何选区、搜索命中高亮与选区复制
 - Shell 基础：Inspector、PrefForm、CommandPalette
 - 中文 / 符号字体回退、可访问名称、kittest 交互与预览
 
 ## 下一步
 
-1. **PDF 几何文本选择**：基于文本片段坐标的选区、复制与命中定位。
+1. **PDF 复杂排版**：多栏、竖排、曲线文本与跨页选择的语料回归。
 2. **远程图片与附件**：Markdown 远程图片、缓存与离线占位策略。
-3. **字符级选择**：代码与 Markdown 的文本框选、复制、查找定位。
+3. **Markdown 字符级选择**：代码与 Markdown 的文本框选、复制、查找定位。
 4. **IME 矩阵**：Windows / macOS / Linux 中文输入法、候选框位置、滚动跟随。
 5. **Office 基础编辑**：WordCraft / GridCraft / DeckCraft 与类型化 change set。
 6. **Native 主工作流**：会话侧栏、Agent Stream、Composer、Plan、Trajectory，对接 Go 控制面 HTTP/SSE。

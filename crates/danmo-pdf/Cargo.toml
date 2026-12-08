@@ -13,7 +13,6 @@ danmo-ui-egui.workspace = true
 danmo-document-core.workspace = true
 egui.workspace = true
 hayro.workspace = true
-pdf-extract.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true

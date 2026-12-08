@@ -23,7 +23,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
   - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮、源码模式、本地图片
   - Code：行级虚拟化、行号、tree-sitter 语法着色、行选择、搜索、复制
   - Diff：统一 / 分栏视图、行号、统计、tree-sitter 语法着色
-  - PDF：纯 Rust 渲染（hayro）、连续滚动、缩放 / 适应宽度、缩略图、页级文本搜索与复制
+  - PDF：纯 Rust 渲染（hayro）、连续滚动、缩放 / 适应宽度、缩略图、文本层搜索、几何选区、选区复制与命中高亮
   - Word：段落 / 标题 / 加粗 / 列表 / 表格只读预览
   - Sheet：共享字符串 / 内联字符串 / 数字 / 布尔 / 公式缓存值，虚拟网格与工作表切换
   - Slides：标题与正文提取、缩略图、16:9 阅读画布
@@ -34,7 +34,6 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 尚未进入本仓库的内容：
 
-- PDF 几何文本选择（当前提供页级文本搜索 / 复制）
 - Word / Sheet / Slides 基础编辑（等待 WordCraft / GridCraft / DeckCraft 阶段）
 - Markdown 远程图片（本地图片已支持）
 - 完整字符级文本选择、LSP、多光标编辑
@@ -50,7 +49,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 | `danmo-document-core` | 文档宿主协议、能力声明、SavePolicy、不透明快照 |
 | `danmo-markdown` | Markdown 阅读 / 源码编辑 / TOC / 搜索 |
 | `danmo-code-view` | 虚拟化代码查看、tree-sitter 语法着色、统一 / 分栏 Diff |
-| `danmo-pdf` | 纯 Rust PDF 渲染、缩略图、缩放、页级文本搜索 |
+| `danmo-pdf` | 纯 Rust PDF 渲染、缩略图、缩放、文本层搜索与几何选区 |
 | `danmo-ooxml` | OOXML ZIP 包与 XML / 关系解析共享层 |
 | `danmo-word` | docx 只读 Surface（段落、标题、列表、表格） |
 | `danmo-sheet` | xlsx 只读虚拟网格与工作表 |
@@ -103,6 +102,10 @@ PNG 输出在仓库根目录的 `target/` 下。
 - 无法安全写回的文档只允许阅读或另存副本；Agent 编辑前必须创建快照。
 - UI 与 Agent 通过明确 API / DTO 衔接，禁止把 Agent 数据目录当作隐式协议。
 - 图标为内置矢量绘制，不依赖图标字体下载。
+
+## 第三方代码
+
+PDF 文本层参考并移植自 PdfCraft 的 `pdfcraft-render`（MIT OR Apache-2.0），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 文档
 

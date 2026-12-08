@@ -113,10 +113,12 @@ pulldown-cmark events
 
 ## 7. PDF Surface
 
-- `hayro` 在 CPU 上把页面栅格化为 RGBA，`pdf-extract` 按页提取文本。
+- `hayro` 在 CPU 上把页面栅格化为 RGBA，同时通过自定义 `Device` 采集 glyph。
 - 页面按需渲染并缓存为 egui 纹理，只渲染视口内页面。
-- 支持连续滚动、缩放 / 适应宽度、缩略图、页级搜索命中导航与复制本页文本。
-- `SavePolicy = ReadOnly`；几何文本选择尚未实现。
+- 支持连续滚动、缩放 / 适应宽度、缩略图、文本搜索命中导航、几何选区与复制。
+- 文本层记录每个 glyph 的 `rect` / `quad` / 书写方向，选区按 quad 绘制，搜索在归一化文本上映射回 glyph 范围。
+- 文本层参考并移植自 PdfCraft 的 `pdfcraft-render`（MIT OR Apache-2.0），见 `THIRD_PARTY_NOTICES.md`。
+- `SavePolicy = ReadOnly`。
 
 ## 8. Office 只读 Surface
 
@@ -142,8 +144,8 @@ pulldown-cmark events
 
 ## 11. 已知边界
 
-- 未实现字符级文本选择（代码 / Markdown 为块级选择，PDF 为页级文本提取）。
+- 代码 / Markdown 尚未实现字符级文本选择；PDF 已支持 glyph 级选区。
 - 未做 Windows / Linux 中文 IME 真机矩阵，只保留设备测试入口。
-- PDF 的几何文本选择、Word / Sheet / Slides 编辑尚未实现。
+- PDF 文本层尚未移植 `/ActualText` 替换、多栏 / 竖排 / 曲线文本的完整 flow 排序，以及 PdfCraft 的连字符/连字搜索细节；Word / Sheet / Slides 编辑尚未实现。
 - 远程 Markdown 图片不加载；本地图片已支持。
 - tree-sitter 是全量重解析 + 行级缓存，尚未使用增量 parse。
