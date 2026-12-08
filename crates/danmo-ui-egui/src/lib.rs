@@ -7,6 +7,7 @@
 pub mod action_card;
 pub mod app_bar;
 pub mod button;
+pub mod chart;
 pub mod checkbox_group;
 pub mod collapse;
 pub mod color_picker;
@@ -41,6 +42,7 @@ use egui::Context;
 pub use action_card::ActionCard;
 pub use app_bar::{AppBar, APP_BAR_HEIGHT};
 pub use button::{Button, ButtonVariant, ControlSize, IconButton};
+pub use chart::{BarChart, ChartPoint, LineChart, Sparkline};
 pub use checkbox_group::CheckboxGroup;
 pub use collapse::Collapse;
 pub use color_picker::ColorPicker;

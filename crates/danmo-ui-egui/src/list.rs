@@ -11,6 +11,7 @@ pub struct ListRow<'a> {
     title: &'a str,
     subtitle: Option<&'a str>,
     icon: Option<Icon>,
+    dot: Option<Tone>,
     trailing: Option<&'a str>,
     badge: Option<(&'a str, Tone)>,
     selected: bool,
@@ -24,6 +25,7 @@ impl<'a> ListRow<'a> {
             title,
             subtitle: None,
             icon: None,
+            dot: None,
             trailing: None,
             badge: None,
             selected: false,
@@ -39,6 +41,12 @@ impl<'a> ListRow<'a> {
 
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A small status dot before the icon.
+    pub fn dot(mut self, tone: Tone) -> Self {
+        self.dot = Some(tone);
         self
     }
 
@@ -77,6 +85,11 @@ impl<'a> ListRow<'a> {
         crate::layout::row_background(ui, rect, self.selected && enabled, hovered, &theme);
         let painter = ui.painter();
         let mut x = rect.left() + 8.0 + self.indent;
+        if let Some(tone) = self.dot {
+            let (_, _, color) = tone_colors(&theme, tone);
+            painter.circle_filled(egui::Pos2::new(x + 3.0, rect.center().y), 3.0, color);
+            x += 12.0;
+        }
         if let Some(icon) = self.icon {
             icon.paint(
                 painter,

@@ -26,14 +26,17 @@ pub use danmo_ui_core::{
 };
 pub use danmo_ui_egui::{
     apply_theme, install, menu_button, menu_item, menu_separator, theme, virtual_list, ActionCard,
-    AppBar, Badge, Button, ButtonVariant, Card, Checkbox, CheckboxGroup, ColSpan, Collapse,
-    ColorPicker, ControlSize, CountBadge, DateTimeField, DateTimeKind, Dialog, Divider, Drawer,
-    DrawerSide, EmptyState, IconButton, InputNumber, ListRow, MenuButton, Notice, PillTabs,
-    PillTabsSize, Progress, RadioGroup, RangeSlider, RangeValue, Row, SectionTabs, Segmented,
-    Select, Skeleton, Slider, Spinner, SplitPane, Stack, StackDirection, StatusDot, Switch,
-    TabItem, Table, TableColumn, Tabs, TextInput, ThemeExt, ToastHost, Tone, Tooltip, TreeItem,
-    TreeState,
+    AppBar, Badge, BarChart, Button, ButtonVariant, Card, ChartPoint, Checkbox, CheckboxGroup,
+    ColSpan, Collapse, ColorPicker, ControlSize, CountBadge, DateTimeField, DateTimeKind, Dialog,
+    Divider, Drawer, DrawerSide, EmptyState, IconButton, InputNumber, LineChart, ListRow,
+    MenuButton, Notice, PillTabs, PillTabsSize, Progress, RadioGroup, RangeSlider, RangeValue, Row,
+    SectionTabs, Segmented, Select, Skeleton, Slider, Sparkline, Spinner, SplitPane, Stack,
+    StackDirection, StatusDot, Switch, TabItem, Table, TableColumn, Tabs, TextInput, ThemeExt,
+    ToastHost, Tone, Tooltip, TreeItem, TreeState,
 };
+
+/// Charts backed by `egui_plot`, themed with Danmo tokens.
+pub use danmo_ui_egui::chart;
 pub use danmo_word::{WordBlock, WordDocument, WordView};
 
 /// Everything needed in a typical application.
@@ -41,16 +44,16 @@ pub mod prelude {
     pub use crate::{
         apply_theme, inspector_callout, inspector_empty, inspector_kv, inspector_list,
         inspector_section, inspector_stack, install, menu_button, menu_item, menu_separator, theme,
-        virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant, Card, Checkbox,
-        CheckboxGroup, CodeView, ColSpan, Collapse, ColorPicker, Command, CommandId,
+        virtual_list, ActionCard, AppBar, Badge, BarChart, Button, ButtonVariant, Card, ChartPoint,
+        Checkbox, CheckboxGroup, CodeView, ColSpan, Collapse, ColorPicker, Command, CommandId,
         CommandPalette, CommandPaletteState, CommandRegistry, ControlSize, CountBadge,
         DateTimeField, DateTimeKind, DiffMode, DiffStats, DiffView, Divider, Drawer, DrawerSide,
-        EmptyState, Icon, IconButton, InputNumber, Inspector, Keybinding, Language, ListRow,
-        MarkdownView, MenuButton, Notice, PdfView, PillTabs, PillTabsSize, PrefForm, PrefFormState,
-        PrefPane, Progress, RadioGroup, RangeSlider, RangeValue, Row, SectionTabs, Segmented,
-        Select, SheetView, Skeleton, Slider, SlidesView, SplitPane, Stack, StackDirection, Switch,
-        TabItem, Table, TableColumn, Tabs, TextInput, TextRole, Theme, ThemeExt, ThemeMode,
-        ThemePreset, ToastHost, Tone, Tooltip, TreeItem, TreeState, WordView,
+        EmptyState, Icon, IconButton, InputNumber, Inspector, Keybinding, Language, LineChart,
+        ListRow, MarkdownView, MenuButton, Notice, PdfView, PillTabs, PillTabsSize, PrefForm,
+        PrefFormState, PrefPane, Progress, RadioGroup, RangeSlider, RangeValue, Row, SectionTabs,
+        Segmented, Select, SheetView, Skeleton, Slider, SlidesView, Sparkline, SplitPane, Stack,
+        StackDirection, Switch, TabItem, Table, TableColumn, Tabs, TextInput, TextRole, Theme,
+        ThemeExt, ThemeMode, ThemePreset, ToastHost, Tone, Tooltip, TreeItem, TreeState, WordView,
     };
 }
 
