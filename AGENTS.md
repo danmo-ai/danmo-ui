@@ -7,6 +7,13 @@ components and document surfaces (Markdown, code/diff, PDF, read-only Word /
 Sheet / Slides). Agent loop, model catalog, providers and product business
 logic are out of scope.
 
+Toolchain is pinned in `rust-toolchain.toml` (Rust 1.100.1; the Office
+engines need the integer intrinsics stabilized in 1.100).
+
+WebView surfaces (`danmo-webview`, `examples/webview-demo`) are native-only:
+created from the eframe window handle and positioned from `EmbeddedView` rects in
+`App::output_hook`. Linux builds need the system webkit2gtk development packages.
+
 ## Commands
 
 ```bash
@@ -36,6 +43,12 @@ cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
 - Component crates must not depend on product/domain crates.
 - Document surfaces do not share a content model; only the host protocol in
   `danmo-document-core` is shared.
+- DOCX / XLSX / PPTX parsing, layout, formula calculation and rasterization are
+  BetterOffice's job (Apache-2.0, native Rust crates). Surfaces map engine output
+  to egui and own interaction only; do not hand-roll OOXML parsing here.
+- Office edits go through BetterOffice's own edit sessions (`edit_cell`,
+  `replace_paragraph_text_at`, `set_story_paragraphs`) and are saved by the host
+  through `save_bytes()`; surfaces never write files themselves.
 - `SavePolicy` gates write-back. Never auto-overwrite a read-only or copy-only
   document.
 - Public widgets need accessible names and kittest coverage.

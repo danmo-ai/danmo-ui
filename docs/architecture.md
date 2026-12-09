@@ -17,7 +17,7 @@ component-gallery / document-workbench
         ▼               ▼               ▼
     danmo-pdf      danmo-word      danmo-sheet / danmo-slides
                         │               │
-                        └──── danmo-ooxml ────┘
+                        └── betteroffice ──┘
                         ▼
                 danmo-document-core
                         ▼
@@ -67,7 +67,7 @@ DocumentMeta
 不统一内容模型：
 
 - Markdown 的块与内联样式由 `danmo-markdown` 定义。
-- Sheet 的单元格、公式由将来的 GridCraft 适配器定义。
+- Sheet 的单元格、公式由 `betteroffice-xlsx` 的计算结果定义。
 - Word / Slides 同理。
 
 `SavePolicy` 是数据安全门：
@@ -117,6 +117,13 @@ pulldown-cmark events
 - 分栏视图左右两侧按最长行计算内容宽度，放在水平滚动区域，避免截断长行。
 - 统计新增 / 删除行数；语法着色复用代码视图 tokenizer。
 
+## 6.5 Code 与 Diff 交互
+
+- Diff 的折叠是纯状态机：`gaps` 记录未修改段落的 (起点, 长度)，`folds` 记录 Folded{top,bottom} / Expanded；`visible()` 把折叠段渲染成"分隔条 + 上下文"，统一与分栏各有一份 gaps（Replace 配对让两者行号不同），折叠状态共享。
+- 词级高亮只在 Replace 行对内部做二次 `TextDiff::from_words`，取首个到末个变更词的连续区间；两侧分别作为 `Overlays.emphasis` 传进 `line_job`。
+- Code 搜索在 `set_search` 时物化全部命中，当前命中通过 `active_match` 索引，`next_match` / `prev_match` 负责滚动；渲染不再逐行重算。
+- Code 的 `from_path` 捕获读取失败为 `LoadState::Failed`，二进制文件只给大小与空态，不把内容当文本渲染。
+
 ## 7. PDF Surface
 
 - `hayro` 在 CPU 上把页面栅格化为 RGBA，同时通过自定义 `Device` 采集 glyph。
@@ -128,13 +135,25 @@ pulldown-cmark events
 
 ## 8. Office 只读 Surface
 
-`danmo-ooxml` 提供 ZIP 包与 XML / 关系解析，三个 Surface 各自维护内容模型：
+三个 Office Surface 共用 [BetterOffice](https://github.com/openooxml/betteroffice)（Apache-2.0，纯 Rust 的 OOXML 引擎）作为底层：解析、样式继承、排版、公式计算与栅格化都由引擎完成，本仓库只做内容映射、交互与呈现。引擎以原生 crate 运行，不引入 Chromium / OnlyOffice / Univer。
 
-- **Word**：`word/document.xml` → 段落、标题、加粗 / 斜体、编号列表、表格。
-- **Sheet**：sharedStrings / inlineStr / 数字 / 布尔 / 公式缓存值 → 虚拟网格，支持工作表切换与单元格选择。
-- **Slides**：`ppt/slides/slideN.xml` 标题与正文提取 → 16:9 画布与缩略图。
+- **Word**：直接驱动 `docx-edit` / `docx-layout` / `docx-raster`：打开时**只排版一次**并保留整份文档的 display list，页数与每页尺寸直接从 `display_list.pages` 读到，不需要逐页试渲染；之后每页只做一次栅格化（不再重新排版），按可见区渲染并缓存为 egui 纹理。字体链由 `betteroffice-fonts` 的 Latin / Intl / CJK 打包字体解析，图片按 `word/_rels` 关系与 `scoped_image_key` 归集。文本模型（段落 / 标题 / 表格计数、全文复制）来自 facade 的 `paragraphs()` 与 `structure()`（关闭栅格特性，只做解析）。该管线移植自 BetterOffice 的 native viewer 与 opencode-rune 的 `crates/office-preview`（Apache-2.0）。
+- **Sheet**：`betteroffice-xlsx` 以 `open_recalculated` 打开并重算公式，`export_structured` 返回稀疏单元格（A1、值、公式、引擎格式化后的显示文本），映射到虚拟网格；公式栏显示公式，复制取格式化文本。
+- **Slides**：`betteroffice-pptx` 的 `snapshot()` 提供幻灯片文本，`render_png` 逐页栅格化，缩略图与画布共用纹理缓存。
 
-三者均为 `SaveCopyOnly` 或 `ReadOnly`，不自动覆盖原文件；编辑能力不在本阶段。
+渲染按需：打开时付一次排版成本，滚动到可见页时每帧最多栅格化一页，纹理按 (页, 缩放) 缓存并限制在 32 张。
+
+### 编辑
+
+三个 Surface 都直接接引擎的编辑会话，UI 只做选区、输入与重渲染：
+
+- **Word**：点击页面时按 display list 中 glyph run 的 `block_key`（`body:pN`，有 `w14:paraId` 时优先用它）定位段落，提交走 `replace_paragraph_text_at`，保存后用同一管线重新排版（页数可能变化，纹理缓存整体失效）。
+- **Sheet**：单元格编辑走 `edit_cell`（公式以 `=` 开头），引擎重算并返回变更；撤销 / 重做走 `undo` / `redo`，每次变更后重新导出稀疏单元格刷新缓存。几何（`cell_rect`）与行 / 列命中（二分查找）都来自引擎。
+- **Slides**：画布点击走 `hit_test` 取形状，找到其 text story，提交走 `set_story_paragraphs`（保留首个 run 的样式），随后重渲染该页。功能区（按 BetterOffice / Office 的分组样式）提供 `add_shape` / `add_text_box`（拖拽出矩形，EMU = px × 9525）、`remove_shape`、`format_text` 与 `set_paragraph_alignment`，历史走引擎的 `undo` / `redo`。
+
+常用操作：快捷键在 Surface 内统一处理，输入框聚焦时让位给文本编辑（`egui_wants_keyboard_input`）。表格的 ⌘C / ⌘V 走系统剪贴板的文本（粘贴事件取第一行、按单元格输入解析），幻灯片复制的是引擎快照里的预设几何 + 矩形 + 解析后的填充色，粘贴即 `add_shape` 偏移 24px；删除、撤销、恢复、复制幻灯片都直接调引擎。
+
+写回策略：三个 Surface 暴露 `save_bytes()`，自身从不写文件；`SavePolicy` 默认 `Editable`，宿主可把某个文档降为 `SaveCopyOnly` / `ReadOnly`，UI 与能力声明都按策略收敛。
 
 ## 9. 组件层
 
@@ -160,13 +179,22 @@ pulldown-cmark events
 
 导航页签分三档：`Tabs` 用于常规页签，`PillTabs` 用于紧凑的工作区切换（可带图标与计数），`SectionTabs` 用于页面内分区（全宽基线 + 强调色下划线）。`CountBadge` 以覆盖方式挂在内容右上角，数字超过上限显示 `99+`，为零时默认隐藏。
 
-## 12. Web 演示
+## 12. WebView（原生）
+
+`danmo-webview` 用 wry 在窗口里嵌一个平台 WebView：
+
+- egui 侧用 `egui::EmbeddedView` 占住矩形，矩形随布局进入 `PlatformOutput::embedded_views`；
+- 宿主在 `eframe::App::output_hook` 里调用 `WebViewPanel::sync`，首次用 `Frame::embedded_views()`（实现 `HasWindowHandle`）`build_as_child` 创建子视图，之后每帧 `set_bounds` / `set_visible`；
+- 地址栏、后退 / 前进 / 刷新由组件自身处理，页面加载完成由 wry 的 page-load 回调写回地址栏与历史；egui 有弹层打开时自动隐藏 WebView，避免原生子视图压住菜单；地址规范化（缺协议补 `https://`、本地路径转 `file://`）有单测；
+- 该 crate 只在桌面目标构建；Linux 需要 webkit2gtk 开发包，wasm 演示不依赖它。
+
+## 13. Web 演示
 
 `examples/web-demo` 使用 `wasm32-unknown-unknown` + `eframe`（glow/WebGL2）提供浏览器预览。它只依赖 `danmo-ui-core` 与 `danmo-ui-egui`，因此不引入 PDF、Office、tree-sitter 和文件系统依赖。字体使用按需裁剪的 Noto Sans SC 子集（OFL），避免浏览器端依赖系统字体。
 
 该演示不改变 Native 桌面形态：桌面仍使用 eframe + wgpu，正常启动不加载 Chromium。分区与主题可通过查询参数深链接（`?section=themes&theme=tokyo-night`），`ThemePreset::id()` / `from_id()` 提供稳定标识。
 
-## 13. Shell 组件
+## 14. Shell 组件
 
 Agent 工作流原语（MessageBubble、Composer、ToolCard）与页面组合（会话侧栏、Agent Stream）位于 `danmo-work/native`，不放进本仓库。
 
@@ -178,20 +206,20 @@ Agent 工作流原语（MessageBubble、Composer、ToolCard）与页面组合（
 - `PrefForm`：两列表单，label / description / control，`PrefFormState::dirty` 聚合变更。
 - `CommandPalette`：模糊评分、分类、快捷键展示、↑↓ / Enter / Esc、点击背景关闭；打开时自动聚焦搜索框。
 
-## 14. 可访问性与测试
+## 15. 可访问性与测试
 
 - 所有可交互自定义组件调用 `Response::widget_info` 或 `accessible_name`，保证屏幕阅读器与 kittest 查询可用。
 - kittest 渲染会检查未命名输入控件；CI 中运行的组件测试覆盖按钮、命令面板、主题切换、搜索。
 - 预览测试标记为 `#[ignore]`，手动渲染 PNG 用于视觉评审，避免无 GPU 的 CI 失败。
 
-## 15. 性能与回归
+## 16. 性能与回归
 
 - `Table`、`TreeState::show_virtual` 与 `virtual_list` 都按固定行高（row pitch）只布局可见窗口；`virtual_list` 直接由滚动偏移计算可见行范围，内容高度用空白补齐，避免大列表的逐行测量。
 - 滚动条由 theme 统一设置：浮动宽度、handle 最小长度、透明度与 `scrollbar_thumb` / `scrollbar_thumb_hover` 色板。
 - `tests/a11y_golden.rs` 把每个 Gallery 分区的 AccessKit 树（role / label / value / selected）与 `tests/a11y/golden/*.json` 对拍，默认在 CI 运行；`UPDATE_A11Y_GOLDEN=1` 更新。
 - `tests/kit_diff.rs` 渲染固定分区并与 `tests/kit/*.png` 做像素对拍（容差 8/255，差异上限 0.2%）；需要 GPU，标记为 `#[ignore]`，用 `UPDATE_KIT_SNAPSHOTS=1` 更新基线。
 
-## 16. 已知边界
+## 17. 已知边界
 
 - 代码 / Markdown 尚未实现字符级文本选择；PDF 已支持 glyph 级选区。
 - 未做 Windows / Linux 中文 IME 真机矩阵，只保留设备测试入口。

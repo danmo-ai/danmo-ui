@@ -111,7 +111,7 @@ impl Workbench {
                 kind: "Word",
                 path: "assets/samples/sample.docx",
                 surface: SurfaceKind::Word,
-                policy: SavePolicy::SaveCopyOnly,
+                policy: SavePolicy::Editable,
                 capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Word),
                 icon: Icon::FileText,
             },
@@ -121,7 +121,7 @@ impl Workbench {
                 kind: "Sheet",
                 path: "assets/samples/sample.xlsx",
                 surface: SurfaceKind::Sheet,
-                policy: SavePolicy::SaveCopyOnly,
+                policy: SavePolicy::Editable,
                 capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Sheet),
                 icon: Icon::Grid,
             },
@@ -131,7 +131,7 @@ impl Workbench {
                 kind: "Slides",
                 path: "assets/samples/sample.pptx",
                 surface: SurfaceKind::Slides,
-                policy: SavePolicy::SaveCopyOnly,
+                policy: SavePolicy::Editable,
                 capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Slides),
                 icon: Icon::PanelRight,
             },
@@ -278,6 +278,7 @@ impl Workbench {
     fn sync_search(&mut self) {
         self.markdown.set_search(self.search.clone());
         self.code.set_search(self.search.clone());
+        self.diff.set_search(self.search.clone());
         self.pdf.set_search(self.search.clone());
     }
 
@@ -309,6 +310,7 @@ impl Workbench {
         match self.doc().surface {
             SurfaceKind::Markdown => self.markdown.search_hits(),
             SurfaceKind::Code => self.code.search_hits(),
+            SurfaceKind::Diff => self.diff.search_hits(),
             SurfaceKind::Pdf => self.pdf.search_hits(),
             _ => 0,
         }
@@ -368,8 +370,8 @@ impl Workbench {
                             .color(palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("只读优先")
-                        .tone(Tone::Warning)
+                    Badge::new("本地编辑")
+                        .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);
 
@@ -464,9 +466,20 @@ impl Workbench {
                                 self.source_mode = !self.source_mode;
                             }
                         }
+                        if matches!(self.doc().surface, SurfaceKind::Code) {
+                            let wrap = self.code.is_wrapped();
+                            if IconButton::new(Icon::List, "自动换行")
+                                .size(ControlSize::Small)
+                                .selected(wrap)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.code.set_wrap(!wrap);
+                            }
+                        }
                         let searchable = matches!(
                             self.doc().surface,
-                            SurfaceKind::Markdown | SurfaceKind::Code
+                            SurfaceKind::Markdown | SurfaceKind::Code | SurfaceKind::Diff
                         );
                         if searchable {
                             let search_frame = egui::Frame::new()
@@ -498,6 +511,40 @@ impl Workbench {
                                     );
                                     if response.changed() {
                                         self.sync_search();
+                                    }
+                                    if response.has_focus()
+                                        && ui.input(|input| input.key_pressed(Key::Escape))
+                                    {
+                                        clear = true;
+                                    }
+                                    if response.has_focus()
+                                        && ui.input(|input| input.key_pressed(Key::Enter))
+                                    {
+                                        let back = ui.input(|input| input.modifiers.shift);
+                                        match self.doc().surface {
+                                            SurfaceKind::Markdown => {
+                                                if back {
+                                                    self.markdown.search_prev();
+                                                } else {
+                                                    self.markdown.search_next();
+                                                }
+                                            }
+                                            SurfaceKind::Code => {
+                                                if back {
+                                                    self.code.prev_match();
+                                                } else {
+                                                    self.code.next_match();
+                                                }
+                                            }
+                                            SurfaceKind::Diff => {
+                                                if back {
+                                                    self.diff.prev_match();
+                                                } else {
+                                                    self.diff.next_match();
+                                                }
+                                            }
+                                            _ => {}
+                                        }
                                     }
                                     if !self.search.is_empty()
                                         && IconButton::new(Icon::Close, "清除搜索")
@@ -553,6 +600,52 @@ impl Workbench {
                                         .clicked()
                                     {
                                         self.markdown.search_next();
+                                    }
+                                }
+                                if matches!(self.doc().surface, SurfaceKind::Diff) {
+                                    if let Some((position, total)) = self.diff.active_match() {
+                                        ui.label(
+                                            egui::RichText::new(format!("{position}/{total}"))
+                                                .size(11.0)
+                                                .color(palette.label_tertiary),
+                                        );
+                                        if IconButton::new(Icon::ChevronUp, "上一个匹配")
+                                            .size(ControlSize::Small)
+                                            .show(ui)
+                                            .clicked()
+                                        {
+                                            self.diff.prev_match();
+                                        }
+                                        if IconButton::new(Icon::ChevronDown, "下一个匹配")
+                                            .size(ControlSize::Small)
+                                            .show(ui)
+                                            .clicked()
+                                        {
+                                            self.diff.next_match();
+                                        }
+                                    }
+                                }
+                                if matches!(self.doc().surface, SurfaceKind::Code) {
+                                    if let Some((position, total)) = self.code.active_match() {
+                                        ui.label(
+                                            egui::RichText::new(format!("{position}/{total}"))
+                                                .size(11.0)
+                                                .color(palette.label_tertiary),
+                                        );
+                                        if IconButton::new(Icon::ChevronUp, "上一个匹配")
+                                            .size(ControlSize::Small)
+                                            .show(ui)
+                                            .clicked()
+                                        {
+                                            self.code.prev_match();
+                                        }
+                                        if IconButton::new(Icon::ChevronDown, "下一个匹配")
+                                            .size(ControlSize::Small)
+                                            .show(ui)
+                                            .clicked()
+                                        {
+                                            self.code.next_match();
+                                        }
                                     }
                                 }
                             }
@@ -617,8 +710,8 @@ impl Workbench {
 
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.add_space(8.0);
-                    Notice::warning("只读优先")
-                        .body("Office 与旧 IR 不自动覆盖原文件。")
+                    Notice::info("编辑需显式保存")
+                        .body("Office 编辑走引擎会话，不自动覆盖原文件；由宿主写回。")
                         .show(ui);
                 });
             });

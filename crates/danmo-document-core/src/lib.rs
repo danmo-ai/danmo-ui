@@ -197,8 +197,8 @@ impl DocumentCapabilities {
             },
             DocumentKind::Word | DocumentKind::Sheet | DocumentKind::Slides => Self {
                 read: true,
-                edit: false,
-                save: false,
+                edit: true,
+                save: true,
                 save_copy: true,
                 search: true,
                 selection: true,
@@ -250,7 +250,7 @@ impl SavePolicy {
     pub fn for_kind(kind: &DocumentKind) -> Self {
         match kind {
             DocumentKind::Markdown => Self::Editable,
-            DocumentKind::Word | DocumentKind::Sheet | DocumentKind::Slides => Self::SaveCopyOnly,
+            DocumentKind::Word | DocumentKind::Sheet | DocumentKind::Slides => Self::Editable,
             _ => Self::ReadOnly,
         }
     }
@@ -601,15 +601,16 @@ mod tests {
     }
 
     #[test]
-    fn markdown_is_editable_but_office_is_copy_only() {
+    fn office_surfaces_default_to_editable_code_stays_read_only() {
         assert_eq!(
             SavePolicy::for_kind(&DocumentKind::Markdown),
             SavePolicy::Editable
         );
         assert_eq!(
             SavePolicy::for_kind(&DocumentKind::Word),
-            SavePolicy::SaveCopyOnly
+            SavePolicy::Editable
         );
+        assert!(DocumentCapabilities::for_kind(&DocumentKind::Sheet).edit);
         assert_eq!(
             SavePolicy::for_kind(&DocumentKind::Pdf),
             SavePolicy::ReadOnly

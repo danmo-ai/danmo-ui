@@ -4,12 +4,13 @@ use egui::{Response, Ui};
 
 use danmo_ui_core::{Icon, Keybinding};
 
-use crate::{Button, ButtonVariant, ControlSize};
+use crate::{Button, ButtonVariant, ControlSize, IconButton};
 
 pub struct MenuButton<'a> {
     label: &'a str,
     icon: Option<Icon>,
     width: f32,
+    icon_only: bool,
 }
 
 impl<'a> MenuButton<'a> {
@@ -18,6 +19,7 @@ impl<'a> MenuButton<'a> {
             label,
             icon: None,
             width: 220.0,
+            icon_only: false,
         }
     }
 
@@ -31,14 +33,26 @@ impl<'a> MenuButton<'a> {
         self
     }
 
+    /// Draw only the icon; the label stays its accessible name and tooltip.
+    pub fn icon_only(mut self, icon_only: bool) -> Self {
+        self.icon_only = icon_only;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Response {
-        let mut button = Button::new(self.label)
-            .variant(ButtonVariant::Secondary)
-            .size(ControlSize::Small);
-        if let Some(icon) = self.icon {
-            button = button.icon(icon);
-        }
-        let response = button.show(ui);
+        let response = if self.icon_only {
+            IconButton::new(self.icon.unwrap_or(Icon::MoreHorizontal), self.label)
+                .size(ControlSize::Medium)
+                .show(ui)
+        } else {
+            let mut button = Button::new(self.label)
+                .variant(ButtonVariant::Secondary)
+                .size(ControlSize::Small);
+            if let Some(icon) = self.icon {
+                button = button.icon(icon);
+            }
+            button.show(ui)
+        };
         egui::Popup::menu(&response)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
             .show(|ui| {

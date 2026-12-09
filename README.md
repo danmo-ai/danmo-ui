@@ -43,12 +43,16 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 - 反馈组件：Badge、CountBadge、StatusDot、Notice、Progress、Spinner、Skeleton、Modal / Confirm、ToastHost
 - 文档 Surface：
   - Markdown：标题、正文、列表、引用、表格、代码块、任务列表、TOC、搜索高亮与上/下一个跳转、源码模式、本地图片；流式渲染（自动闭合未完成 fence + 光标）、diff fence、mermaid 基础 flowchart 自动布局、跨块文本选择；远程图片由 Host 注入 `ImageLoader`
-  - Code：行级虚拟化、行号、tree-sitter 语法着色、行选择、搜索、复制
-  - Diff：统一 / 分栏视图、行号、统计、tree-sitter 语法着色
+  - Code：行级虚拟化（变高换行也走同一套偏移）、行号、tree-sitter 语法着色、字符级选择（跨行）与行号栏整行选择、自动换行开关、搜索（匹配物化 + n/m 计数 + Enter / Shift+Enter 跳转）、复制、二进制与读取失败的空态
+  - Diff：统一 / 分栏视图、行号、统计、tree-sitter 语法着色；未修改段落按 20 行折叠（点击展开、双击全部、表头一键展开/折叠），替换行做词级高亮，] / [ 跳变更、j / k 移行、Esc 清除、⌘C 复制行；搜索与 Code 共用 n/m 跳转
   - PDF：纯 Rust 渲染（hayro）、连续滚动、缩放 / 适应宽度、缩略图、文本层搜索、几何选区、选区复制与命中高亮
-  - Word：段落 / 标题 / 加粗 / 列表 / 表格只读预览
-  - Sheet：共享字符串 / 内联字符串 / 数字 / 布尔 / 公式缓存值，虚拟网格与工作表切换
-  - Slides：标题与正文提取、缩略图、16:9 阅读画布
+  - Word：BetterOffice 排版与分页栅格化，逐页滚动预览、缩放、文本统计与复制；点选段落即可编辑，改完走引擎增量重排版
+  - Sheet：BetterOffice 打开并重算公式，单元格几何（列宽 / 行高 / 合并）来自引擎；双击（或再次点击）单元格就地编辑，公式栏可编辑，撤销 / 重做，脏状态与 `save_bytes`
+  - Slides：BetterOffice 解析与逐页栅格化，缩略图与阅读画布；功能区含选择 / 文本框 / 矩形 / 椭圆 / 圆角矩形 / 线条，拖拽即可画图形，另有加粗 / 斜体 / 下划线 / 对齐、撤销 / 重做与删除图形；选中形状后有 8 个手柄可拖动移动 / 缩放，方向键微移；双击文本框编辑文字
+  - 编辑入口：三个 Surface 都走 BetterOffice 的编辑会话（Yrs / change set），不经过 MCP 或 Agent；宿主决定何时写回
+  - 工具栏：三个 Surface 共用 `danmo_ui_egui::ribbon` 分组功能区（图标按钮 + 分组标题 + 分隔线），分组取自 BetterOffice 原生工具栏（历史记录 / 幻灯片 / 工具 / 字体 / 文本格式 / 形状格式 / 数字格式 / 颜色 / 对齐 / 插入）；Word 的插入与历史、以及幻灯片/表格尚未接入的项按原生位置保留并禁用
+  - 常用快捷键：三个 Surface 统一 ⌘Z / ⇧⌘Z（撤销 / 恢复，Word 引擎未暴露）、⌘C / ⌘V（复制 / 粘贴，表格为单元格文本，幻灯片为图形）、Delete 清除（表格清空单元格、幻灯片删除图形）；幻灯片另有 ⌘D 复制当前页、⌘B / ⌘I（文档加粗 / 倾斜）
+  - Office 引擎：DOCX / XLSX / PPTX 的解析、布局、公式计算与栅格化统一交给 [BetterOffice](https://betteroffice.dev)（Apache-2.0，纯 Rust），UI 只负责交互与呈现
 - 数据保护门：`SavePolicy`（Editable / SaveCopyOnly / ReadOnly）与 Effective Capabilities
 - 中文优先：系统 CJK 字体回退、符号字体回退、中文 IME 使用 egui 原生输入
 - 可访问性：可交互组件提供可访问名称，组件级 kittest 交互测试
@@ -56,7 +60,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 尚未进入本仓库的内容：
 
-- Word / Sheet / Slides 基础编辑（等待 WordCraft / GridCraft / DeckCraft 阶段）
+- Word / Sheet / Slides 基础编辑（在 BetterOffice 编辑会话之上接入，需先定 `SavePolicy` 写回与冲突策略）
 - Markdown 远程图片（本地图片已支持）
 - 完整字符级文本选择、LSP、多光标编辑
 - Windows / Linux 中文 IME 真机矩阵
@@ -72,20 +76,21 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 | `danmo-markdown` | Markdown 阅读 / 源码编辑 / TOC / 搜索 |
 | `danmo-code-view` | 虚拟化代码查看、tree-sitter 语法着色、统一 / 分栏 Diff |
 | `danmo-pdf` | 纯 Rust PDF 渲染、缩略图、缩放、文本层搜索与几何选区 |
-| `danmo-ooxml` | OOXML ZIP 包与 XML / 关系解析共享层 |
-| `danmo-word` | docx 只读 Surface（段落、标题、列表、表格） |
-| `danmo-sheet` | xlsx 只读虚拟网格与工作表 |
-| `danmo-slides` | pptx 只读幻灯片阅读画布 |
+| `danmo-webview` | 嵌入式 wry 子 WebView（地址栏、前进后退刷新），由 egui `EmbeddedView` 矩形驱动 |
+| `danmo-word` | docx 只读 Surface（BetterOffice 分页预览、缩放、文本复制） |
+| `danmo-sheet` | xlsx 只读虚拟网格与工作表（BetterOffice 公式重算） |
+| `danmo-slides` | pptx 只读幻灯片阅读画布（BetterOffice 栅格化） |
 | `danmo-ui` | Facade 与 prelude |
 | `component-gallery` | 组件画廊（示例应用） |
 | `document-workbench` | 文档工作台（示例应用） |
 | `web-demo` | 浏览器 / WebAssembly 组件演示 |
+| `webview-demo` | 原生窗口内的 wry WebView 示例（`cargo run -p webview-demo`） |
 
 依赖方向：产品 → `danmo-ui` → 各组件 crate。组件 crate 不依赖任何产品业务、数据库或 Agent 运行时。
 
 ## 快速开始
 
-要求 Rust **1.95+**（见 `rust-toolchain.toml`）。
+要求 Rust **1.100+**（见 `rust-toolchain.toml`）。Office 引擎的 `betteroffice-xlsx-render` 使用了 1.100 稳定的整数位运算 API，1.95 无法编译。
 
 ```bash
 cargo run -p component-gallery      # 组件画廊
@@ -97,6 +102,22 @@ cargo run -p document-workbench     # 文档工作台
 ```bash
 export DANMO_UI_CJK_FONT="/path/to/font.ttc#0"
 ```
+
+## 原生 WebView（可选）
+
+`danmo-webview` 用 [wry](https://github.com/tauri-apps/wry) 在窗口里嵌一个平台 WebView，位置来自 egui 的 `EmbeddedView` 矩形；宿主在 `App::output_hook` 里调用 `WebViewPanel::sync` 把它摆到矩形上。
+
+```bash
+cargo run -p webview-demo   # 原生窗口 + 地址栏 + 内联 HTML 示例
+```
+
+```rust
+let mut panel = WebViewPanel::new("https://betteroffice.dev");
+// update(): panel.show(ui);
+// output_hook(): panel.sync(frame_embedded_views, ctx, &output.platform_output);
+```
+
+Linux 构建需要系统 webkit2gtk 开发包；wasm 演示不使用该 crate。
 
 ## 浏览器演示（可选）
 

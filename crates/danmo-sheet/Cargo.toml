@@ -11,9 +11,8 @@ repository.workspace = true
 danmo-ui-core.workspace = true
 danmo-ui-egui.workspace = true
 danmo-document-core.workspace = true
-danmo-ooxml.workspace = true
+betteroffice-xlsx.workspace = true
 egui.workspace = true
-quick-xml.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true

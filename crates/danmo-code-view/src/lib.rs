@@ -15,7 +15,10 @@ use egui::{
 };
 use ropey::Rope;
 
-use danmo_document_core::{DocumentKind, DocumentMeta, DocumentView, EngineSnapshot};
+use danmo_document_core::{
+    DocumentError, DocumentErrorCode, DocumentKind, DocumentMeta, DocumentView, EngineSnapshot,
+    LoadState,
+};
 use danmo_ui_core::{TextRole, Theme};
 use danmo_ui_egui::ThemeExt;
 
@@ -45,9 +48,24 @@ pub struct CodeView {
     title: String,
     meta: DocumentMeta,
     search: String,
-    search_hits: usize,
+    /// Every match as (line, byte start, byte end), in line order.
+    matches: Vec<(usize, usize, usize)>,
+    active_match: Option<usize>,
+    state: LoadState,
+    /// The file is not text this surface can show; its size in bytes.
+    binary: Option<u64>,
     selected: Option<(usize, usize)>,
     anchor: Option<usize>,
+    /// Character-level selection: ((line, char), (line, char)).
+    text_selection: Option<((usize, usize), (usize, usize))>,
+    text_anchor: Option<(usize, usize)>,
+    /// Gutter drags select whole lines; this is their anchor.
+    line_anchor: Option<usize>,
+    wrap: bool,
+    /// Row heights and their prefix sums, for wrapped and unwrapped layouts.
+    heights: Vec<f32>,
+    offsets: Vec<f32>,
+    heights_width: f32,
     font_size: f32,
     show_gutter: bool,
     scroll_to_line: Option<usize>,
@@ -71,9 +89,19 @@ impl CodeView {
                 },
             ),
             search: String::new(),
-            search_hits: 0,
+            matches: Vec::new(),
+            active_match: None,
+            state: LoadState::Ready,
+            binary: None,
             selected: None,
             anchor: None,
+            text_selection: None,
+            text_anchor: None,
+            line_anchor: None,
+            wrap: false,
+            heights: Vec::new(),
+            offsets: Vec::new(),
+            heights_width: 0.0,
             font_size: 13.0,
             show_gutter: true,
             scroll_to_line: None,
@@ -85,32 +113,71 @@ impl CodeView {
         view
     }
 
-    pub fn from_path(path: impl AsRef<Path>) -> std::io::Result<Self> {
+    /// Opens a file for reading; a file that cannot be read, or is not text, becomes an
+    /// empty view that reports why through load_state or binary_size.
+    pub fn from_path(path: impl AsRef<Path>) -> Self {
         let path = path.as_ref();
-        let source = std::fs::read_to_string(path)?;
         let language = Language::from_path(path);
-        let mut view = Self::new(source, language);
-        view.title = path
+        let title = path
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("code")
             .to_owned();
-        view.meta = DocumentMeta::new(
-            view.title.clone(),
-            view.title.clone(),
-            DocumentKind::Code {
-                language: language.label().to_owned(),
-            },
-        )
-        .with_path(path);
-        Ok(view)
+        let kind = DocumentKind::Code {
+            language: language.label().to_owned(),
+        };
+        let mut view = Self::new(String::new(), language);
+        view.title = title.clone();
+        view.meta = DocumentMeta::new(title.clone(), title, kind).with_path(path);
+        match std::fs::read(path) {
+            Ok(bytes) => {
+                if is_binary(&bytes) {
+                    view.binary = Some(bytes.len() as u64);
+                } else {
+                    view.set_source(String::from_utf8_lossy(&bytes).into_owned());
+                }
+            }
+            Err(error) => {
+                view.state = LoadState::Failed(DocumentError::new(
+                    match error.kind() {
+                        std::io::ErrorKind::NotFound => DocumentErrorCode::NotFound,
+                        std::io::ErrorKind::PermissionDenied => DocumentErrorCode::PermissionDenied,
+                        _ => DocumentErrorCode::Io,
+                    },
+                    error.to_string(),
+                ));
+            }
+        }
+        view
+    }
+
+    /// How the file is doing: ready, or why it could not be opened.
+    pub fn load_state(&self) -> &LoadState {
+        &self.state
+    }
+
+    /// The size of a file this surface will not render as text.
+    pub fn binary_size(&self) -> Option<u64> {
+        self.binary
+    }
+
+    /// Set the state a host's asynchronous loader reached.
+    pub fn set_load_state(&mut self, state: LoadState) {
+        self.state = state;
     }
 
     pub fn set_source(&mut self, source: impl Into<String>) {
         self.rope = Rope::from_str(&source.into());
         self.selected = None;
         self.anchor = None;
+        self.text_selection = None;
+        self.text_anchor = None;
         self.refresh();
+    }
+
+    /// The character-level selection, if any.
+    pub fn text_selection(&self) -> Option<((usize, usize), (usize, usize))> {
+        self.text_selection
     }
 
     pub fn source(&self) -> String {
@@ -147,19 +214,90 @@ impl CodeView {
         self
     }
 
+    /// Wrap long lines to the view's width instead of scrolling horizontally.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+
+    pub fn set_wrap(&mut self, wrap: bool) {
+        if self.wrap != wrap {
+            self.wrap = wrap;
+            self.heights.clear();
+            self.offsets.clear();
+            self.heights_width = 0.0;
+        }
+    }
+
+    pub fn is_wrapped(&self) -> bool {
+        self.wrap
+    }
+
     pub fn line_count(&self) -> usize {
         self.line_count
     }
 
+    /// Materialize every match so the view can count and step through them.
     pub fn set_search(&mut self, query: impl Into<String>) {
         self.search = query.into();
-        self.search_hits = if self.search.is_empty() {
-            0
-        } else {
-            (0..self.line_count)
-                .map(|index| self.line_ranges(index).len())
-                .sum()
+        self.matches.clear();
+        self.active_match = None;
+        if self.search.is_empty() {
+            return;
+        }
+        for index in 0..self.line_count {
+            let line = self.line_text(index);
+            for (start, end) in find_ranges(&line, &self.search) {
+                self.matches.push((index, start, end));
+            }
+        }
+        self.active_match = (!self.matches.is_empty()).then_some(0);
+    }
+
+    /// The active match as (1-based position, total).
+    pub fn active_match(&self) -> Option<(usize, usize)> {
+        self.active_match
+            .map(|index| (index + 1, self.matches.len()))
+    }
+
+    /// The line of the active match.
+    pub fn active_match_line(&self) -> Option<usize> {
+        self.matches
+            .get(self.active_match?)
+            .map(|matched| matched.0)
+    }
+
+    /// Step to the next match and scroll it into view; returns its line.
+    pub fn next_match(&mut self) -> Option<usize> {
+        self.step_match(true)
+    }
+
+    /// Step to the previous match and scroll it into view; returns its line.
+    pub fn prev_match(&mut self) -> Option<usize> {
+        self.step_match(false)
+    }
+
+    fn step_match(&mut self, forward: bool) -> Option<usize> {
+        if self.matches.is_empty() {
+            return None;
+        }
+        let len = self.matches.len();
+        let next = match self.active_match {
+            Some(index) if forward => (index + 1) % len,
+            Some(index) => (index + len - 1) % len,
+            None => 0,
         };
+        self.active_match = Some(next);
+        let line = self.matches[next].0;
+        self.scroll_to_line(line);
+        Some(line)
+    }
+
+    /// Drop the query and its matches.
+    pub fn clear_search(&mut self) {
+        self.search.clear();
+        self.matches.clear();
+        self.active_match = None;
     }
 
     pub fn search(&self) -> &str {
@@ -167,7 +305,7 @@ impl CodeView {
     }
 
     pub fn search_hits(&self) -> usize {
-        self.search_hits
+        self.matches.len()
     }
 
     pub fn scroll_to_line(&mut self, line: usize) {
@@ -179,6 +317,29 @@ impl CodeView {
     }
 
     pub fn selected_text(&self) -> Option<String> {
+        if let Some(((start_line, start_char), (end_line, end_char))) = self.text_selection {
+            let ((start_line, start_char), (end_line, end_char)) =
+                if (start_line, start_char) <= (end_line, end_char) {
+                    ((start_line, start_char), (end_line, end_char))
+                } else {
+                    ((end_line, end_char), (start_line, start_char))
+                };
+            let mut text = String::new();
+            for index in start_line..=end_line.min(self.line_count.saturating_sub(1)) {
+                let line = self.rope.line(index).to_string();
+                let chars: Vec<char> = line.chars().collect();
+                let from = if index == start_line { start_char } else { 0 };
+                let to = if index == end_line {
+                    end_char.min(chars.len())
+                } else {
+                    chars.len()
+                };
+                if from < to {
+                    text.extend(&chars[from..to]);
+                }
+            }
+            return Some(text);
+        }
         let (start, end) = self.selected?;
         let mut text = String::new();
         for index in start..=end.min(self.line_count.saturating_sub(1)) {
@@ -199,6 +360,28 @@ impl CodeView {
         }
     }
 
+    /// The character range the selection covers on one line.
+    fn selection_on_line(&self, index: usize) -> Option<(usize, usize)> {
+        let ((start_line, start_char), (end_line, end_char)) = self.text_selection?;
+        let ((start_line, start_char), (end_line, end_char)) =
+            if (start_line, start_char) <= (end_line, end_char) {
+                ((start_line, start_char), (end_line, end_char))
+            } else {
+                ((end_line, end_char), (start_line, start_char))
+            };
+        if index < start_line || index > end_line {
+            return None;
+        }
+        let chars = self.line_text(index).chars().count();
+        let start = if index == start_line { start_char } else { 0 };
+        let end = if index == end_line {
+            end_char.min(chars)
+        } else {
+            chars
+        };
+        (start < end).then_some((start, end))
+    }
+
     fn line_text(&self, index: usize) -> String {
         if index >= self.line_count {
             return String::new();
@@ -211,15 +394,29 @@ impl CodeView {
             .to_owned()
     }
 
-    fn line_ranges(&self, index: usize) -> Vec<(usize, usize)> {
-        if self.search.is_empty() {
-            return Vec::new();
-        }
-        let line = self.line_text(index);
-        find_ranges(&line, &self.search)
+    /// The materialized matches on one line.
+    fn line_matches(&self, index: usize) -> Vec<(usize, usize)> {
+        self.matches
+            .iter()
+            .filter(|(line, _, _)| *line == index)
+            .map(|(_, start, end)| (*start, *end))
+            .collect()
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
+        if let Some(size) = self.binary {
+            let description = format!("{} · 不支持文本预览", file_size(size));
+            danmo_ui_egui::EmptyState::new(danmo_ui_core::Icon::File, "二进制文件")
+                .description(&description)
+                .show(ui);
+            return;
+        }
+        if let LoadState::Failed(error) = &self.state {
+            danmo_ui_egui::EmptyState::new(danmo_ui_core::Icon::Alert, "无法打开文件")
+                .description(&error.message)
+                .show(ui);
+            return;
+        }
         let theme = ui.danmo_theme();
         let font = FontId::monospace(self.font_size);
         let color = theme.palette.label_secondary;
@@ -236,9 +433,18 @@ impl CodeView {
         } else {
             0.0
         };
-        let total_w = (gutter_w + self.max_columns * char_w + 40.0).max(ui.available_width());
-        let total_h = self.line_count.max(1) as f32 * row_h;
-
+        let text_width = if self.wrap {
+            (ui.available_width() - gutter_w - 20.0).max(120.0)
+        } else {
+            f32::INFINITY
+        };
+        self.ensure_metrics(ui, &font, &color, text_width, row_h);
+        let total_w = if self.wrap {
+            ui.available_width()
+        } else {
+            (gutter_w + self.max_columns * char_w + 40.0).max(ui.available_width())
+        };
+        let total_h = self.offsets.last().copied().unwrap_or(row_h).max(row_h);
         let mut copy_requested = false;
 
         ScrollArea::both()
@@ -247,30 +453,74 @@ impl CodeView {
             .show_viewport(ui, |ui, viewport| {
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::click_and_drag());
+                let text_x = rect.left() + gutter_w + 10.0;
 
                 if response.clicked() || response.drag_started() {
                     if let Some(pos) = response.interact_pointer_pos() {
-                        let line = line_at(pos, rect, row_h, self.line_count);
-                        self.anchor = Some(line);
-                        self.selected = Some((line, line));
+                        let line = self.line_at(pos.y, rect.top());
+                        if pos.x < rect.left() + gutter_w {
+                            self.line_anchor = Some(line);
+                            self.selected = Some((line, line));
+                            self.text_selection = None;
+                            self.text_anchor = None;
+                        } else {
+                            let shift = ui.input(|input| input.modifiers.shift);
+                            let character = self.char_at(
+                                &theme,
+                                &ui.painter().clone(),
+                                line,
+                                pos.x - text_x,
+                                pos.y - (rect.top() + self.offsets[line]),
+                                &font,
+                                row_h,
+                                text_width,
+                            );
+                            let anchor = if shift {
+                                self.text_anchor.unwrap_or((line, character))
+                            } else {
+                                (line, character)
+                            };
+                            self.text_anchor = Some(anchor);
+                            self.text_selection = Some((anchor, (line, character)));
+                            self.selected = Some((line, line));
+                        }
                     }
                 } else if response.dragged() {
-                    if let (Some(pos), Some(anchor)) =
-                        (response.interact_pointer_pos(), self.anchor)
-                    {
-                        let line = line_at(pos, rect, row_h, self.line_count);
-                        self.selected = Some((anchor.min(line), anchor.max(line)));
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        let line = self.line_at(pos.y, rect.top());
+                        if let Some(anchor) = self.line_anchor {
+                            if pos.x < rect.left() + gutter_w {
+                                self.selected = Some((anchor.min(line), anchor.max(line)));
+                                self.text_selection = None;
+                            }
+                        } else if let (Some(anchor), false) =
+                            (self.text_anchor, pos.x < rect.left() + gutter_w)
+                        {
+                            let character = self.char_at(
+                                &theme,
+                                &ui.painter().clone(),
+                                line,
+                                pos.x - text_x,
+                                pos.y - (rect.top() + self.offsets[line]),
+                                &font,
+                                row_h,
+                                text_width,
+                            );
+                            self.text_selection = Some((anchor, (line, character)));
+                            let lines = (anchor.0, line);
+                            self.selected = Some((lines.0.min(lines.1), lines.0.max(lines.1)));
+                        }
                     }
                 }
 
                 if response.hovered()
                     && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::C))
                 {
-                    copy_requested = self.selected.is_some();
+                    copy_requested = self.selected.is_some() || self.text_selection.is_some();
                 }
 
-                let first = (viewport.min.y / row_h).floor().max(0.0) as usize;
-                let last = ((viewport.max.y / row_h).ceil() as usize).min(self.line_count);
+                let first = self.line_at(viewport.min.y, rect.top());
+                let last = (self.line_at(viewport.max.y, rect.top()) + 1).min(self.line_count);
                 let painter = ui.painter().with_clip_rect(ui.clip_rect());
 
                 if gutter_w > 0.0 {
@@ -291,13 +541,14 @@ impl CodeView {
                 let hover_line = ui
                     .input(|input| input.pointer.hover_pos())
                     .filter(|pos| rect.contains(*pos))
-                    .map(|pos| line_at(pos, rect, row_h, self.line_count));
+                    .map(|pos| self.line_at(pos.y, rect.top()));
 
                 for index in first..last {
-                    let top = rect.top() + index as f32 * row_h;
+                    let top = rect.top() + self.offsets[index];
+                    let height = self.heights[index];
                     let row = Rect::from_min_size(
                         egui::Pos2::new(rect.left(), top),
-                        Vec2::new(rect.width(), row_h),
+                        Vec2::new(rect.width(), height),
                     );
                     if self
                         .selected
@@ -340,29 +591,55 @@ impl CodeView {
                         );
                     }
 
-                    let text_x = rect.left() + gutter_w + 10.0;
+                    let matches = self.line_matches(index);
+                    let active = self
+                        .active_match
+                        .and_then(|active| self.matches.get(active))
+                        .filter(|(line, _, _)| *line == index)
+                        .map(|(_, start, end)| (*start, *end));
                     let job = line_job(
                         &theme,
                         &self.line_text(index),
                         self.highlights.tokens(index),
                         font.clone(),
                         row_h,
-                        &self.line_ranges(index),
+                        &Overlays {
+                            emphasis: None,
+                            emphasis_color: Color32::TRANSPARENT,
+                            search: &matches,
+                            active,
+                        },
+                        if self.wrap { Some(text_width) } else { None },
                     );
                     let galley = painter.layout_job(job);
-                    painter.galley(
-                        egui::Pos2::new(text_x, top + (row_h - galley.size().y) / 2.0),
-                        galley,
-                        color,
-                    );
+                    if let Some((start, end)) = self.selection_on_line(index) {
+                        let from = galley.pos_from_cursor(egui::text::CCursor::new(start));
+                        let to = galley.pos_from_cursor(egui::text::CCursor::new(end));
+                        let selection = egui::Rect::from_min_max(
+                            egui::Pos2::new(text_x + from.min.x, top + from.min.y),
+                            egui::Pos2::new(text_x + to.max.x, top + to.max.y),
+                        );
+                        painter.rect_filled(
+                            selection,
+                            egui::CornerRadius::ZERO,
+                            theme.palette.accent_tint,
+                        );
+                    }
+                    let text_top = if galley.size().y > row_h + 0.5 {
+                        top
+                    } else {
+                        top + (row_h - galley.size().y) / 2.0
+                    };
+                    painter.galley(egui::Pos2::new(text_x, text_top), galley, color);
                 }
 
                 if let Some(line) = self.scroll_to_line.take() {
-                    let y = rect.top() + line as f32 * row_h;
+                    let line = line.min(self.line_count.saturating_sub(1));
+                    let top = rect.top() + self.offsets[line];
                     ui.scroll_to_rect(
                         Rect::from_min_size(
-                            egui::Pos2::new(rect.left(), y),
-                            Vec2::new(rect.width(), row_h),
+                            egui::Pos2::new(rect.left(), top),
+                            Vec2::new(rect.width(), self.heights[line]),
                         ),
                         Some(Align::TOP),
                     );
@@ -379,6 +656,99 @@ impl CodeView {
                 ui.ctx().copy_text(text);
             }
         }
+    }
+
+    /// Measure every line, once per width, so wrapped rows virtualize by offset.
+    fn ensure_metrics(
+        &mut self,
+        ui: &mut Ui,
+        font: &FontId,
+        color: &Color32,
+        width: f32,
+        row_h: f32,
+    ) {
+        let wanted = if self.wrap { width } else { -1.0 };
+        if self.offsets.len() == self.line_count + 1 && self.heights_width == wanted {
+            return;
+        }
+        let theme = ui.danmo_theme();
+        let painter = ui.painter().clone();
+        self.heights.clear();
+        self.offsets.clear();
+        let mut offset = 0.0;
+        self.heights.reserve(self.line_count);
+        self.offsets.reserve(self.line_count + 1);
+        self.offsets.push(0.0);
+        for index in 0..self.line_count {
+            let height = if self.wrap {
+                let job = line_job(
+                    &theme,
+                    &self.line_text(index),
+                    self.highlights.tokens(index),
+                    font.clone(),
+                    row_h,
+                    &Overlays::default(),
+                    Some(width),
+                );
+                painter.layout_job(job).size().y.max(row_h)
+            } else {
+                row_h
+            };
+            self.heights.push(height);
+            offset += height;
+            self.offsets.push(offset);
+        }
+        self.heights_width = wanted;
+        let _ = color;
+    }
+
+    /// The line a viewport y falls on, by the measured offsets.
+    fn line_at(&self, y: f32, top: f32) -> usize {
+        if self.line_count == 0 {
+            return 0;
+        }
+        let y = (y - top).max(0.0);
+        let mut low = 0usize;
+        let mut high = self.line_count;
+        while low + 1 < high {
+            let mid = low + (high - low) / 2;
+            if self.offsets.get(mid).copied().unwrap_or(0.0) <= y {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        low
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn char_at(
+        &self,
+        theme: &Theme,
+        painter: &egui::Painter,
+        line: usize,
+        x: f32,
+        y: f32,
+        font: &FontId,
+        row_h: f32,
+        width: f32,
+    ) -> usize {
+        let text = self.line_text(line);
+        if text.is_empty() {
+            return 0;
+        }
+        let job = line_job(
+            theme,
+            &text,
+            self.highlights.tokens(line),
+            font.clone(),
+            row_h,
+            &Overlays::default(),
+            if self.wrap { Some(width) } else { None },
+        );
+        let galley = painter.layout_job(job);
+        let cursor = galley.cursor_from_pos(egui::Vec2::new(x.max(0.0), y.max(0.0)));
+        usize::from(cursor.index).min(text.chars().count())
     }
 }
 
@@ -402,9 +772,29 @@ impl DocumentView for CodeView {
     }
 }
 
-fn line_at(pos: egui::Pos2, rect: Rect, row_h: f32, line_count: usize) -> usize {
-    let line = ((pos.y - rect.top()) / row_h).floor();
-    line.clamp(0.0, line_count.saturating_sub(1) as f32) as usize
+fn file_size(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = KB * 1024;
+    if bytes >= MB {
+        format!("{:.1} MB", bytes as f64 / MB as f64)
+    } else if bytes >= KB {
+        format!("{:.1} KB", bytes as f64 / KB as f64)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// A file this surface should not render as text: NUL bytes, or mostly control bytes.
+fn is_binary(bytes: &[u8]) -> bool {
+    let sample = &bytes[..bytes.len().min(8192)];
+    if sample.contains(&0) {
+        return true;
+    }
+    let control = sample
+        .iter()
+        .filter(|byte| !matches!(byte, b'\n' | b'\r' | b'\t') && (**byte < 0x20))
+        .count();
+    control * 10 > sample.len()
 }
 
 fn visual_width(line: &str) -> f32 {
@@ -426,21 +816,30 @@ fn is_wide(ch: char) -> bool {
     )
 }
 
+/// Background marks one line carries: the changed words of a diff row, and search hits.
+#[derive(Default)]
+pub(crate) struct Overlays<'a> {
+    pub emphasis: Option<(usize, usize)>,
+    pub emphasis_color: Color32,
+    pub search: &'a [(usize, usize)],
+    pub active: Option<(usize, usize)>,
+}
+
 pub(crate) fn line_job(
     theme: &Theme,
     line: &str,
     tokens: &[crate::syntax::Token],
     font: FontId,
     row_h: f32,
-    search: &[(usize, usize)],
+    overlays: &Overlays<'_>,
+    wrap: Option<f32>,
 ) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
-    job.wrap.max_width = f32::INFINITY;
+    job.wrap.max_width = wrap.unwrap_or(f32::INFINITY);
+    let marks = marks(theme, line.len(), overlays);
 
     let mut push = |start: usize, end: usize, color: Color32| {
-        append_segment(
-            &mut job, line, start, end, color, search, theme, &font, row_h,
-        );
+        append_segment(&mut job, line, start, end, color, &marks, &font, row_h);
     };
 
     let mut cursor = 0;
@@ -462,6 +861,64 @@ pub(crate) fn line_job(
     job
 }
 
+/// Non-overlapping (start, end, background, foreground) marks for one line.
+fn marks(
+    theme: &Theme,
+    len: usize,
+    overlays: &Overlays<'_>,
+) -> Vec<(usize, usize, Color32, Color32)> {
+    let mut marks = Vec::new();
+    if let Some((start, end)) = overlays.emphasis {
+        let (start, end) = (start.min(len), end.min(len));
+        if start < end {
+            let mut pieces = vec![(start, end)];
+            for (search_start, search_end) in overlays.search {
+                pieces = pieces
+                    .into_iter()
+                    .flat_map(|(from, to)| subtract(from, to, *search_start, *search_end))
+                    .collect();
+            }
+            for (from, to) in pieces {
+                marks.push((
+                    from,
+                    to,
+                    overlays.emphasis_color,
+                    theme.palette.label_primary,
+                ));
+            }
+        }
+    }
+    for (start, end) in overlays.search {
+        let (start, end) = (start.min(&len).to_owned(), end.min(&len).to_owned());
+        if start < end {
+            let active = overlays.active == Some((start, end));
+            let (background, foreground) = if active {
+                (theme.palette.accent, theme.palette.bg_base)
+            } else {
+                (theme.palette.warning_surface, theme.palette.label_primary)
+            };
+            marks.push((start, end, background, foreground));
+        }
+    }
+    marks.sort_by_key(|mark| mark.0);
+    marks
+}
+
+/// `[from, to)` without `[cut_from, cut_to)`.
+fn subtract(from: usize, to: usize, cut_from: usize, cut_to: usize) -> Vec<(usize, usize)> {
+    if cut_to <= from || cut_from >= to {
+        return vec![(from, to)];
+    }
+    let mut pieces = Vec::new();
+    if cut_from > from {
+        pieces.push((from, cut_from.min(to)));
+    }
+    if cut_to < to {
+        pieces.push((cut_to.max(from), to));
+    }
+    pieces
+}
+
 #[allow(clippy::too_many_arguments)]
 fn append_segment(
     job: &mut egui::text::LayoutJob,
@@ -469,8 +926,7 @@ fn append_segment(
     start: usize,
     end: usize,
     color: Color32,
-    search: &[(usize, usize)],
-    theme: &Theme,
+    marks: &[(usize, usize, Color32, Color32)],
     font: &FontId,
     row_h: f32,
 ) {
@@ -484,20 +940,20 @@ fn append_segment(
         ..Default::default()
     };
     let mut cursor = start;
-    for (range_start, range_end) in search {
-        let match_start = (*range_start).max(start);
-        let match_end = (*range_end).min(end);
-        if match_start >= match_end {
+    for (mark_start, mark_end, background, foreground) in marks {
+        let from = (*mark_start).max(start);
+        let to = (*mark_end).min(end);
+        if from >= to {
             continue;
         }
-        if match_start > cursor {
-            job.append(&line[cursor..match_start], 0.0, format.clone());
+        if from > cursor {
+            job.append(&line[cursor..from], 0.0, format.clone());
         }
         let mut highlight = format.clone();
-        highlight.background = theme.palette.warning_surface;
-        highlight.color = theme.palette.label_primary;
-        job.append(&line[match_start..match_end], 0.0, highlight);
-        cursor = match_end;
+        highlight.background = *background;
+        highlight.color = *foreground;
+        job.append(&line[from..to], 0.0, highlight);
+        cursor = to;
     }
     if cursor < end {
         job.append(&line[cursor..end], 0.0, format);
@@ -505,7 +961,7 @@ fn append_segment(
 }
 
 /// Find byte ranges in a segment using absolute search ranges for the line.
-fn find_ranges(haystack: &str, needle: &str) -> Vec<(usize, usize)> {
+pub(crate) fn find_ranges(haystack: &str, needle: &str) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
     if needle.is_empty() || haystack.is_empty() {
         return ranges;
@@ -571,9 +1027,37 @@ mod tests {
     }
 
     #[test]
+    fn character_selection_copies_a_slice() {
+        let mut view = CodeView::new("hello world\nsecond\n", Language::Plain);
+        view.text_selection = Some(((0, 6), (0, 11)));
+        assert_eq!(view.selected_text().unwrap(), "world");
+        view.text_selection = Some(((0, 9), (1, 3)));
+        assert_eq!(view.selected_text().unwrap(), "ld\nsec");
+    }
+
+    #[test]
     fn search_hits_count_all_lines() {
         let mut view = CodeView::new("alpha\nbeta alpha\n", Language::Plain);
         view.set_search("alpha");
         assert_eq!(view.search_hits(), 2);
+    }
+
+    #[test]
+    fn search_matches_materialize_and_step() {
+        let mut view = CodeView::new("alpha beta\nalpha gamma\n", Language::Plain);
+        view.set_search("alpha");
+        assert_eq!(view.active_match(), Some((1, 2)));
+        assert_eq!(view.next_match(), Some(1));
+        assert_eq!(view.active_match(), Some((2, 2)));
+        assert_eq!(view.prev_match(), Some(0));
+        view.clear_search();
+        assert_eq!(view.search_hits(), 0);
+        assert_eq!(view.active_match(), None);
+    }
+
+    #[test]
+    fn binary_files_are_detected() {
+        assert!(is_binary(b"\x00\x01\x02"));
+        assert!(!is_binary(b"fn main() {}\n"));
     }
 }

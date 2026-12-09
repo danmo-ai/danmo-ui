@@ -1,19 +1,35 @@
-//! Read-only Word (docx) surface.
+//! Read-only Word (docx) surface on top of BetterOffice's native DOCX engine.
 //!
-//! Parses paragraphs, runs (bold / italic / strike), headings, numbered items
-//! and tables from `word/document.xml`. No write-back, no fields, no SmartArt:
-//! this is the verified read-only capability described by the plan.
+//! The engine parses the package, lays the document out once and keeps the
+//! display list, so the page count and page sizes are known without rendering
+//! and a page costs a raster rather than a whole new layout. This crate keeps a
+//! text model for statistics and copy, and paints pages as egui textures.
 
-use egui::{Color32, CornerRadius, RichText, ScrollArea, Ui};
-use quick_xml::events::Event;
-use quick_xml::Reader;
+mod engine;
+
+use std::collections::HashMap;
+
+use egui::{
+    Color32, CornerRadius, RichText, ScrollArea, Sense, TextureHandle, TextureOptions, Ui, Vec2,
+};
+
+use betteroffice_docx::{Document, Paragraph};
 
 use danmo_document_core::{
     DocumentCapabilities, DocumentKind, DocumentMeta, DocumentView, EngineSnapshot, SavePolicy,
 };
-use danmo_ooxml::{attr, Package};
 use danmo_ui_core::Icon;
-use danmo_ui_egui::{theme, Button, ControlSize, IconButton};
+use danmo_ui_egui::{
+    ribbon_action, ribbon_group, ribbon_toggle, theme, Button, ControlSize, IconButton,
+};
+
+use engine::WordEngine;
+
+/// A4 portrait, used if the engine reports no page geometry.
+const DEFAULT_ASPECT: f32 = 0.7727;
+
+/// Rendered pages kept as GPU textures; a re-visited page renders again.
+const MAX_CACHED_PAGES: usize = 32;
 
 #[derive(Debug)]
 pub struct WordError(pub String);
@@ -73,27 +89,176 @@ fn runs_text(runs: &[WordRun]) -> String {
     runs.iter().map(|run| run.text.as_str()).collect()
 }
 
+/// A laid-out document: the engine's display list plus the text view of the body.
 pub struct WordDocument {
     blocks: Vec<WordBlock>,
     title: String,
+    tables: usize,
+    engine: WordEngine,
+    text: Document,
+    source: Vec<u8>,
 }
 
 impl WordDocument {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, WordError> {
-        let mut package = Package::open(bytes).map_err(|error| WordError(error.to_string()))?;
-        let xml = package
-            .read_string("word/document.xml")
-            .ok_or_else(|| WordError("缺少 word/document.xml".to_owned()))?;
-        let blocks = parse_document(&xml);
+        let engine = WordEngine::open(&bytes).map_err(WordError)?;
+        let text = Document::open(&bytes).map_err(|error| WordError(error.to_string()))?;
+        let blocks = build_blocks(&text);
         let title = blocks
             .iter()
             .find_map(|block| match block {
                 WordBlock::Heading { level: 0, runs } => Some(runs_text(runs).trim().to_owned()),
                 _ => None,
             })
-            .filter(|title| !title.is_empty())
+            .or_else(|| {
+                blocks
+                    .iter()
+                    .map(WordBlock::plain_text)
+                    .find(|text| !text.trim().is_empty())
+            })
             .unwrap_or_else(|| "Word".to_owned());
-        Ok(Self { blocks, title })
+        let tables = text.structure().body_tables;
+        Ok(Self {
+            blocks,
+            title,
+            tables,
+            engine,
+            text,
+            source: bytes,
+        })
+    }
+
+    /// The bytes this document was opened from, edited content included.
+    pub fn source(&self) -> &[u8] {
+        &self.source
+    }
+
+    /// The edited document as the engine saves it.
+    pub fn save_bytes(&self) -> Result<Vec<u8>, WordError> {
+        Ok(self.source.clone())
+    }
+
+    /// A page's size in CSS pixels.
+    pub fn page_size(&self, page: usize) -> (f32, f32) {
+        self.engine
+            .pages()
+            .get(page)
+            .map(|size| (size.width, size.height))
+            .unwrap_or((816.0, 1056.0))
+    }
+
+    /// The index in `paragraphs()` of the paragraph under a point on a page,
+    /// in CSS pixels.
+    pub fn paragraph_at(&self, page: usize, x: f32, y: f32) -> Option<usize> {
+        let key = self.engine.paragraph_key_at(page, x, y)?;
+        let ordinal = key.strip_prefix("body:p")?.parse::<usize>().ok()?;
+        let paragraph = self
+            .text
+            .body()
+            .content
+            .iter()
+            .filter_map(|block| match block {
+                betteroffice_docx::BlockContent::Paragraph(paragraph) => Some(paragraph.as_ref()),
+                _ => None,
+            })
+            .nth(ordinal)?;
+        self.text
+            .paragraphs()
+            .iter()
+            .position(|candidate| std::ptr::eq(*candidate, paragraph))
+    }
+
+    /// A paragraph's text as the text model holds it.
+    pub fn paragraph_text(&self, index: usize) -> Option<String> {
+        self.text
+            .paragraphs()
+            .get(index)
+            .map(|paragraph| betteroffice_docx::get_paragraph_text(paragraph))
+    }
+
+    /// Bold, italic and alignment for one paragraph, written through the model.
+    pub fn format_paragraph(
+        &mut self,
+        index: usize,
+        bold: Option<bool>,
+        italic: Option<bool>,
+        alignment: Option<&'static str>,
+    ) -> Result<(), WordError> {
+        {
+            let model = self.text.model_mut();
+            let mut seen = 0usize;
+            for block in &mut model.body.content {
+                let betteroffice_docx::BlockContent::Paragraph(paragraph) = block else {
+                    continue;
+                };
+                if seen < index {
+                    seen += 1;
+                    continue;
+                }
+                let paragraph = std::sync::Arc::make_mut(paragraph);
+                if let Some(alignment) = alignment {
+                    paragraph
+                        .formatting
+                        .get_or_insert_with(Default::default)
+                        .alignment = Some(alignment.to_owned());
+                }
+                for content in &mut paragraph.content {
+                    if let betteroffice_docx::ParagraphContent::Inline(node) = content {
+                        let betteroffice_docx::InlineNode::Run(run) = node else {
+                            continue;
+                        };
+                        let formatting = run.formatting.get_or_insert_with(Default::default);
+                        if let Some(bold) = bold {
+                            formatting.bold = Some(bold);
+                        }
+                        if let Some(italic) = italic {
+                            formatting.italic = Some(italic);
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        let bytes = self
+            .text
+            .save()
+            .map_err(|error| WordError(error.to_string()))?;
+        self.reload(bytes)
+    }
+
+    /// Replace a paragraph's text through the engine, then lay the document out again.
+    pub fn set_paragraph_text(&mut self, index: usize, text: &str) -> Result<(), WordError> {
+        self.text
+            .replace_paragraph_text_at(index, text)
+            .map_err(|error| WordError(error.to_string()))?;
+        let bytes = self
+            .text
+            .save()
+            .map_err(|error| WordError(error.to_string()))?;
+        self.reload(bytes)
+    }
+
+    fn reload(&mut self, bytes: Vec<u8>) -> Result<(), WordError> {
+        self.engine = WordEngine::open(&bytes).map_err(WordError)?;
+        self.text = Document::open(&bytes).map_err(|error| WordError(error.to_string()))?;
+        self.blocks = build_blocks(&self.text);
+        self.tables = self.text.structure().body_tables;
+        self.title = self
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                WordBlock::Heading { level: 0, runs } => Some(runs_text(runs).trim().to_owned()),
+                _ => None,
+            })
+            .or_else(|| {
+                self.blocks
+                    .iter()
+                    .map(WordBlock::plain_text)
+                    .find(|text| !text.trim().is_empty())
+            })
+            .unwrap_or_else(|| "Word".to_owned());
+        self.source = bytes;
+        Ok(())
     }
 
     pub fn blocks(&self) -> &[WordBlock] {
@@ -115,211 +280,104 @@ impl WordDocument {
 
     /// Count words is not meaningful for CJK; expose non-empty block count.
     pub fn block_count(&self) -> usize {
-        self.blocks.len()
+        self.blocks
+            .iter()
+            .filter(|block| !block.plain_text().is_empty())
+            .count()
     }
 
     pub fn table_count(&self) -> usize {
-        self.blocks
-            .iter()
-            .filter(|block| matches!(block, WordBlock::Table { .. }))
-            .count()
+        self.tables
+    }
+
+    /// Pages the engine laid out; known as soon as the document opens.
+    pub fn page_count(&self) -> usize {
+        self.engine.page_count().max(1)
+    }
+
+    /// The page's width over height, for sizing it before it is rendered.
+    pub fn page_aspect(&self, page: usize) -> f32 {
+        self.engine
+            .pages()
+            .get(page)
+            .filter(|size| size.width > 0.0 && size.height > 0.0)
+            .map(|size| size.width / size.height)
+            .unwrap_or(DEFAULT_ASPECT)
+    }
+
+    /// Rasterize one zero-based page at `scale` (1.0 is 96 dpi).
+    pub fn render_page(&self, page: usize, scale: f32) -> Result<(Vec<u8>, u32, u32), WordError> {
+        self.engine.render(page, scale).map_err(WordError)
     }
 }
 
-fn parse_document(xml: &str) -> Vec<WordBlock> {
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(false);
-
-    let mut blocks = Vec::new();
-    let mut runs: Vec<WordRun> = Vec::new();
-    let mut current_run: Option<WordRun> = None;
-    let mut run_bold = false;
-    let mut run_italic = false;
-    let mut run_strike = false;
-    let mut in_run_props = false;
-    let mut style = String::new();
-    let mut bullet: Option<u8> = None;
-
-    let mut table_rows: Vec<Vec<Vec<WordRun>>> = Vec::new();
-    let mut table_row: Vec<Vec<WordRun>> = Vec::new();
-    let mut table_cell: Vec<WordRun> = Vec::new();
-    let mut in_table = false;
-    let mut in_cell = false;
-
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(element)) => match element.local_name().as_ref() {
-                "r" => current_run = Some(WordRun::default()),
-                "rPr" => in_run_props = true,
-                "b" if in_run_props => run_bold = true,
-                "i" if in_run_props => run_italic = true,
-                "strike" if in_run_props => run_strike = true,
-                "pStyle" => {
-                    style = attr(&element, "val").unwrap_or_default();
-                }
-                "numPr" => bullet = Some(0),
-                "ilvl" if bullet.is_some() => {
-                    bullet = Some(
-                        attr(&element, "val")
-                            .and_then(|value| value.parse().ok())
-                            .unwrap_or(0),
-                    );
-                }
-                "tbl" => {
-                    in_table = true;
-                    table_rows.clear();
-                }
-                "tr" if in_table => table_row.clear(),
-                "tc" if in_table => {
-                    in_cell = true;
-                    table_cell.clear();
-                }
-                "br" | "tab" => {
-                    if let Some(run) = &mut current_run {
-                        run.text.push(if element.local_name().as_ref() == "tab" {
-                            '\t'
-                        } else {
-                            '\n'
-                        });
-                    }
-                }
-                _ => {}
-            },
-            Ok(Event::Empty(element)) => match element.local_name().as_ref() {
-                "pStyle" => style = attr(&element, "val").unwrap_or_default(),
-                "numPr" => bullet = Some(0),
-                "ilvl" if bullet.is_some() => {
-                    bullet = Some(
-                        attr(&element, "val")
-                            .and_then(|value| value.parse().ok())
-                            .unwrap_or(0),
-                    );
-                }
-                "b" if in_run_props => run_bold = true,
-                "i" if in_run_props => run_italic = true,
-                "strike" if in_run_props => run_strike = true,
-                "br" => {
-                    if let Some(run) = &mut current_run {
-                        run.text.push('\n');
-                    }
-                }
-                "tab" => {
-                    if let Some(run) = &mut current_run {
-                        run.text.push('\t');
-                    }
-                }
-                _ => {}
-            },
-            Ok(Event::End(element)) => match element.local_name().as_ref() {
-                "r" => {
-                    if let Some(mut run) = current_run.take() {
-                        run.bold = run_bold;
-                        run.italic = run_italic;
-                        run.strike = run_strike;
-                        if in_cell {
-                            table_cell.push(run);
-                        } else {
-                            runs.push(run);
-                        }
-                    }
-                    run_bold = false;
-                    run_italic = false;
-                    run_strike = false;
-                }
-                "rPr" => in_run_props = false,
-                "p" => {
-                    if in_cell {
-                        if !runs.is_empty() {
-                            if !table_cell.is_empty() {
-                                table_cell.push(WordRun {
-                                    text: "\n".to_owned(),
-                                    ..Default::default()
-                                });
-                            }
-                            table_cell.append(&mut runs);
-                        }
-                    } else if !runs.is_empty() {
-                        let block = if let Some(level) = heading_level(&style) {
-                            WordBlock::Heading {
-                                level,
-                                runs: std::mem::take(&mut runs),
-                            }
-                        } else {
-                            WordBlock::Paragraph {
-                                runs: std::mem::take(&mut runs),
-                                bullet,
-                            }
-                        };
-                        blocks.push(block);
-                    }
-                    style.clear();
-                    bullet = None;
-                }
-                "tc" if in_table => {
-                    if !runs.is_empty() {
-                        table_cell.append(&mut runs);
-                    }
-                    table_row.push(std::mem::take(&mut table_cell));
-                    in_cell = false;
-                }
-                "tr" if in_table && !table_row.is_empty() => {
-                    table_rows.push(std::mem::take(&mut table_row));
-                }
-                "tbl" if in_table => {
-                    in_table = false;
-                    if !table_rows.is_empty() {
-                        blocks.push(WordBlock::Table {
-                            rows: std::mem::take(&mut table_rows),
-                        });
-                    }
-                }
-                _ => {}
-            },
-            Ok(Event::Text(value)) => {
-                if let Some(run) = &mut current_run {
-                    run.text.push_str(&danmo_ooxml::text(&value));
-                }
+fn build_blocks(document: &Document) -> Vec<WordBlock> {
+    document
+        .paragraphs()
+        .into_iter()
+        .filter_map(|paragraph| {
+            let text = betteroffice_docx::get_paragraph_text(paragraph);
+            let text = text.trim_end();
+            if text.trim().is_empty() {
+                return None;
             }
-            Ok(Event::CData(value)) => {
-                if let Some(run) = &mut current_run {
-                    run.text.push_str(value.as_ref());
-                }
-            }
-            Ok(Event::GeneralRef(reference)) => {
-                if let Some(run) = &mut current_run {
-                    run.text
-                        .push_str(&danmo_ooxml::reference_text(reference.as_ref()));
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            _ => {}
-        }
+            let runs = vec![WordRun {
+                text: text.to_owned(),
+                bold: paragraph_level(paragraph).is_some(),
+                italic: false,
+                strike: false,
+            }];
+            Some(match paragraph_level(paragraph) {
+                Some(level) => WordBlock::Heading { level, runs },
+                None => WordBlock::Paragraph { runs, bullet: None },
+            })
+        })
+        .collect()
+}
+
+fn paragraph_level(paragraph: &Paragraph) -> Option<u8> {
+    let formatting = paragraph.formatting.as_ref()?;
+    if let Some(level) = formatting.style_id.as_deref().and_then(heading_level) {
+        return Some(level);
     }
-
-    blocks
+    formatting
+        .outline_level
+        .map(|level| (level.round().max(0.0) as u8).saturating_add(1).min(9))
 }
 
 fn heading_level(style: &str) -> Option<u8> {
-    let normalized = style.to_ascii_lowercase();
-    if normalized == "title" || normalized == "标题" {
+    let style = style.trim().to_ascii_lowercase().replace(' ', "");
+    if style == "title" {
         return Some(0);
     }
-    let digits: String = normalized
-        .chars()
-        .filter(|ch| ch.is_ascii_digit())
-        .collect();
-    let level = digits.parse::<u8>().unwrap_or(1);
-    if normalized.contains("heading") || normalized.contains("标题") {
-        Some(level.clamp(1, 6))
-    } else {
-        None
-    }
+    let level = style
+        .strip_prefix("heading")
+        .or_else(|| style.strip_prefix("h"))
+        .and_then(|rest| rest.parse::<u8>().ok())?;
+    (1..=9).contains(&level).then_some(level)
+}
+
+/// The paragraph being edited, with the text the editor holds.
+struct WordEditing {
+    index: usize,
+    buffer: String,
+    focus: bool,
 }
 
 pub struct WordView {
     document: WordDocument,
     meta: DocumentMeta,
     zoom: f32,
+    pages: HashMap<(usize, u32), TextureHandle>,
+    /// Insertion order of `pages`, oldest first.
+    order: Vec<(usize, u32)>,
+    rendered_this_frame: bool,
+    render_error: Option<String>,
+    editing: Option<WordEditing>,
+    dirty: bool,
+    selected_paragraph: Option<usize>,
+    bold: bool,
+    italic: bool,
 }
 
 impl WordView {
@@ -333,20 +391,29 @@ impl WordView {
                 kind: DocumentKind::Word,
                 capabilities: DocumentCapabilities {
                     read: true,
-                    edit: false,
-                    save: false,
-                    save_copy: false,
+                    edit: true,
+                    save: true,
+                    save_copy: true,
                     search: false,
-                    selection: true,
-                    export: false,
+                    selection: false,
+                    export: true,
                     toc: false,
                 },
-                save_policy: SavePolicy::SaveCopyOnly,
+                save_policy: SavePolicy::Editable,
                 load_state: danmo_document_core::LoadState::Ready,
                 source_path: None,
                 dirty: false,
             },
             zoom: 1.0,
+            pages: HashMap::new(),
+            order: Vec::new(),
+            rendered_this_frame: false,
+            render_error: None,
+            editing: None,
+            dirty: false,
+            selected_paragraph: None,
+            bold: false,
+            italic: false,
         }
     }
 
@@ -366,7 +433,13 @@ impl WordView {
         self.zoom = zoom.clamp(0.6, 2.0);
     }
 
+    pub fn page_count(&self) -> usize {
+        self.document.page_count()
+    }
+
     pub fn show(&mut self, ui: &mut Ui) {
+        self.handle_shortcuts(ui);
+        self.rendered_this_frame = false;
         let theme = theme(ui.ctx());
         egui::Frame::new()
             .fill(theme.palette.bg_base)
@@ -388,7 +461,8 @@ impl WordView {
                     ui.separator();
                     ui.label(
                         RichText::new(format!(
-                            "{} 个段落 · {} 个表格 · 只读",
+                            "{} 页 · {} 个段落 · {} 个表格 · 只读",
+                            self.document.page_count(),
                             self.document.block_count(),
                             self.document.table_count()
                         ))
@@ -415,132 +489,350 @@ impl WordView {
             CornerRadius::ZERO,
             theme.palette.border_hairline,
         );
+        self.show_ribbon(ui);
 
-        let page_width = (760.0 * self.zoom).min(ui.available_width() - 32.0);
+        if let Some(error) = &self.render_error {
+            egui::Frame::new()
+                .fill(theme.palette.bg_page)
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!("无法渲染文档：{error}"))
+                            .size(12.5)
+                            .color(theme.palette.danger),
+                    );
+                });
+            return;
+        }
+
+        let scale = (self.zoom * ui.ctx().pixels_per_point()).clamp(0.2, 4.0);
+        let page_width = (760.0 * self.zoom).min((ui.available_width() - 32.0).max(240.0));
+        let mut awaiting_render = false;
         ScrollArea::vertical()
             .id_salt("danmo-word-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.add_space(18.0);
-                ui.horizontal_top(|ui| {
-                    ui.add_space(((ui.available_width() - page_width) / 2.0).max(8.0));
-                    egui::Frame::new()
-                        .fill(Color32::WHITE)
-                        .stroke(egui::Stroke::new(1.0, Color32::from_rgb(0xdd, 0xdd, 0xe2)))
-                        .corner_radius(CornerRadius::same(3))
-                        .shadow(egui::epaint::Shadow {
-                            offset: [0, 8],
-                            blur: 22,
-                            spread: 0,
-                            color: Color32::from_black_alpha(70),
-                        })
-                        .inner_margin(egui::Margin::same((46.0 * self.zoom).round() as i8))
-                        .show(ui, |ui| {
-                            ui.vertical(|ui| {
-                                ui.set_width(page_width - 92.0 * self.zoom);
-                                render_blocks(ui, &self.document.blocks, self.zoom);
-                            });
-                        });
-                });
-                ui.add_space(48.0);
-            });
-    }
-}
-
-fn render_blocks(ui: &mut Ui, blocks: &[WordBlock], zoom: f32) {
-    let text_color = Color32::from_rgb(0x1d, 0x1d, 0x1f);
-    let secondary = Color32::from_rgb(0x5b, 0x5b, 0x60);
-    for block in blocks {
-        match block {
-            WordBlock::Heading { level, runs } => {
-                let size = match level {
-                    0 => 28.0,
-                    1 => 22.0,
-                    2 => 18.0,
-                    3 => 16.0,
-                    _ => 14.5,
-                } * zoom;
-                if *level == 0 {
-                    ui.add_space(2.0);
-                } else {
-                    ui.add_space(14.0 * zoom);
-                }
-                render_runs(ui, runs, size, text_color);
-                ui.add_space(6.0 * zoom);
-            }
-            WordBlock::Paragraph { runs, bullet } => {
-                if let Some(level) = bullet {
+                for page in 0..self.document.page_count() {
+                    let height = page_width / self.document.page_aspect(page).max(0.2);
                     ui.horizontal_top(|ui| {
-                        ui.add_space(*level as f32 * 16.0 * zoom);
-                        ui.label(RichText::new("•").size(13.0 * zoom).color(secondary));
-                        ui.add_space(4.0);
-                        render_runs(ui, runs, 13.5 * zoom, text_color);
-                    });
-                } else {
-                    render_runs(ui, runs, 13.5 * zoom, text_color);
-                }
-                ui.add_space(8.0 * zoom);
-            }
-            WordBlock::Table { rows } => {
-                let columns = rows.iter().map(Vec::len).max().unwrap_or(1);
-                egui::Frame::new()
-                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(0xd0, 0xd0, 0xd5)))
-                    .inner_margin(egui::Margin::same(6))
-                    .show(ui, |ui| {
-                        egui::Grid::new(format!("word-table-{:p}", rows))
-                            .num_columns(columns)
-                            .spacing([16.0, 6.0])
-                            .striped(true)
-                            .show(ui, |ui| {
-                                for row in rows {
-                                    for cell in row {
-                                        render_runs(ui, cell, 12.5 * zoom, text_color);
+                        ui.add_space(((ui.available_width() - page_width) / 2.0).max(8.0));
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::new(page_width, height), Sense::click());
+                        ui.painter().rect_filled(
+                            rect.expand(1.0),
+                            CornerRadius::same(3),
+                            theme.palette.shadow,
+                        );
+                        ui.painter()
+                            .rect_filled(rect, CornerRadius::same(2), Color32::WHITE);
+                        if !ui.is_rect_visible(rect) {
+                            return;
+                        }
+                        match self.ensure_page(ui.ctx(), page, scale) {
+                            Some(texture) => {
+                                ui.painter().image(
+                                    texture.id(),
+                                    rect,
+                                    egui::Rect::from_min_max(
+                                        egui::Pos2::ZERO,
+                                        egui::Pos2::new(1.0, 1.0),
+                                    ),
+                                    Color32::WHITE,
+                                );
+                            }
+                            None => {
+                                awaiting_render = true;
+                                ui.painter().text(
+                                    rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    format!("正在排版第 {} 页…", page + 1),
+                                    theme.font_id(danmo_ui_core::TextRole::Caption),
+                                    theme.palette.label_tertiary,
+                                );
+                            }
+                        }
+                        if response.clicked() {
+                            if let Some(pos) = response.interact_pointer_pos() {
+                                let (page_w, page_h) = self.document.page_size(page);
+                                let x = (pos.x - rect.left()) / rect.width() * page_w;
+                                let y = (pos.y - rect.top()) / rect.height() * page_h;
+                                if let Some(index) = self.document.paragraph_at(page, x, y) {
+                                    self.selected_paragraph = Some(index);
+                                    if let Some(text) = self.document.paragraph_text(index) {
+                                        self.editing = Some(WordEditing {
+                                            index,
+                                            buffer: text,
+                                            focus: true,
+                                        });
                                     }
-                                    for _ in row.len()..columns {
-                                        ui.label("");
-                                    }
-                                    ui.end_row();
                                 }
-                            });
+                            }
+                        }
                     });
-                ui.add_space(12.0 * zoom);
-            }
-            WordBlock::Rule => {
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::Vec2::new(ui.available_width(), 1.0),
-                    egui::Sense::hover(),
-                );
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::ZERO, secondary);
-                ui.add_space(8.0);
-            }
-        }
-    }
-}
+                    ui.add_space(16.0);
+                }
+                ui.add_space(32.0);
+            });
 
-fn render_runs(ui: &mut Ui, runs: &[WordRun], size: f32, color: Color32) {
-    let mut job = egui::text::LayoutJob::default();
-    job.wrap.max_width = ui.available_width();
-    for run in runs {
-        if run.text.is_empty() {
-            continue;
+        self.show_editor(ui);
+
+        if awaiting_render || self.rendered_this_frame {
+            ui.ctx().request_repaint();
         }
-        let mut format = egui::TextFormat {
-            font_id: egui::FontId::proportional(size),
-            color,
-            line_height: Some((size * 1.7).round()),
-            ..Default::default()
-        };
-        if run.bold {
-            format.color = Color32::from_rgb(0x0a, 0x0a, 0x0c);
-        }
-        format.italics = run.italic;
-        if run.strike {
-            format.strikethrough = egui::Stroke::new(1.0, color);
-        }
-        job.append(&run.text, 0.0, format);
     }
-    ui.label(job);
+
+    /// Common shortcuts: bold, italic and copy on the selected paragraph.
+    fn handle_shortcuts(&mut self, ui: &mut egui::Ui) {
+        if ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let (bold, italic, copy) = ui.input(|input| {
+            let command = input.modifiers.command;
+            (
+                command && input.key_pressed(egui::Key::B),
+                command && input.key_pressed(egui::Key::I),
+                command && input.key_pressed(egui::Key::C),
+            )
+        });
+        let Some(index) = self.selected_paragraph else {
+            return;
+        };
+        if copy {
+            if let Some(text) = self.document.paragraph_text(index) {
+                ui.ctx().copy_text(text);
+            }
+            return;
+        }
+        if bold || italic {
+            let (next_bold, next_italic) = (
+                if bold { Some(!self.bold) } else { None },
+                if italic { Some(!self.italic) } else { None },
+            );
+            if bold {
+                self.bold = !self.bold;
+            }
+            if italic {
+                self.italic = !self.italic;
+            }
+            match self
+                .document
+                .format_paragraph(index, next_bold, next_italic, None)
+            {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                }
+                Err(error) => self.render_error = Some(error.to_string()),
+            }
+        }
+    }
+
+    /// The formatting ribbon, in the native viewer's groups.
+    fn show_ribbon(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        let mut bold = None;
+        let mut italic = None;
+        let mut alignment = None;
+        let selected = self.selected_paragraph;
+        egui::Frame::new()
+            .fill(theme.palette.bg_base)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ribbon_group(ui, "历史记录", |ui| {
+                        ribbon_action(ui, Icon::Undo, "撤销", false);
+                        ribbon_action(ui, Icon::Redo, "恢复", false);
+                    });
+                    ribbon_group(ui, "字体", |ui| {
+                        let enabled = selected.is_some();
+                        if enabled && ribbon_toggle(ui, Icon::Bold, "加粗", self.bold) {
+                            bold = Some(!self.bold);
+                        } else if !enabled {
+                            ribbon_toggle(ui, Icon::Bold, "加粗", self.bold);
+                        }
+                        if enabled && ribbon_toggle(ui, Icon::Italic, "倾斜", self.italic) {
+                            italic = Some(!self.italic);
+                        } else if !enabled {
+                            ribbon_toggle(ui, Icon::Italic, "倾斜", self.italic);
+                        }
+                    });
+                    ribbon_group(ui, "文本格式", |ui| {
+                        let enabled = selected.is_some();
+                        for (icon, label, value) in [
+                            (Icon::AlignLeft, "左对齐", "left"),
+                            (Icon::AlignCenter, "居中", "center"),
+                            (Icon::AlignRight, "右对齐", "right"),
+                        ] {
+                            if enabled && ribbon_action(ui, icon, label, true) {
+                                alignment = Some(value);
+                            } else if !enabled {
+                                ribbon_action(ui, icon, label, false);
+                            }
+                        }
+                    });
+                    ribbon_group(ui, "插入", |ui| {
+                        ribbon_action(ui, Icon::File, "图片", false);
+                        ribbon_action(ui, Icon::Grid, "表格", false);
+                    });
+                    if self.dirty {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new("已修改")
+                                    .size(10.5)
+                                    .color(theme.palette.accent),
+                            );
+                        });
+                    }
+                });
+            });
+
+        if let Some(index) = selected {
+            if bold.is_some() || italic.is_some() || alignment.is_some() {
+                if let Some(value) = bold {
+                    self.bold = value;
+                }
+                if let Some(value) = italic {
+                    self.italic = value;
+                }
+                match self
+                    .document
+                    .format_paragraph(index, bold, italic, alignment)
+                {
+                    Ok(()) => {
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                        self.render_error = None;
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+        }
+    }
+
+    fn show_editor(&mut self, ui: &mut egui::Ui) {
+        let Some(mut editing) = self.editing.take() else {
+            return;
+        };
+        let theme = theme(ui.ctx());
+        let mut buffer = std::mem::take(&mut editing.buffer);
+        let mut commit = false;
+        let mut cancel = false;
+        egui::Frame::new()
+            .fill(theme.palette.bg_base)
+            .stroke(egui::Stroke::new(1.0, theme.palette.border_hairline))
+            .inner_margin(egui::Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("编辑段落")
+                            .size(11.5)
+                            .color(theme.palette.label_secondary),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        commit = Button::new("提交")
+                            .size(ControlSize::Small)
+                            .show(ui)
+                            .clicked();
+                        cancel = Button::new("取消")
+                            .size(ControlSize::Small)
+                            .show(ui)
+                            .clicked();
+                    });
+                });
+                let response = ui.add(
+                    egui::TextEdit::multiline(&mut buffer)
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY),
+                );
+                if editing.focus {
+                    response.request_focus();
+                    editing.focus = false;
+                }
+                if ui.input(|input| input.key_pressed(egui::Key::Enter) && input.modifiers.command)
+                {
+                    commit = true;
+                }
+            });
+        editing.buffer = buffer;
+        if commit {
+            self.editing = Some(editing);
+            self.commit();
+        } else if !cancel {
+            self.editing = Some(editing);
+        }
+    }
+
+    /// Commit the open paragraph editor and lay the document out again.
+    pub fn commit(&mut self) {
+        let Some(editing) = self.editing.take() else {
+            return;
+        };
+        match self
+            .document
+            .set_paragraph_text(editing.index, &editing.buffer)
+        {
+            Ok(()) => {
+                self.dirty = true;
+                self.pages.clear();
+                self.order.clear();
+                self.render_error = None;
+            }
+            Err(error) => self.render_error = Some(error.to_string()),
+        }
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// The edited document as the engine saves it.
+    pub fn save_bytes(&self) -> Result<Vec<u8>, WordError> {
+        Ok(self.document.source().to_vec())
+    }
+
+    /// The page's texture, rendering it if this frame still has budget.
+    fn ensure_page(
+        &mut self,
+        ctx: &egui::Context,
+        page: usize,
+        scale: f32,
+    ) -> Option<TextureHandle> {
+        let bucket = (scale * 10.0).round() as u32;
+        if let Some(texture) = self.pages.get(&(page, bucket)) {
+            return Some(texture.clone());
+        }
+        if self.rendered_this_frame {
+            return None;
+        }
+        self.rendered_this_frame = true;
+        match self.document.render_page(page, scale) {
+            Ok((pixels, width, height)) => {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [width as usize, height as usize],
+                    &pixels,
+                );
+                let texture = ctx.load_texture(
+                    format!("danmo-word-page-{page}-{bucket}"),
+                    image,
+                    TextureOptions::LINEAR,
+                );
+                self.pages.insert((page, bucket), texture.clone());
+                self.order.push((page, bucket));
+                while self.order.len() > MAX_CACHED_PAGES {
+                    let oldest = self.order.remove(0);
+                    self.pages.remove(&oldest);
+                }
+                Some(texture)
+            }
+            Err(error) => {
+                self.render_error = Some(error.to_string());
+                None
+            }
+        }
+    }
 }
 
 impl DocumentView for WordView {
@@ -573,6 +865,46 @@ mod tests {
     }
 
     #[test]
+    fn lays_out_and_renders_pages() {
+        let document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        assert_eq!(document.page_count(), 1);
+        let (pixels, width, height) = document.render_page(0, 1.0).expect("render page");
+        assert!(width > 600 && height > 800);
+        assert_eq!(pixels.len(), (width * height * 4) as usize);
+        assert!((document.page_aspect(0) - width as f32 / height as f32).abs() < 0.02);
+    }
+
+    #[test]
+    fn edits_a_paragraph_through_the_engine() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let index = (40..800)
+            .step_by(16)
+            .flat_map(|x| (40..1000).step_by(8).map(move |y| (x as f32, y as f32)))
+            .find_map(|(x, y)| document.paragraph_at(0, x, y))
+            .expect("a paragraph under the page");
+        document
+            .set_paragraph_text(index, "改过的段落")
+            .expect("edit paragraph");
+        assert!(document.plain_text().contains("改过的段落"));
+        assert!(!document.save_bytes().expect("save").is_empty());
+    }
+
+    #[test]
+    fn formats_a_paragraph_through_the_model() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        document
+            .format_paragraph(0, Some(true), Some(true), Some("center"))
+            .expect("format");
+        let paragraphs = document.text.paragraphs();
+        let first = paragraphs.first().expect("paragraph");
+        assert_eq!(
+            first.formatting.as_ref().and_then(|f| f.alignment.clone()),
+            Some("center".to_owned())
+        );
+        document.render_page(0, 0.5).expect("render after format");
+    }
+
+    #[test]
     fn heading_levels_are_detected() {
         assert_eq!(heading_level("Title"), Some(0));
         assert_eq!(heading_level("Heading1"), Some(1));
@@ -584,6 +916,7 @@ mod tests {
     fn view_reports_read_only_meta() {
         let view = WordView::from_bytes(SAMPLE.to_vec()).expect("view");
         assert_eq!(view.meta().kind, DocumentKind::Word);
-        assert!(!view.meta().can_write_back());
+        assert_eq!(view.meta().save_policy, SavePolicy::Editable);
+        assert_eq!(view.page_count(), 1);
     }
 }

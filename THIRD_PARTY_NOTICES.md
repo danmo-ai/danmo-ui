@@ -43,6 +43,31 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## BetterOffice native viewer / opencode-rune office-preview
+
+`crates/danmo-word/src/engine.rs` adapts the Word pipeline of BetterOffice's
+native viewer and of opencode-rune's `crates/office-preview/src/docx`
+(Apache-2.0): parsing the package, seeding the editing engine, resolving the
+layout's font requirements against the bundled font packs, building the display
+list once, and mapping embedded pictures to their scoped relationship keys.
+
+Source: https://github.com/openooxml/betteroffice (native viewer)
+Source: https://github.com/anomalyco/opencode-rune (`crates/office-preview`)
+License: Apache-2.0
+
+The port keeps only the layout, font registration and picture mapping needed to
+rasterize pages with `docx-raster`; no Vello scene translation is included.
+
+## BetterOffice
+
+DOCX / XLSX / PPTX parsing, layout, formula calculation and rasterization in
+`danmo-word`, `danmo-sheet` and `danmo-slides` are provided by BetterOffice
+0.6 (https://github.com/openooxml/betteroffice), licensed Apache-2.0.
+
+The engines are used as unmodified crates (`betteroffice-docx`,
+`betteroffice-xlsx`, `betteroffice-pptx`) and run natively; no BetterOffice
+application code, JavaScript or WebAssembly bundle is included here.
+
 ## hayro
 
 PDF rasterization and PDF interpretation are provided by hayro 0.10
@@ -51,8 +76,8 @@ PDF rasterization and PDF interpretation are provided by hayro 0.10
 ## Other dependencies
 
 See `Cargo.lock` and each crate's `Cargo.toml`. egui/eframe, pulldown-cmark,
-ropey, similar, zip, quick-xml, image, tree-sitter and the tree-sitter grammars
-retain their upstream licenses.
+ropey, similar, image, tree-sitter, the tree-sitter grammars, BetterOffice and
+its transitive engine crates retain their upstream licenses.
 
 ## Noto Sans SC (web demo subset)
 

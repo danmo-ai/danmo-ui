@@ -1,26 +1,32 @@
-//! Read-only spreadsheet (xlsx) surface with a virtualized grid.
+//! Read-only spreadsheet (xlsx) surface backed by BetterOffice's XLSX engine.
 //!
-//! Reads shared strings, inline strings, numbers, booleans and cached formula
-//! values. Formulas are shown, not recalculated. No pivot tables, charts or
-//! macros: this is the verified read-only slice.
+//! BetterOffice opens the workbook, recalculates formulas and owns cell geometry
+//! (column widths, row heights, merges); this crate draws a virtualized native
+//! grid over that geometry and edits cells through the engine's own edit API.
+//! Nothing is written to disk unless the host asks for `save_bytes`.
 
 use std::collections::BTreeMap;
 
-use egui::{CornerRadius, RichText, Sense, Stroke, Vec2};
-use quick_xml::events::Event;
-use quick_xml::Reader;
+use egui::{Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
+
+use betteroffice_xlsx::{
+    CalculationOptions, CellRange, CellRef as EngineCellRef, HorizontalAlignment,
+    NumberFormatMutation, SheetId, StylePatch, XlsxAnchor, XlsxExportOptions, XlsxExportValue,
+};
 
 use danmo_document_core::{
     DocumentCapabilities, DocumentKind, DocumentMeta, DocumentView, EngineSnapshot, SavePolicy,
 };
-use danmo_ooxml::{append_event_text, attr, relationship_map, resolve_target, Package};
 use danmo_ui_core::{Icon, TextRole};
-use danmo_ui_egui::{theme, Button, ControlSize, TabItem, Tabs};
+use danmo_ui_egui::{
+    menu_item, ribbon_action, ribbon_group, ribbon_toggle, theme, MenuButton, TabItem, Tabs,
+};
 
-const ROW_HEIGHT: f32 = 26.0;
-const COL_WIDTH: f32 = 116.0;
 const ROW_HEADER: f32 = 48.0;
 const COL_HEADER: f32 = 26.0;
+const DEFAULT_COL_WIDTH: f32 = 64.0;
+const MIN_GRID_ROWS: u32 = 24;
+const MIN_GRID_COLS: u32 = 10;
 
 #[derive(Debug)]
 pub struct SheetError(pub String);
@@ -84,12 +90,19 @@ fn format_number(value: f64) -> String {
     }
 }
 
+/// A sheet's cells and the geometry the engine gave them.
 #[derive(Clone, Debug, Default)]
 pub struct Sheet {
     pub name: String,
+    pub index: u32,
     rows: BTreeMap<u32, BTreeMap<u32, CellValue>>,
+    /// The engine's formatting of each value, e.g. a date or a percentage.
+    text: BTreeMap<u32, BTreeMap<u32, String>>,
+    /// Used bounds, exclusive.
     pub max_row: u32,
     pub max_col: u32,
+    /// Merged spans as (top row, left column, bottom row, right column), inclusive.
+    pub merges: Vec<(u32, u32, u32, u32)>,
 }
 
 impl Sheet {
@@ -100,16 +113,36 @@ impl Sheet {
             .unwrap_or(&CellValue::Empty)
     }
 
+    /// What the engine would show for the cell, before clipping.
+    pub fn cell_text(&self, row: u32, col: u32) -> String {
+        self.text
+            .get(&row)
+            .and_then(|cells| cells.get(&col))
+            .cloned()
+            .unwrap_or_else(|| self.cell(row, col).display())
+    }
+
     pub fn used_cells(&self) -> usize {
         self.rows.values().map(|row| row.len()).sum()
     }
 
+    /// The merged span containing the cell, when it is one.
+    pub fn merge_at(&self, row: u32, col: u32) -> Option<(u32, u32, u32, u32)> {
+        self.merges
+            .iter()
+            .copied()
+            .find(|(top, left, bottom, right)| {
+                row >= *top && row <= *bottom && col >= *left && col <= *right
+            })
+    }
+
     pub fn plain_text(&self) -> String {
         self.rows
-            .values()
-            .map(|row| {
-                row.values()
-                    .map(CellValue::display)
+            .iter()
+            .map(|(row, cells)| {
+                cells
+                    .keys()
+                    .map(|col| self.cell_text(*row, *col))
                     .collect::<Vec<_>>()
                     .join("\t")
             })
@@ -118,38 +151,85 @@ impl Sheet {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+/// A loaded workbook: BetterOffice's engine plus the cells for drawing.
 pub struct Workbook {
     pub sheets: Vec<Sheet>,
     pub title: String,
+    engine: betteroffice_xlsx::Workbook,
+    dirty: bool,
 }
 
 impl Workbook {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, SheetError> {
-        let mut package = Package::open(bytes).map_err(|error| SheetError(error.to_string()))?;
-        let workbook_xml = package
-            .read_string("xl/workbook.xml")
-            .ok_or_else(|| SheetError("缺少 xl/workbook.xml".to_owned()))?;
-        let rels = package.read_string("xl/_rels/workbook.xml.rels");
-        let relationships = danmo_ooxml::parse_relationships(rels.as_deref());
-        let target_map = relationship_map(&relationships);
+        let engine =
+            betteroffice_xlsx::Workbook::open_recalculated(&bytes, CalculationOptions::default())
+                .map_err(|error| SheetError(error.to_string()))?;
+        let mut workbook = Self {
+            sheets: Vec::new(),
+            title: String::new(),
+            engine,
+            dirty: false,
+        };
+        workbook.reload()?;
+        workbook.title = workbook
+            .sheets
+            .first()
+            .map(|sheet| sheet.name.clone())
+            .unwrap_or_else(|| "Workbook".to_owned());
+        Ok(workbook)
+    }
 
-        let shared = package
-            .read_string("xl/sharedStrings.xml")
-            .map(|xml| parse_shared_strings(&xml))
-            .unwrap_or_default();
+    /// Re-read every sheet's cells from the engine, after an edit or a history step.
+    fn reload(&mut self) -> Result<(), SheetError> {
+        let export = self
+            .engine
+            .export_structured(&XlsxExportOptions::default())
+            .map_err(|error| SheetError(error.to_string()))?
+            .map_err(|refusal| SheetError(format!("无法导出工作簿：{refusal:?}")))?;
 
-        let sheet_entries = parse_workbook_sheets(&workbook_xml);
-        let mut sheets = Vec::with_capacity(sheet_entries.len());
-        for (name, relationship_id) in sheet_entries {
-            let Some(target) = target_map.get(&relationship_id) else {
-                continue;
+        let mut sheets = Vec::with_capacity(export.content.sheets.len());
+        for (index, exported) in export.content.sheets.iter().enumerate() {
+            let name = match &exported.anchor {
+                XlsxAnchor::Sheet { sheet } => sheet.name.clone(),
+                _ => String::new(),
             };
-            let part = resolve_target("xl/workbook.xml", target);
-            let Some(xml) = package.read_string(&part) else {
-                continue;
+            let mut sheet = Sheet {
+                name,
+                index: index as u32,
+                merges: exported
+                    .merges
+                    .iter()
+                    .filter_map(|merge| match &merge.anchor {
+                        XlsxAnchor::Cell { a1, .. } | XlsxAnchor::Range { a1, .. } => {
+                            parse_range(a1)
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                ..Default::default()
             };
-            sheets.push(parse_sheet(&name, &xml, &shared));
+            for cell in &exported.cells {
+                let a1 = match &cell.anchor {
+                    XlsxAnchor::Cell { a1, .. } => a1.as_str(),
+                    _ => continue,
+                };
+                let Some((row, col)) = parse_cell_ref(a1) else {
+                    continue;
+                };
+                let value = cell_value(cell);
+                if matches!(value, CellValue::Empty) {
+                    continue;
+                }
+                sheet.rows.entry(row).or_default().insert(col, value);
+                sheet
+                    .text
+                    .entry(row)
+                    .or_default()
+                    .insert(col, cell.display_text.clone());
+                sheet.max_row = sheet.max_row.max(row + 1);
+                sheet.max_col = sheet.max_col.max(col + 1);
+            }
+            sheets.push(sheet);
         }
 
         if sheets.is_empty() {
@@ -158,10 +238,8 @@ impl Workbook {
                 ..Default::default()
             });
         }
-        Ok(Self {
-            sheets,
-            title: "Workbook".to_owned(),
-        })
+        self.sheets = sheets;
+        Ok(())
     }
 
     pub fn sheet_count(&self) -> usize {
@@ -171,155 +249,227 @@ impl Workbook {
     pub fn sheet(&self, index: usize) -> Option<&Sheet> {
         self.sheets.get(index)
     }
-}
 
-fn parse_workbook_sheets(xml: &str) -> Vec<(String, String)> {
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
-    let mut sheets = Vec::new();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(element)) | Ok(Event::Empty(element))
-                if element.local_name().as_ref() == "sheet" =>
-            {
-                let name = attr(&element, "name").unwrap_or_default();
-                let id = attr(&element, "id").unwrap_or_default();
-                sheets.push((name, id));
+    /// The cell's rectangle in content pixels (before the headers), from the
+    /// engine's column widths and row heights.
+    pub fn cell_rect(&self, sheet: usize, row: u32, col: u32) -> Option<(f32, f32, f32, f32)> {
+        let sheet_id = SheetId(u32::try_from(sheet).ok()?);
+        let rect = self
+            .engine
+            .cell_rect(sheet_id, EngineCellRef::new(row, col))
+            .ok()?;
+        Some((rect.x, rect.y, rect.w, rect.h))
+    }
+
+    /// The column a content x falls in, by the engine's geometry.
+    pub fn column_at(&self, sheet: usize, x: f32) -> u32 {
+        let max = self
+            .sheets
+            .get(sheet)
+            .map_or(MIN_GRID_COLS, |sheet| sheet.max_col.max(MIN_GRID_COLS));
+        self.search(sheet, x, max, true)
+    }
+
+    /// The row a content y falls in, by the engine's geometry.
+    pub fn row_at(&self, sheet: usize, y: f32) -> u32 {
+        let max = self
+            .sheets
+            .get(sheet)
+            .map_or(MIN_GRID_ROWS, |sheet| sheet.max_row.max(MIN_GRID_ROWS));
+        self.search(sheet, y, max, false)
+    }
+
+    fn search(&self, sheet: usize, value: f32, max: u32, column: bool) -> u32 {
+        if max == 0 {
+            return 0;
+        }
+        let last = max.saturating_sub(1);
+        let (mut low, mut high) = (0u32, last);
+        while low < high {
+            let mid = low + (high - low).div_ceil(2);
+            let start = if column {
+                self.cell_rect(sheet, 0, mid).map(|rect| rect.0)
+            } else {
+                self.cell_rect(sheet, mid, 0).map(|rect| rect.1)
+            };
+            match start {
+                Some(start) if start <= value => low = mid,
+                _ => high = mid.saturating_sub(1),
             }
-            Ok(Event::Eof) | Err(_) => break,
-            _ => {}
+        }
+        low
+    }
+
+    /// The cell as entered, formula source included: what an editor starts from.
+    pub fn cell_input(&self, sheet: usize, row: u32, col: u32) -> String {
+        let sheet_id = SheetId(sheet as u32);
+        match self.engine.cell(sheet_id, EngineCellRef::new(row, col)) {
+            Ok(cell) => cell.input,
+            Err(_) => String::new(),
         }
     }
-    sheets
+
+    /// Apply an entered cell value through the engine and refresh the cells.
+    pub fn edit_cell(
+        &mut self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        input: &str,
+    ) -> Result<(), SheetError> {
+        self.engine
+            .edit_cell(
+                SheetId(sheet as u32),
+                EngineCellRef::new(row, col),
+                input,
+                CalculationOptions::default(),
+            )
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    /// Apply a style patch to one cell.
+    pub fn patch_style(
+        &mut self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        patch: StylePatch,
+    ) -> Result<(), SheetError> {
+        let range = CellRange::new(EngineCellRef::new(row, col), EngineCellRef::new(row, col));
+        self.engine
+            .patch_range_style(
+                SheetId(sheet as u32),
+                range,
+                patch,
+                CalculationOptions::default(),
+            )
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    /// Apply a number format to one cell.
+    pub fn set_number_format(
+        &mut self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        format: NumberFormatMutation,
+    ) -> Result<(), SheetError> {
+        let range = CellRange::new(EngineCellRef::new(row, col), EngineCellRef::new(row, col));
+        self.engine
+            .set_range_number_format(
+                SheetId(sheet as u32),
+                range,
+                format,
+                CalculationOptions::default(),
+            )
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.engine.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.engine.can_redo()
+    }
+
+    pub fn undo(&mut self) -> Result<(), SheetError> {
+        self.engine
+            .undo(CalculationOptions::default())
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    pub fn redo(&mut self) -> Result<(), SheetError> {
+        self.engine
+            .redo(CalculationOptions::default())
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// The workbook as the engine saves it, for the host to write out.
+    pub fn save_bytes(&self) -> Result<Vec<u8>, SheetError> {
+        self.engine
+            .save()
+            .map_err(|error| SheetError(error.to_string()))
+    }
 }
 
-fn parse_shared_strings(xml: &str) -> Vec<String> {
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(false);
-    let mut strings = Vec::new();
-    let mut current = String::new();
-    let mut in_si = false;
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(element)) if element.local_name().as_ref() == "si" => {
-                current.clear();
-                in_si = true;
-            }
-            Ok(Event::End(element)) if element.local_name().as_ref() == "si" => {
-                strings.push(std::mem::take(&mut current));
-                in_si = false;
-            }
-            Ok(event) if in_si => {
-                append_event_text(&mut current, &event);
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            _ => {}
+fn cell_value(cell: &betteroffice_xlsx::XlsxExportCell) -> CellValue {
+    if let Some(formula) = &cell.formula {
+        let cached = match &cell.value {
+            XlsxExportValue::Number { value } => Some(*value),
+            _ => None,
+        };
+        return CellValue::Formula {
+            formula: formula.clone(),
+            cached,
+        };
+    }
+    match &cell.value {
+        XlsxExportValue::Empty => CellValue::Empty,
+        XlsxExportValue::Number { value } => CellValue::Number(*value),
+        XlsxExportValue::Text { value } => CellValue::Text(value.clone()),
+        XlsxExportValue::Bool { value } => CellValue::Bool(*value),
+        XlsxExportValue::Error { .. } | XlsxExportValue::Unavailable { .. } => {
+            CellValue::Text(cell.display_text.clone())
         }
     }
-    strings
 }
 
-fn parse_sheet(name: &str, xml: &str, shared: &[String]) -> Sheet {
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(false);
-    let mut sheet = Sheet {
-        name: name.to_owned(),
-        ..Default::default()
+/// An A1 cell or range, such as "B2" or "A1:F20", as inclusive row/column bounds.
+fn parse_range(a1: &str) -> Option<(u32, u32, u32, u32)> {
+    let mut corners = a1.split(':');
+    let first = parse_cell_ref(corners.next()?)?;
+    let last = match corners.next() {
+        Some(corner) => parse_cell_ref(corner)?,
+        None => first,
     };
-    let mut cell_ref = String::new();
-    let mut cell_type = String::new();
-    let mut cell_formula = String::new();
-    let mut cell_value = String::new();
-    let mut in_cell = false;
-    let mut in_value = false;
-    let mut in_formula = false;
-
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(element)) => match element.local_name().as_ref() {
-                "c" => {
-                    cell_ref = attr(&element, "r").unwrap_or_default();
-                    cell_type = attr(&element, "t").unwrap_or_default();
-                    cell_formula.clear();
-                    cell_value.clear();
-                    in_cell = true;
-                }
-                "v" => in_value = true,
-                "f" => in_formula = true,
-                _ => {}
-            },
-            Ok(Event::End(element)) => match element.local_name().as_ref() {
-                "v" => in_value = false,
-                "f" => in_formula = false,
-                "c" if in_cell => {
-                    if let Some((row, col)) = parse_cell_ref(&cell_ref) {
-                        let value = match cell_type.as_str() {
-                            "s" => shared
-                                .get(cell_value.parse::<usize>().unwrap_or(usize::MAX))
-                                .cloned()
-                                .map(CellValue::Text)
-                                .unwrap_or(CellValue::Empty),
-                            "inlineStr" | "str" => {
-                                if cell_value.is_empty() {
-                                    CellValue::Empty
-                                } else {
-                                    CellValue::Text(cell_value.clone())
-                                }
-                            }
-                            "b" => CellValue::Bool(cell_value.trim() == "1"),
-                            _ => {
-                                let number = cell_value.trim().parse::<f64>().ok();
-                                if !cell_formula.is_empty() {
-                                    CellValue::Formula {
-                                        formula: cell_formula.clone(),
-                                        cached: number,
-                                    }
-                                } else {
-                                    number.map(CellValue::Number).unwrap_or(CellValue::Empty)
-                                }
-                            }
-                        };
-                        sheet.rows.entry(row).or_default().insert(col, value);
-                        sheet.max_row = sheet.max_row.max(row + 1);
-                        sheet.max_col = sheet.max_col.max(col + 1);
-                    }
-                    in_cell = false;
-                }
-                _ => {}
-            },
-            Ok(event) if in_cell => {
-                if in_value {
-                    append_event_text(&mut cell_value, &event);
-                } else if in_formula {
-                    append_event_text(&mut cell_formula, &event);
-                } else if cell_type == "inlineStr" {
-                    append_event_text(&mut cell_value, &event);
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            _ => {}
-        }
-    }
-    sheet
+    Some((
+        first.0.min(last.0),
+        first.1.min(last.1),
+        first.0.max(last.0),
+        first.1.max(last.1),
+    ))
 }
 
 fn parse_cell_ref(reference: &str) -> Option<(u32, u32)> {
+    let reference = reference.trim_start_matches('$');
+    let split = reference.find(|c: char| !c.is_ascii_alphabetic())?;
+    let (letters, digits) = reference.split_at(split);
+    if letters.is_empty() || letters.len() > 3 {
+        return None;
+    }
     let mut column = 0u32;
-    let mut row = 0u32;
-    let mut has_column = false;
-    for ch in reference.chars() {
-        if ch.is_ascii_alphabetic() {
-            column = column * 26 + (ch.to_ascii_uppercase() as u32 - 'A' as u32 + 1);
-            has_column = true;
-        } else if ch.is_ascii_digit() {
-            row = row * 10 + (ch as u32 - '0' as u32);
-        }
+    for ch in letters.chars() {
+        column = column * 26 + (ch.to_ascii_uppercase() as u32 - 'A' as u32 + 1);
     }
-    if has_column && row > 0 {
-        Some((row - 1, column - 1))
-    } else {
-        None
-    }
+    let row = digits
+        .trim_start_matches('$')
+        .parse::<u32>()
+        .ok()
+        .filter(|row| *row >= 1)?;
+    Some((row - 1, column - 1))
+}
+
+/// The cell being edited, with the text the editor holds.
+struct Editing {
+    row: u32,
+    col: u32,
+    buffer: String,
+    focus: bool,
 }
 
 pub struct SheetView {
@@ -327,7 +477,11 @@ pub struct SheetView {
     meta: DocumentMeta,
     active_sheet: usize,
     selected: (u32, u32),
+    editing: Option<Editing>,
+    error: Option<String>,
     scroll_to: Option<(u32, u32)>,
+    bold: bool,
+    italic: bool,
 }
 
 impl SheetView {
@@ -339,15 +493,15 @@ impl SheetView {
                 kind: DocumentKind::Sheet,
                 capabilities: DocumentCapabilities {
                     read: true,
-                    edit: false,
-                    save: false,
-                    save_copy: false,
+                    edit: true,
+                    save: true,
+                    save_copy: true,
                     search: false,
                     selection: true,
-                    export: false,
+                    export: true,
                     toc: false,
                 },
-                save_policy: SavePolicy::SaveCopyOnly,
+                save_policy: SavePolicy::Editable,
                 load_state: danmo_document_core::LoadState::Ready,
                 source_path: None,
                 dirty: false,
@@ -355,7 +509,11 @@ impl SheetView {
             workbook,
             active_sheet: 0,
             selected: (0, 0),
+            editing: None,
+            error: None,
             scroll_to: None,
+            bold: false,
+            italic: false,
         }
     }
 
@@ -375,6 +533,14 @@ impl SheetView {
         self.selected
     }
 
+    /// The active cell as the engine formats it.
+    pub fn selected_text(&self) -> String {
+        self.workbook
+            .sheet(self.active_sheet)
+            .map(|sheet| sheet.cell_text(self.selected.0, self.selected.1))
+            .unwrap_or_default()
+    }
+
     pub fn selected_value(&self) -> CellValue {
         self.workbook
             .sheet(self.active_sheet)
@@ -382,8 +548,51 @@ impl SheetView {
             .unwrap_or(CellValue::Empty)
     }
 
+    pub fn is_dirty(&self) -> bool {
+        self.workbook.is_dirty()
+    }
+
+    /// Commit the open editor, if any.
+    pub fn commit(&mut self) {
+        let Some(editing) = self.editing.take() else {
+            return;
+        };
+        let sheet = self.active_sheet;
+        if let Err(error) =
+            self.workbook
+                .edit_cell(sheet, editing.row, editing.col, &editing.buffer)
+        {
+            self.error = Some(error.to_string());
+        }
+    }
+
+    pub fn cancel(&mut self) {
+        self.editing = None;
+    }
+
+    pub fn undo(&mut self) {
+        self.commit();
+        if let Err(error) = self.workbook.undo() {
+            self.error = Some(error.to_string());
+        }
+    }
+
+    pub fn redo(&mut self) {
+        self.commit();
+        if let Err(error) = self.workbook.redo() {
+            self.error = Some(error.to_string());
+        }
+    }
+
+    /// The edited workbook as the engine saves it.
+    pub fn save_bytes(&self) -> Result<Vec<u8>, SheetError> {
+        self.workbook.save_bytes()
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        self.handle_shortcuts(ui);
         let theme = theme(ui.ctx());
+        self.meta.dirty = self.workbook.is_dirty();
         egui::Frame::new()
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 6))
@@ -400,26 +609,223 @@ impl SheetView {
                         .show(ui)
                         .changed()
                     {
+                        self.commit();
                         self.active_sheet =
                             active.min(self.workbook.sheet_count().saturating_sub(1));
                         self.selected = (0, 0);
+                        self.error = None;
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if Button::new("复制单元格")
-                            .icon(Icon::Copy)
-                            .size(ControlSize::Small)
-                            .show(ui)
-                            .clicked()
-                        {
-                            let value = self.selected_value();
-                            if !matches!(value, CellValue::Empty) {
-                                ui.ctx().copy_text(value.display());
+                });
+            });
+
+        self.show_ribbon(ui);
+        self.show_formula_bar(ui);
+
+        if let Some(error) = self.error.clone() {
+            egui::Frame::new()
+                .fill(theme.palette.bg_page)
+                .inner_margin(egui::Margin::symmetric(10, 4))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(error).size(11.5).color(theme.palette.danger));
+                        if ui.small_button("关闭").clicked() {
+                            self.error = None;
+                        }
+                    });
+                });
+        }
+
+        self.show_grid(ui);
+    }
+
+    /// Common shortcuts: undo, redo, clear, copy and paste the selected cell.
+    fn handle_shortcuts(&mut self, ui: &mut egui::Ui) {
+        if ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let (undo, redo, clear, copy) = ui.input(|input| {
+            let command = input.modifiers.command;
+            let shift = input.modifiers.shift;
+            (
+                command && !shift && input.key_pressed(egui::Key::Z),
+                command && shift && input.key_pressed(egui::Key::Z),
+                input.key_pressed(egui::Key::Delete) || input.key_pressed(egui::Key::Backspace),
+                command && input.key_pressed(egui::Key::C),
+            )
+        });
+        let pasted = ui.input(|input| {
+            input.events.iter().find_map(|event| match event {
+                egui::Event::Paste(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+        if undo {
+            self.undo();
+        }
+        if redo {
+            self.redo();
+        }
+        let (row, col) = self.selected;
+        let sheet = self.active_sheet;
+        if clear {
+            if let Err(error) = self.workbook.edit_cell(sheet, row, col, "") {
+                self.error = Some(error.to_string());
+            }
+            self.bold = false;
+            self.italic = false;
+        }
+        if copy {
+            let text = self.selected_text();
+            if !text.is_empty() {
+                ui.ctx().copy_text(text);
+            }
+        }
+        if let Some(text) = pasted {
+            let first = text
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim_end_matches('\r');
+            if let Err(error) = self.workbook.edit_cell(sheet, row, col, first) {
+                self.error = Some(error.to_string());
+            }
+        }
+    }
+
+    /// The formatting ribbon, in the native viewer's groups.
+    fn show_ribbon(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        let mut number_format = None;
+        let mut bold = None;
+        let mut italic = None;
+        let mut fill = None;
+        let mut align = None;
+        egui::Frame::new()
+            .fill(theme.palette.bg_base)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ribbon_group(ui, "历史记录", |ui| {
+                        if ribbon_action(ui, Icon::Undo, "撤销", self.workbook.can_undo()) {
+                            self.undo();
+                        }
+                        if ribbon_action(ui, Icon::Redo, "恢复", self.workbook.can_redo()) {
+                            self.redo();
+                        }
+                    });
+                    ribbon_group(ui, "数字格式", |ui| {
+                        MenuButton::new("数字格式")
+                            .icon(Icon::Grid)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, format) in [
+                                    ("自动", NumberFormatMutation::Automatic),
+                                    ("数字", NumberFormatMutation::Number),
+                                    ("百分比", NumberFormatMutation::Percent),
+                                    ("货币", NumberFormatMutation::Currency),
+                                    ("日期", NumberFormatMutation::Date),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        number_format = Some(format.clone());
+                                    }
+                                }
+                            });
+                    });
+                    ribbon_group(ui, "字体", |ui| {
+                        if ribbon_toggle(ui, Icon::Bold, "加粗", self.bold) {
+                            bold = Some(!self.bold);
+                        }
+                        if ribbon_toggle(ui, Icon::Italic, "倾斜", self.italic) {
+                            italic = Some(!self.italic);
+                        }
+                    });
+                    ribbon_group(ui, "颜色", |ui| {
+                        MenuButton::new("填充颜色")
+                            .icon(Icon::Palette)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, color) in [
+                                    ("浅强调", fill_hex(theme.palette.accent_tint)),
+                                    ("强调色", fill_hex(theme.palette.accent)),
+                                    ("浅灰", fill_hex(theme.palette.fill_secondary)),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        fill = Some(color);
+                                    }
+                                }
+                            });
+                    });
+                    ribbon_group(ui, "对齐方式", |ui| {
+                        if ribbon_action(ui, Icon::AlignLeft, "左对齐", true) {
+                            align = Some(HorizontalAlignment::Left);
+                        }
+                        if ribbon_action(ui, Icon::AlignCenter, "居中", true) {
+                            align = Some(HorizontalAlignment::Center);
+                        }
+                        if ribbon_action(ui, Icon::AlignRight, "右对齐", true) {
+                            align = Some(HorizontalAlignment::Right);
+                        }
+                    });
+                    ribbon_group(ui, "编辑", |ui| {
+                        if ribbon_action(ui, Icon::Copy, "复制单元格", true) {
+                            let text = self.selected_text();
+                            if !text.is_empty() {
+                                ui.ctx().copy_text(text);
                             }
                         }
                     });
                 });
             });
 
+        let (row, col) = self.selected;
+        let sheet = self.active_sheet;
+        if let Some(format) = number_format {
+            if let Err(error) = self.workbook.set_number_format(sheet, row, col, format) {
+                self.error = Some(error.to_string());
+            }
+        }
+        if let Some(value) = bold {
+            self.bold = value;
+            let patch = StylePatch {
+                bold: Some(value),
+                ..Default::default()
+            };
+            if let Err(error) = self.workbook.patch_style(sheet, row, col, patch) {
+                self.error = Some(error.to_string());
+            }
+        }
+        if let Some(value) = italic {
+            self.italic = value;
+            let patch = StylePatch {
+                italic: Some(value),
+                ..Default::default()
+            };
+            if let Err(error) = self.workbook.patch_style(sheet, row, col, patch) {
+                self.error = Some(error.to_string());
+            }
+        }
+        if let Some(color) = fill {
+            let patch = StylePatch {
+                fill_color: Some(color),
+                ..Default::default()
+            };
+            if let Err(error) = self.workbook.patch_style(sheet, row, col, patch) {
+                self.error = Some(error.to_string());
+            }
+        }
+        if let Some(value) = align {
+            let patch = StylePatch {
+                horizontal_alignment: Some(value),
+                ..Default::default()
+            };
+            if let Err(error) = self.workbook.patch_style(sheet, row, col, patch) {
+                self.error = Some(error.to_string());
+            }
+        }
+    }
+
+    fn show_formula_bar(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
         let cell_ref = format_cell_ref(self.selected.0, self.selected.1);
         egui::Frame::new()
             .fill(theme.palette.bg_page)
@@ -433,62 +839,110 @@ impl SheetView {
                             .color(theme.palette.label_secondary),
                     );
                     ui.separator();
-                    let value = self.selected_value();
-                    let display = value
-                        .formula()
-                        .map(|formula| format!("={formula}"))
-                        .unwrap_or_else(|| value.display());
-                    ui.label(
-                        RichText::new(display)
-                            .size(11.5)
-                            .color(theme.palette.label_tertiary),
+                    let mut input = match &self.editing {
+                        Some(editing) => editing.buffer.clone(),
+                        None => self.workbook.cell_input(
+                            self.active_sheet,
+                            self.selected.0,
+                            self.selected.1,
+                        ),
+                    };
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut input)
+                            .desired_width(f32::INFINITY)
+                            .font(egui::TextStyle::Monospace)
+                            .hint_text("输入值或以 = 开头的公式，回车提交"),
                     );
+                    if response.changed() {
+                        if let Some(editing) = &mut self.editing {
+                            editing.buffer = input.clone();
+                        } else {
+                            self.editing = Some(Editing {
+                                row: self.selected.0,
+                                col: self.selected.1,
+                                buffer: input.clone(),
+                                focus: false,
+                            });
+                        }
+                    }
+                    let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+                    if (enter && response.has_focus()) || response.lost_focus() {
+                        self.commit();
+                    }
                 });
             });
+    }
 
-        let sheet = match self.workbook.sheets.get(self.active_sheet) {
-            Some(sheet) => sheet,
-            None => return,
+    fn show_grid(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        let Some(sheet) = self.workbook.sheet(self.active_sheet) else {
+            return;
         };
-        let max_row = sheet.max_row.max(1);
-        let max_col = sheet.max_col.max(1);
-        let content_w = ROW_HEADER + max_col as f32 * COL_WIDTH + 12.0;
-        let content_h = COL_HEADER + max_row as f32 * ROW_HEIGHT + 12.0;
+        let sheet_index = self.active_sheet;
+        let rows = sheet.max_row.max(MIN_GRID_ROWS);
+        let cols = sheet.max_col.max(MIN_GRID_COLS);
+        let content = self
+            .workbook
+            .cell_rect(sheet_index, rows - 1, cols - 1)
+            .map(|rect| (rect.0 + rect.2, rect.1 + rect.3))
+            .unwrap_or((cols as f32 * DEFAULT_COL_WIDTH, rows as f32 * 20.0));
+        let (content_w, content_h) = content;
 
         let mut clicked = None;
+        self.scroll_to = None;
         egui::ScrollArea::both()
             .id_salt("sheet-grid")
             .auto_shrink([false, false])
             .show_viewport(ui, |ui, viewport| {
                 let (rect, response) = ui.allocate_exact_size(
-                    Vec2::new(content_w.max(ui.available_width()), content_h),
+                    Vec2::new(
+                        content_w.max(ui.available_width()) + ROW_HEADER,
+                        content_h.max(ui.available_height()) + COL_HEADER,
+                    ),
                     Sense::click_and_drag(),
                 );
                 let painter = ui.painter().with_clip_rect(ui.clip_rect());
+                let body = rect.min + Vec2::new(ROW_HEADER, COL_HEADER);
+                let body_viewport = egui::Rect::from_min_max(
+                    viewport.min - Vec2::new(ROW_HEADER, COL_HEADER),
+                    viewport.max,
+                );
                 painter.rect_filled(rect, CornerRadius::ZERO, theme.palette.bg_page);
 
-                let first_col = ((viewport.min.x - ROW_HEADER).max(0.0) / COL_WIDTH).floor() as u32;
-                let last_col = ((viewport.max.x - ROW_HEADER).max(0.0) / COL_WIDTH).ceil() as u32;
-                let first_row =
-                    ((viewport.min.y - COL_HEADER).max(0.0) / ROW_HEIGHT).floor() as u32;
-                let last_row = ((viewport.max.y - COL_HEADER).max(0.0) / ROW_HEIGHT).ceil() as u32;
+                let first_col = self
+                    .workbook
+                    .column_at(sheet_index, body_viewport.min.x.max(0.0));
+                let last_col = self
+                    .workbook
+                    .column_at(sheet_index, body_viewport.max.x.max(0.0))
+                    .min(cols - 1);
+                let first_row = self
+                    .workbook
+                    .row_at(sheet_index, body_viewport.min.y.max(0.0));
+                let last_row = self
+                    .workbook
+                    .row_at(sheet_index, body_viewport.max.y.max(0.0))
+                    .min(rows - 1);
 
                 painter.rect_filled(
-                    egui::Rect::from_min_size(rect.min, Vec2::new(ROW_HEADER, content_h)),
+                    egui::Rect::from_min_size(rect.min, Vec2::new(ROW_HEADER, rect.height())),
                     CornerRadius::ZERO,
                     theme.palette.bg_base,
                 );
                 painter.rect_filled(
-                    egui::Rect::from_min_size(rect.min, Vec2::new(content_w, COL_HEADER)),
+                    egui::Rect::from_min_size(rect.min, Vec2::new(rect.width(), COL_HEADER)),
                     CornerRadius::ZERO,
                     theme.palette.bg_base,
                 );
 
-                for col in first_col..=last_col.min(max_col) {
-                    let x = rect.left() + ROW_HEADER + col as f32 * COL_WIDTH;
+                // Column headers.
+                for col in first_col..=last_col {
+                    let Some((x, _, w, _)) = self.workbook.cell_rect(sheet_index, 0, col) else {
+                        continue;
+                    };
                     let header = egui::Rect::from_min_size(
-                        egui::Pos2::new(x, rect.top()),
-                        Vec2::new(COL_WIDTH, COL_HEADER),
+                        egui::Pos2::new(body.x + x, rect.top()),
+                        Vec2::new(w, COL_HEADER),
                     );
                     painter.rect_filled(header, CornerRadius::ZERO, theme.palette.fill_secondary);
                     let label = painter.layout_no_wrap(
@@ -505,11 +959,14 @@ impl SheetView {
                         theme.palette.label_tertiary,
                     );
                 }
-                for row in first_row..=last_row.min(max_row) {
-                    let y = rect.top() + COL_HEADER + row as f32 * ROW_HEIGHT;
+                // Row headers.
+                for row in first_row..=last_row {
+                    let Some((_, y, _, h)) = self.workbook.cell_rect(sheet_index, row, 0) else {
+                        continue;
+                    };
                     let header = egui::Rect::from_min_size(
-                        egui::Pos2::new(rect.left(), y),
-                        Vec2::new(ROW_HEADER, ROW_HEIGHT),
+                        egui::Pos2::new(rect.left(), body.y + y),
+                        Vec2::new(ROW_HEADER, h),
                     );
                     painter.rect_filled(header, CornerRadius::ZERO, theme.palette.bg_base);
                     let label = painter.layout_no_wrap(
@@ -527,55 +984,80 @@ impl SheetView {
                     );
                 }
 
-                for row in first_row..last_row.min(max_row) {
-                    for col in first_col..last_col.min(max_col) {
-                        let x = rect.left() + ROW_HEADER + col as f32 * COL_WIDTH;
-                        let y = rect.top() + COL_HEADER + row as f32 * ROW_HEIGHT;
+                let sheet = match self.workbook.sheet(sheet_index) {
+                    Some(sheet) => sheet,
+                    None => return,
+                };
+                for row in first_row..=last_row {
+                    for col in first_col..=last_col {
+                        let Some((x, y, w, h)) = self.workbook.cell_rect(sheet_index, row, col)
+                        else {
+                            continue;
+                        };
                         let cell_rect = egui::Rect::from_min_size(
-                            egui::Pos2::new(x, y),
-                            Vec2::new(COL_WIDTH, ROW_HEIGHT),
+                            egui::Pos2::new(body.x + x, body.y + y),
+                            Vec2::new(w, h),
                         );
-                        let selected = self.selected == (row, col);
-                        if selected {
-                            painter.rect_filled(
-                                cell_rect,
-                                CornerRadius::ZERO,
-                                theme.palette.accent_tint,
-                            );
+                        // A merged span draws once, at its anchor.
+                        let span = sheet.merge_at(row, col);
+                        if let Some((top, left, _, _)) = span {
+                            if (row, col) != (top, left) {
+                                continue;
+                            }
+                        }
+                        let (fill, stroke) = if self.selected == (row, col) {
+                            (theme.palette.accent_tint, theme.palette.accent)
+                        } else if row % 2 == 1 {
+                            (theme.palette.surface_inset, theme.palette.border_hairline)
+                        } else {
+                            (Color32::TRANSPARENT, theme.palette.border_hairline)
+                        };
+                        let draw_rect = match span {
+                            Some((_, _, bottom, right)) => {
+                                match self.workbook.cell_rect(sheet_index, bottom, right) {
+                                    Some((_, _, rw, rh)) => egui::Rect::from_min_size(
+                                        cell_rect.min,
+                                        Vec2::new(x + rw - x, y + rh - y),
+                                    ),
+                                    None => cell_rect,
+                                }
+                            }
+                            None => cell_rect,
+                        };
+                        if fill != Color32::TRANSPARENT {
+                            painter.rect_filled(draw_rect, CornerRadius::ZERO, fill);
+                        }
+                        painter.line_segment(
+                            [draw_rect.left_top(), draw_rect.left_bottom()],
+                            Stroke::new(1.0, stroke),
+                        );
+                        painter.line_segment(
+                            [draw_rect.left_top(), draw_rect.right_top()],
+                            Stroke::new(1.0, stroke),
+                        );
+                        if self.selected == (row, col) {
                             painter.rect_stroke(
                                 cell_rect,
                                 CornerRadius::ZERO,
                                 Stroke::new(1.5, theme.palette.accent),
                                 egui::StrokeKind::Inside,
                             );
-                        } else if row % 2 == 1 {
-                            painter.rect_filled(
-                                cell_rect,
-                                CornerRadius::ZERO,
-                                theme.palette.surface_inset,
-                            );
                         }
-                        painter.line_segment(
-                            [cell_rect.left_top(), cell_rect.left_bottom()],
-                            Stroke::new(1.0, theme.palette.border_hairline),
-                        );
-                        painter.line_segment(
-                            [cell_rect.left_top(), cell_rect.right_top()],
-                            Stroke::new(1.0, theme.palette.border_hairline),
-                        );
-                        let value = sheet.cell(row, col);
-                        if !matches!(value, CellValue::Empty) {
+                        let text = sheet.cell_text(row, col);
+                        if !text.is_empty()
+                            && self.editing.as_ref().map(|e| (e.row, e.col)) != Some((row, col))
+                        {
                             let galley = painter.layout_no_wrap(
-                                truncate(&value.display(), 22),
+                                truncate(&text, 60),
                                 theme.font_id(TextRole::Caption),
                                 theme.palette.label_secondary,
                             );
                             let clip =
-                                painter.with_clip_rect(cell_rect.shrink2(Vec2::new(4.0, 2.0)));
+                                painter.with_clip_rect(draw_rect.shrink2(Vec2::new(3.0, 2.0)));
                             clip.galley(
                                 egui::Pos2::new(
-                                    cell_rect.left() + 5.0,
-                                    cell_rect.center().y - galley.size().y / 2.0,
+                                    draw_rect.left() + 4.0,
+                                    draw_rect.center().y - galley.size().y / 2.0,
                                 ),
                                 galley,
                                 theme.palette.label_secondary,
@@ -584,57 +1066,95 @@ impl SheetView {
                     }
                 }
 
-                if response.clicked() || response.drag_started() {
+                // Pointers select; a second click or typing edits.
+                if response.clicked() {
                     if let Some(pos) = response.interact_pointer_pos() {
                         if pos.x > rect.left() + ROW_HEADER && pos.y > rect.top() + COL_HEADER {
-                            let col =
-                                ((pos.x - rect.left() - ROW_HEADER) / COL_WIDTH).floor() as u32;
-                            let row =
-                                ((pos.y - rect.top() - COL_HEADER) / ROW_HEIGHT).floor() as u32;
-                            self.selected = (
-                                row.min(max_row.saturating_sub(1)),
-                                col.min(max_col.saturating_sub(1)),
-                            );
-                            clicked = Some(self.selected);
+                            let col = self
+                                .workbook
+                                .column_at(sheet_index, pos.x - body.x)
+                                .min(cols - 1);
+                            let row = self
+                                .workbook
+                                .row_at(sheet_index, pos.y - body.y)
+                                .min(rows - 1);
+                            if self.selected == (row, col) {
+                                self.begin_edit(row, col);
+                            } else {
+                                self.commit();
+                                self.selected = (row, col);
+                            }
+                            clicked = Some((row, col));
                         }
                     }
                 }
 
-                if response.hovered() {
-                    if ui.input(|input| input.key_pressed(egui::Key::ArrowDown)) {
-                        self.selected.0 = (self.selected.0 + 1).min(max_row.saturating_sub(1));
-                        clicked = Some(self.selected);
+                // The open editor floats over its cell.
+                if let Some(editing) = self.editing.as_mut() {
+                    let (row, col) = (editing.row, editing.col);
+                    if let Some((x, y, w, h)) = self.workbook.cell_rect(sheet_index, row, col) {
+                        let edit_rect = egui::Rect::from_min_size(
+                            egui::Pos2::new(body.x + x, body.y + y),
+                            Vec2::new(w.max(120.0), h.max(20.0)),
+                        );
+                        let mut buffer = editing.buffer.clone();
+                        let response = ui.put(
+                            edit_rect,
+                            egui::TextEdit::singleline(&mut buffer)
+                                .font(egui::TextStyle::Monospace)
+                                .margin(egui::Margin::symmetric(4, 2)),
+                        );
+                        if response.changed() {
+                            editing.buffer = buffer;
+                        }
+                        if editing.focus {
+                            response.request_focus();
+                            editing.focus = false;
+                        }
+                        let (enter, escape, tab) = ui.input(|input| {
+                            (
+                                input.key_pressed(egui::Key::Enter),
+                                input.key_pressed(egui::Key::Escape),
+                                input.key_pressed(egui::Key::Tab),
+                            )
+                        });
+                        if enter || tab {
+                            let advance = if tab { 1 } else { 0 };
+                            self.commit();
+                            self.selected = ((row).min(rows - 1), (col + advance).min(cols - 1));
+                            clicked = Some(self.selected);
+                        } else if escape {
+                            self.cancel();
+                        } else if response.lost_focus() {
+                            self.commit();
+                        }
                     }
-                    if ui.input(|input| input.key_pressed(egui::Key::ArrowUp)) {
-                        self.selected.0 = self.selected.0.saturating_sub(1);
-                        clicked = Some(self.selected);
-                    }
-                    if ui.input(|input| input.key_pressed(egui::Key::ArrowRight)) {
-                        self.selected.1 = (self.selected.1 + 1).min(max_col.saturating_sub(1));
-                        clicked = Some(self.selected);
-                    }
-                    if ui.input(|input| input.key_pressed(egui::Key::ArrowLeft)) {
-                        self.selected.1 = self.selected.1.saturating_sub(1);
-                        clicked = Some(self.selected);
-                    }
-                }
-
-                if let Some((row, col)) = self.scroll_to.take() {
-                    let rect = egui::Rect::from_min_size(
-                        egui::Pos2::new(
-                            rect.left() + ROW_HEADER + col as f32 * COL_WIDTH,
-                            rect.top() + COL_HEADER + row as f32 * ROW_HEIGHT,
-                        ),
-                        Vec2::new(COL_WIDTH, ROW_HEIGHT),
-                    );
-                    ui.scroll_to_rect(rect, Some(egui::Align::Center));
                 }
             });
 
-        if clicked.is_some() {
+        if let Some((row, col)) = clicked {
+            self.selected = (row, col);
+        }
+        if self.scroll_to.take().is_some() || clicked.is_some() {
             ui.ctx().request_repaint();
         }
     }
+
+    fn begin_edit(&mut self, row: u32, col: u32) {
+        let input = self.workbook.cell_input(self.active_sheet, row, col);
+        self.editing = Some(Editing {
+            row,
+            col,
+            buffer: input,
+            focus: true,
+        });
+        self.selected = (row, col);
+    }
+}
+
+/// A palette colour as the `#rrggbb` an engine fill takes.
+fn fill_hex(color: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
 }
 
 fn truncate(text: &str, max: usize) -> String {
@@ -694,6 +1214,33 @@ mod tests {
     }
 
     #[test]
+    fn geometry_comes_from_the_engine() {
+        let workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        let (x, y, w, h) = workbook.cell_rect(0, 0, 0).expect("A1");
+        assert!(x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0);
+        assert_eq!(workbook.row_at(0, y + h / 2.0), 0);
+        assert_eq!(workbook.column_at(0, x + w / 2.0), 0);
+    }
+
+    #[test]
+    fn edits_go_through_the_engine() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook.edit_cell(0, 0, 0, "新标题").expect("edit");
+        assert_eq!(
+            workbook.sheet(0).expect("sheet").cell(0, 0).display(),
+            "新标题"
+        );
+        workbook.edit_cell(0, 7, 0, "=1+2").expect("formula");
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(7, 0), "3");
+        assert!(workbook.is_dirty());
+        assert!(workbook.can_undo());
+        workbook.undo().expect("undo");
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(7, 0), "");
+        let saved = workbook.save_bytes().expect("save");
+        assert!(!saved.is_empty());
+    }
+
+    #[test]
     fn column_labels_work() {
         assert_eq!(column_label(0), "A");
         assert_eq!(column_label(25), "Z");
@@ -709,9 +1256,9 @@ mod tests {
     }
 
     #[test]
-    fn view_meta_is_copy_only() {
+    fn view_meta_is_editable() {
         let view = SheetView::from_bytes(SAMPLE.to_vec()).expect("view");
-        assert_eq!(view.meta().save_policy, SavePolicy::SaveCopyOnly);
-        assert!(!view.meta().can_write_back());
+        assert_eq!(view.meta().save_policy, SavePolicy::Editable);
+        assert!(view.meta().can_write_back());
     }
 }

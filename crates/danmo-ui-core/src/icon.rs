@@ -3,7 +3,7 @@
 //! Icons are geometry, not a font, so they never depend on an asset download
 //! and always match the theme stroke colour.
 
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -47,6 +47,21 @@ pub enum Icon {
     Keyboard,
     MoreHorizontal,
     Command,
+    Pointer,
+    Paste,
+    TextBox,
+    Square,
+    Circle,
+    RoundedSquare,
+    DiagonalLine,
+    Undo,
+    Redo,
+    Bold,
+    Italic,
+    Underline,
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
 }
 
 impl Icon {
@@ -91,6 +106,15 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke) {
     };
     let dot = |x: f32, y: f32, r: f32| {
         painter.circle_filled(p(x, y), r * size, stroke.color);
+    };
+    let glyph = |painter: &Painter, text: &str, size: f32, color: Color32| {
+        painter.text(
+            p(0.5, 0.5),
+            Align2::CENTER_CENTER,
+            text,
+            FontId::proportional(size * 0.9),
+            color,
+        );
     };
 
     match icon {
@@ -331,6 +355,94 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke) {
             }
             line((0.3, 0.3), (0.7, 0.7));
             line((0.7, 0.3), (0.3, 0.7));
+        }
+        Icon::Pointer => {
+            poly(&[
+                (0.24, 0.14),
+                (0.24, 0.78),
+                (0.4, 0.62),
+                (0.52, 0.88),
+                (0.62, 0.82),
+                (0.5, 0.58),
+                (0.72, 0.56),
+            ]);
+        }
+        Icon::Paste => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(0.18, 0.3), p(0.68, 0.88)),
+                egui::CornerRadius::same((0.06 * size) as u8),
+                stroke,
+                StrokeKind::Inside,
+            );
+            poly(&[(0.36, 0.22), (0.72, 0.22)]);
+            painter.rect_stroke(
+                Rect::from_min_max(p(0.42, 0.14), p(0.86, 0.7)),
+                egui::CornerRadius::same((0.06 * size) as u8),
+                stroke,
+                StrokeKind::Inside,
+            );
+        }
+        Icon::TextBox => {
+            closed(&[(0.14, 0.22), (0.86, 0.22), (0.86, 0.78), (0.14, 0.78)]);
+            line((0.26, 0.38), (0.74, 0.38));
+            line((0.26, 0.52), (0.74, 0.52));
+            line((0.26, 0.66), (0.56, 0.66));
+        }
+        Icon::Square => closed(&[(0.16, 0.16), (0.84, 0.16), (0.84, 0.84), (0.16, 0.84)]),
+        Icon::Circle => {
+            painter.circle_stroke(p(0.5, 0.5), 0.34 * size, stroke);
+        }
+        Icon::RoundedSquare => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(0.16, 0.16), p(0.84, 0.84)),
+                egui::CornerRadius::same((0.18 * size) as u8),
+                stroke,
+                StrokeKind::Inside,
+            );
+        }
+        Icon::DiagonalLine => line((0.2, 0.8), (0.8, 0.2)),
+        Icon::Undo => {
+            poly(&[
+                (0.3, 0.34),
+                (0.62, 0.34),
+                (0.8, 0.52),
+                (0.62, 0.7),
+                (0.3, 0.7),
+            ]);
+            poly(&[(0.3, 0.34), (0.4, 0.24)]);
+            poly(&[(0.3, 0.34), (0.4, 0.44)]);
+        }
+        Icon::Redo => {
+            poly(&[
+                (0.7, 0.34),
+                (0.38, 0.34),
+                (0.2, 0.52),
+                (0.38, 0.7),
+                (0.7, 0.7),
+            ]);
+            poly(&[(0.7, 0.34), (0.6, 0.24)]);
+            poly(&[(0.7, 0.34), (0.6, 0.44)]);
+        }
+        Icon::Bold => glyph(painter, "B", size, stroke.color),
+        Icon::Italic => glyph(painter, "I", size, stroke.color),
+        Icon::Underline => {
+            glyph(painter, "U", size, stroke.color);
+            line((0.3, 0.86), (0.7, 0.86));
+        }
+        Icon::AlignLeft => {
+            line((0.14, 0.28), (0.86, 0.28));
+            line((0.14, 0.5), (0.6, 0.5));
+            line((0.14, 0.72), (0.78, 0.72));
+        }
+        Icon::AlignCenter => {
+            line((0.14, 0.28), (0.86, 0.28));
+            line((0.27, 0.5), (0.73, 0.5));
+            line((0.19, 0.72), (0.81, 0.72));
+        }
+        Icon::AlignRight => {
+            line((0.14, 0.28), (0.86, 0.28));
+            line((0.4, 0.5), (0.86, 0.5));
+            line((0.22, 0.72), (0.86, 0.72));
         }
     }
 }

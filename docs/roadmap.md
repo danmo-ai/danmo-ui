@@ -30,7 +30,7 @@
 3. **远程图片与附件**：Markdown 远程图片、缓存与离线占位策略。
 4. **Markdown 字符级选择**：代码与 Markdown 的文本框选、复制、查找定位。
 5. **IME 矩阵**：Windows / macOS / Linux 中文输入法、候选框位置、滚动跟随。
-6. **Office 基础编辑**：WordCraft / GridCraft / DeckCraft 与类型化 change set。
+6. **Office 编辑深化**：已在 BetterOffice 编辑会话之上接入单元格 / 段落 / 形状文字编辑与 `SavePolicy` 写回；下一步是富文本 run 级编辑（加粗 / 字号 / 颜色）、插删行列与形状、批注与修订视图。
 7. **Native 主工作流接入**：`danmo-work/native` 已开始只读切片（sessions / turns / 缓冲事件）；下一步接入 Composer 发送与 SSE。
 8. **模型设置 UI**：只消费 Host 返回的 DTO，不读写 models.dev 缓存。
 

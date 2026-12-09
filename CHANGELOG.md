@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.17.0 — 2026-12-10
+
+- 新增 `danmo-webview`：基于 wry 的嵌入式子 WebView，用 egui 0.38 的 `EmbeddedView` 占位、宿主的 `output_hook` 同步 `set_bounds` / `set_visible`；自带地址栏、后退 / 前进 / 刷新与 `normalize_address`
+- 新增 `examples/webview-demo`：原生 eframe 窗口内嵌 wry WebView 的最小示例（`cargo run -p webview-demo`）
+- WebView 交互：wry page-load 回调同步地址栏与历史；egui 弹层打开时自动隐藏子视图（`sync(window, ctx, output)`）；地址栏回车 / 「打开」跳转
+- 平台说明：WebView 仅原生构建；Linux 需要系统 webkit2gtk 开发包，wasm 演示不受影响
+
+## 0.16.0 — 2026-12-09
+
+- Diff 折叠：统一 / 分栏视图把未修改段落收进分隔条（20 行一步、点击向上/向下展开、双击全部、`set_all_folded`），表头提供「展开全部 / 折叠未修改行」切换，复用 eframe 视口虚拟化
+- Diff 词级高亮：Replace 行对用 `TextDiff::from_words` 取首个到末个变更词的连续区间，超过 1000 UTF-16 单元则放弃；统一/分栏两侧分别着色
+- Diff 交互：`]` / `[` 跳下一处/上一处变更，`j` / `k` 移行，Esc 清除选择，⌘C 复制选中行；行可点选/拖选
+- Code 搜索：匹配在 `set_search` 时物化（line, start, end），提供 `active_match` / `next_match` / `prev_match` / `clear_search`，当前命中反色显示；Workbench 搜索框显示 n/m 并支持 Enter / Shift+Enter / Esc
+- Code 打开失败与二进制：`from_path` 不再抛 `io::Result`，改为持有 `LoadState`；二进制文件（NUL 或大量控制字节）显示大小与「不支持文本预览」
+- `line_job` 改用 `Overlays`（搜索 / 当前命中 / 词级强调），diff 与 code 共用一套着色
+- Diff 搜索：`set_search` 按模式物化命中（统一取行文本、分栏分别取左右），`active_match` / `next_match` / `prev_match`，命中所在折叠段会自动展开；Workbench 的搜索框与 n/m 跳转覆盖 Diff
+- Code 字符级选择：点击 / 拖拽按 galley 光标定位到字符，跨行选择按字符区间高亮，⌘C 复制选中片段（`text_selection()`）
+- Code 行号栏选择：在行号区点击 / 拖拽选整行（与字符选择互斥），Shift + 点击扩展
+- Code 自动换行：`wrap(true)` / `set_wrap`，按视口宽度测量每行高度并做变高虚拟化；Workbench 代码视图增加「自动换行」开关
+- Slides 形状变换：选中后显示 8 个手柄，拖动移动 / 缩放（`move_shape` / `resize_shape`，EMU 换算），方向键微移 1px（Shift 10px）
+
+## 0.15.0 — 2026-12-09
+
+- Office 引擎替换：Word / Sheet / Slides 的解析、布局、公式计算与栅格化改由 [BetterOffice](https://betteroffice.dev)（Apache-2.0，纯 Rust）承担；删除自研 `danmo-ooxml` 解析层
+- Word：分页栅格化预览（BetterOffice 排版），逐页滚动、缩放、页数 / 段落 / 表格统计、全文复制
+- Word 分页：改为直接驱动 `docx-edit` / `docx-layout` / `docx-raster`，打开时只排版一次并保留 display list，页数 / 页尺寸直接可得，逐页栅格化不再重排版（移植自 BetterOffice native viewer 与 opencode-rune `office-preview`，Apache-2.0）
+- Sheet：`open_recalculated` 重算公式，`export_structured` 的稀疏单元格与格式化文本喂给虚拟网格，公式栏与复制沿用引擎显示文本
+- Slides：`snapshot()` 提取文本，`render_png` 栅格化缩略图与画布
+- 工具链：Rust 1.100.1（`betteroffice-xlsx-render` 需要 1.100 稳定的整数位运算 API）；`rust-version` 同步为 1.100
+- 示例资产：`sample.pptx` 的占位符补齐 `a:xfrm` 几何，幻灯片渲染不再是零尺寸文本
+- 文档：README / architecture / roadmap / THIRD_PARTY_NOTICES 更新引擎归属与依赖方向
+- 引用 opencode-rune `office-preview` 的 xlsx / pptx 做法：Sheet 改用引擎几何（`cell_rect`、内容尺寸、合并）与二分命中，Slides 用 `hit_test` 定位形状
+- 编辑（原生引擎，非 MCP / Agent）：Word 段落就地编辑（`replace_paragraph_text_at` + 重排版）、Sheet 单元格与公式栏编辑（`edit_cell`、撤销 / 重做、脏状态、`save_bytes`）、Slides 形状文字编辑（`set_story_paragraphs`）
+- `SavePolicy` 默认对 Word / Sheet / Slides 改为 `Editable`，能力声明同步；写回仍由宿主显式调用 `save_bytes`
+- Workbench：文档列表与状态徽标改为「本地编辑」，Sheet 增加撤销 / 重做与公式栏
+- Slides 工具栏改为分组功能区（插入 / 文字 / 编辑，分组标题 + 图标按钮），插入支持文本框、矩形、椭圆、圆角矩形、线条（拖拽绘制），文字支持加粗 / 斜体 / 下划线 / 对齐
+- `danmo-ui-core` 新增图标：Pointer、TextBox、Square、Circle、RoundedSquare、DiagonalLine、Undo、Redo、Bold、Italic、Underline、AlignLeft / Center / Right
+- Sheet 的撤销 / 重做 / 复制改为图标按钮，与功能区样式一致
+- 三个 Surface 统一为 BetterOffice 原生分组功能区：`danmo_ui_egui::ribbon`（`ribbon_group` / `ribbon_toggle` / `ribbon_action`、`MenuButton::icon_only`）
+- Sheet 功能区：历史记录、数字格式（自动 / 数字 / 百分比 / 货币 / 日期）、字体（加粗 / 斜体，`patch_range_style`）、填充颜色、对齐（`horizontal_alignment`）、复制
+- Word 功能区：历史记录、字体（加粗 / 倾斜，模型写回后重排版）、文本格式（左 / 中 / 右对齐）、插入（图片 / 表格按原生位置禁用）
+- 常用编辑操作与快捷键：⌘Z / ⇧⌘Z、⌘C / ⌘V、Delete、⌘D（复制幻灯片）、⌘B / ⌘I（文档）；表格支持清空单元格与剪贴板文本读写，幻灯片支持复制 / 粘贴图形（形状菜单内）与复制幻灯片
+- Slides 功能区补全：新建 / 删除幻灯片、形状图集（矩形 / 圆角矩形 / 椭圆 / 三角形 / 菱形 / 五角星 / 右箭头 / 燕尾形）、字号增减、填充与边框颜色、排列（置于顶层 / 底层）
+
 ## 0.14.0 — 2026-12-08
 
 - 边界收紧：`MessageBubble`、`Composer`、`ToolCard` 从 danmo-ui 移至 `danmo-work/native`（Agent 工作流原语，不属于跨产品共享组件）

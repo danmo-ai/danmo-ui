@@ -3,27 +3,25 @@ resolver = "2"
 members = ["crates/*", "examples/*"]
 
 [workspace.package]
-version = "0.14.0"
+version = "0.15.0"
 edition = "2021"
-rust-version = "1.95"
+rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/danmo-ai/danmo-ui"
-authors = ["Danmo AI"]
-description = "Native design system and document surfaces for Danmo desktop apps"
 
 [workspace.dependencies]
-danmo-ui = { path = "crates/danmo-ui", version = "0.14.0" }
-danmo-ui-core = { path = "crates/danmo-ui-core", version = "0.14.0" }
-danmo-ui-egui = { path = "crates/danmo-ui-egui", version = "0.14.0" }
-danmo-shell-egui = { path = "crates/danmo-shell-egui", version = "0.14.0" }
-danmo-document-core = { path = "crates/danmo-document-core", version = "0.14.0" }
-danmo-markdown = { path = "crates/danmo-markdown", version = "0.14.0" }
-danmo-code-view = { path = "crates/danmo-code-view", version = "0.14.0" }
-danmo-pdf = { path = "crates/danmo-pdf", version = "0.14.0" }
-danmo-ooxml = { path = "crates/danmo-ooxml", version = "0.14.0" }
-danmo-word = { path = "crates/danmo-word", version = "0.14.0" }
-danmo-sheet = { path = "crates/danmo-sheet", version = "0.14.0" }
-danmo-slides = { path = "crates/danmo-slides", version = "0.14.0" }
+danmo-ui = { path = "crates/danmo-ui", version = "0.15.0" }
+danmo-ui-core = { path = "crates/danmo-ui-core", version = "0.15.0" }
+danmo-ui-egui = { path = "crates/danmo-ui-egui", version = "0.15.0" }
+danmo-shell-egui = { path = "crates/danmo-shell-egui", version = "0.15.0" }
+danmo-document-core = { path = "crates/danmo-document-core", version = "0.15.0" }
+danmo-markdown = { path = "crates/danmo-markdown", version = "0.15.0" }
+danmo-code-view = { path = "crates/danmo-code-view", version = "0.15.0" }
+danmo-pdf = { path = "crates/danmo-pdf", version = "0.15.0" }
+danmo-word = { path = "crates/danmo-word", version = "0.15.0" }
+danmo-sheet = { path = "crates/danmo-sheet", version = "0.15.0" }
+danmo-slides = { path = "crates/danmo-slides", version = "0.15.0" }
+danmo-webview = { path = "crates/danmo-webview", version = "0.15.0" }
 
 egui = "0.38"
 egui_plot = "0.39"
@@ -34,8 +32,17 @@ pulldown-cmark = { version = "0.13", default-features = false }
 ropey = "1.6"
 similar = "3.2"
 hayro = "0.10"
-zip = { version = "9", default-features = false, features = ["deflate"] }
-quick-xml = "0.42"
+betteroffice-docx = { version = "0.6", default-features = false }
+betteroffice-docx-edit = "0.6"
+betteroffice-docx-layout = { version = "0.6", features = ["base-latin", "font-registration"] }
+betteroffice-docx-parse = "0.6"
+betteroffice-docx-raster = "0.6"
+betteroffice-ooxml-text = { version = "0.6", features = ["base-latin"] }
+betteroffice-opc = "0.6"
+betteroffice-fonts = { version = "0.6", features = ["manager", "fonts-latin", "fonts-intl", "fonts-cjk"] }
+betteroffice-xlsx = "0.6"
+betteroffice-pptx = "0.6"
+serde_json = "1"
 tree-sitter = "0.27"
 tree-sitter-rust = "0.24"
 tree-sitter-go = "0.25"
