@@ -5,6 +5,8 @@
 - 版本对齐：workspace 升到 0.17.0；CI 工具链改 1.100.1，Linux 安装 webkit2gtk / gtk / soup 开发包
 - Sheet：矩形选区（拖选、Shift 由锚点扩展）、合并 / 取消合并、插入 / 删除行列（`apply_ops`），区域复制 / TSV 粘贴 / Delete 清空（`edit_cells`，一步撤销）
 - Sheet 工具栏反映选区状态：加粗 / 斜体 / 对齐 / 数字格式从 `selection_formatting` 读取，不再用本地布尔
+- Sheet 冻结窗格：`SetFreezePane` 菜单（冻结到当前单元格 / 取消冻结），冻结行列在滚动时固定绘制并带分隔线
+- Slides run 级文字格式：编辑器内按选区调用 `format_text`（UTF-16 偏移），未选中时作用于整段；文字未改动时提交不再重写段落，避免丢失 run 样式
 - Sheet：行号 / 列标改为 sticky 表头（滚动时固定在视口边缘，不随内容滚走）
 - Slides：缩略图拖拽排序（`move_slide`），可撤销；单测验证顺序交换
 - Sheet：边框预设（所有 / 外边框 / 内部 / 无边框，`BorderPatch`）走 `patch_range_style`；隐藏行列（0 宽高）不再绘制表头与文字

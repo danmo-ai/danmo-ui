@@ -367,6 +367,25 @@ impl Presentation {
         })
     }
 
+    /// The story's length in UTF-16 code units, the offsets `format_text` takes.
+    pub fn story_utf16_len(&self, story_id: &str) -> Option<u32> {
+        self.engine.story(story_id).ok().map(|story| story.length)
+    }
+
+    /// Apply a style patch to one range of a story, in UTF-16 code units.
+    pub fn format_story_range(
+        &mut self,
+        story_id: &str,
+        start: u32,
+        end: u32,
+        patch: &betteroffice_pptx::TextStylePatch,
+    ) -> Result<(), SlidesError> {
+        self.engine
+            .format_text(&EditCtx::local("danmo-ui"), story_id, start, end, patch)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
     /// Apply a style patch to a story's whole text.
     pub fn format_story(
         &mut self,
@@ -805,6 +824,10 @@ struct SlideEditing {
     slide: usize,
     story_id: String,
     buffer: String,
+    /// The buffer this edit started from; unchanged text is not rewritten on commit.
+    original: String,
+    /// The selected character range in the buffer, when the editor has a selection.
+    range: Option<(usize, usize)>,
     focus: bool,
 }
 
@@ -1296,7 +1319,9 @@ impl SlidesView {
             self.editing = Some(SlideEditing {
                 slide: current,
                 story_id,
-                buffer: text,
+                buffer: text.clone(),
+                original: text,
+                range: None,
                 focus: true,
             });
         }
@@ -1325,7 +1350,9 @@ impl SlidesView {
                             self.editing = Some(SlideEditing {
                                 slide: current,
                                 story_id,
-                                buffer: text,
+                                buffer: text.clone(),
+                                original: text,
+                                range: None,
                                 focus: true,
                             });
                         }
@@ -1866,6 +1893,7 @@ impl SlidesView {
         let mut buffer = std::mem::take(&mut editing.buffer);
         let mut commit = false;
         let mut cancel = false;
+        let mut format: Option<betteroffice_pptx::TextStylePatch> = None;
         egui::Frame::new()
             .fill(theme.palette.bg_base)
             .stroke(egui::Stroke::new(1.0, theme.palette.border_hairline))
@@ -1877,6 +1905,36 @@ impl SlidesView {
                             .size(11.5)
                             .color(theme.palette.label_secondary),
                     );
+                    if IconButton::new(Icon::Bold, "加粗")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        format = Some(betteroffice_pptx::TextStylePatch {
+                            bold: Some(true),
+                            ..Default::default()
+                        });
+                    }
+                    if IconButton::new(Icon::Italic, "斜体")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        format = Some(betteroffice_pptx::TextStylePatch {
+                            italic: Some(true),
+                            ..Default::default()
+                        });
+                    }
+                    if IconButton::new(Icon::Underline, "下划线")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        format = Some(betteroffice_pptx::TextStylePatch {
+                            underline: Some("sng".to_owned()),
+                            ..Default::default()
+                        });
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         commit = Button::new("提交")
                             .size(ControlSize::Small)
@@ -1893,6 +1951,15 @@ impl SlidesView {
                         .desired_rows(3)
                         .desired_width(f32::INFINITY),
                 );
+                if let Some(state) = egui::text_edit::TextEditState::load(ui.ctx(), response.id) {
+                    if let Some(range) = state.cursor.char_range() {
+                        let (start, end) = (
+                            usize::from(range.primary.index),
+                            usize::from(range.secondary.index),
+                        );
+                        editing.range = Some((start.min(end), start.max(end)));
+                    }
+                }
                 if editing.focus {
                     response.request_focus();
                     editing.focus = false;
@@ -1903,6 +1970,39 @@ impl SlidesView {
                 }
             });
         editing.buffer = buffer;
+        if let Some(patch) = format {
+            let story_len = self
+                .presentation
+                .story_utf16_len(&editing.story_id)
+                .unwrap_or(0);
+            let (start, end) = match editing.range {
+                Some((start, end)) if start != end => {
+                    let to_utf16 = |index: usize| {
+                        editing
+                            .buffer
+                            .chars()
+                            .take(index)
+                            .map(|ch| ch.len_utf16() as u32)
+                            .sum::<u32>()
+                    };
+                    (to_utf16(start), to_utf16(end))
+                }
+                _ => (0, story_len),
+            };
+            match self
+                .presentation
+                .format_story_range(&editing.story_id, start, end, &patch)
+            {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.textures.clear();
+                    self.order.clear();
+                }
+                Err(error) => self.error = Some(error.to_string()),
+            }
+            self.editing = Some(editing);
+            return;
+        }
         if commit {
             self.editing = Some(editing);
             self.commit();
@@ -1916,6 +2016,9 @@ impl SlidesView {
         let Some(editing) = self.editing.take() else {
             return;
         };
+        if editing.buffer == editing.original {
+            return;
+        }
         let lines: Vec<String> = editing.buffer.lines().map(str::to_owned).collect();
         match self.presentation.set_story_lines(&editing.story_id, &lines) {
             Ok(()) => {
@@ -2053,6 +2156,43 @@ mod tests {
         assert_eq!(presentation.shape_count(0), before);
         presentation.redo().expect("redo");
         assert_eq!(presentation.shape_count(0), before + 1);
+    }
+
+    #[test]
+    fn formats_a_range_of_a_story() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let story_id = snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| shape.text_stories.iter())
+            .find(|story| story.length > 3)
+            .expect("story")
+            .id
+            .clone();
+        presentation
+            .format_story_range(
+                &story_id,
+                0,
+                3,
+                &betteroffice_pptx::TextStylePatch {
+                    bold: Some(true),
+                    ..Default::default()
+                },
+            )
+            .expect("format range");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let story = snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| shape.text_stories.iter())
+            .find(|story| story.id == story_id)
+            .expect("story");
+        assert!(story
+            .paragraphs
+            .iter()
+            .flat_map(|paragraph| paragraph.runs.iter())
+            .any(|run| run.style.bold == Some(true)));
     }
 
     #[test]

@@ -18,7 +18,7 @@ use betteroffice_xlsx::{
 use danmo_document_core::{
     DocumentCapabilities, DocumentKind, DocumentMeta, DocumentView, EngineSnapshot, SavePolicy,
 };
-use danmo_ui_core::{Icon, TextRole};
+use danmo_ui_core::{Icon, TextRole, Theme};
 use danmo_ui_egui::{
     menu_item, ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle, theme, MenuButton,
     TabItem, Tabs,
@@ -105,6 +105,9 @@ pub struct Sheet {
     pub max_col: u32,
     /// Merged spans as (top row, left column, bottom row, right column), inclusive.
     pub merges: Vec<(u32, u32, u32, u32)>,
+    /// Rows and columns pinned by the sheet's freeze pane.
+    pub frozen_rows: u32,
+    pub frozen_cols: u32,
 }
 
 impl Sheet {
@@ -230,6 +233,10 @@ impl Workbook {
                     .insert(col, cell.display_text.clone());
                 sheet.max_row = sheet.max_row.max(row + 1);
                 sheet.max_col = sheet.max_col.max(col + 1);
+            }
+            if let Ok(info) = self.engine.sheet_info_for(SheetId(index as u32)) {
+                sheet.frozen_rows = info.frozen_rows;
+                sheet.frozen_cols = info.frozen_cols;
             }
             sheets.push(sheet);
         }
@@ -519,6 +526,26 @@ impl Workbook {
         self.apply(vec![Op::UnmergeCells {
             sheet: sheet_id,
             range: Self::range(top, left, bottom, right),
+        }])
+    }
+
+    /// Pin the rows above and columns left of the selection anchor.
+    pub fn freeze_panes(&mut self, sheet: usize, rows: u32, cols: u32) -> Result<(), SheetError> {
+        self.apply(vec![Op::SetFreezePane {
+            sheet: SheetId(sheet as u32),
+            pane: Some(betteroffice_xlsx::FreezePane::new(
+                rows,
+                cols,
+                EngineCellRef::new(rows, cols),
+            )),
+        }])
+    }
+
+    /// Remove the sheet's freeze pane.
+    pub fn unfreeze_panes(&mut self, sheet: usize) -> Result<(), SheetError> {
+        self.apply(vec![Op::SetFreezePane {
+            sheet: SheetId(sheet as u32),
+            pane: None,
         }])
     }
 
@@ -1041,6 +1068,8 @@ impl SheetView {
                                     ("删除所选行", RowOp::DeleteRows),
                                     ("在左侧插入列", RowOp::InsertColumns),
                                     ("删除所选列", RowOp::DeleteColumns),
+                                    ("冻结到当前单元格", RowOp::Freeze),
+                                    ("取消冻结", RowOp::Unfreeze),
                                 ] {
                                     if menu_item(ui, label, None, None, false).clicked() {
                                         row_op = Some(op);
@@ -1138,6 +1167,8 @@ impl SheetView {
                 RowOp::DeleteRows => self.workbook.delete_rows(sheet, top, rows),
                 RowOp::InsertColumns => self.workbook.insert_columns(sheet, left, cols),
                 RowOp::DeleteColumns => self.workbook.delete_columns(sheet, left, cols),
+                RowOp::Freeze => self.workbook.freeze_panes(sheet, top, left),
+                RowOp::Unfreeze => self.workbook.unfreeze_panes(sheet),
             };
             if let Err(error) = result {
                 self.error = Some(error.to_string());
@@ -1192,6 +1223,51 @@ impl SheetView {
                     }
                 });
             });
+    }
+
+    /// One cell painted in the frozen overlay.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_overlay_cell(
+        &self,
+        painter: &egui::Painter,
+        theme: &Theme,
+        sheet: &Sheet,
+        row: u32,
+        col: u32,
+        at: egui::Pos2,
+        width: f32,
+        height: f32,
+    ) {
+        let rect = egui::Rect::from_min_size(at, Vec2::new(width, height));
+        if self.in_selection(row, col) {
+            painter.rect_filled(rect, CornerRadius::ZERO, theme.palette.accent_tint);
+        } else if row % 2 == 1 {
+            painter.rect_filled(rect, CornerRadius::ZERO, theme.palette.surface_inset);
+        }
+        painter.line_segment(
+            [rect.left_top(), rect.left_bottom()],
+            Stroke::new(1.0, theme.palette.border_hairline),
+        );
+        painter.line_segment(
+            [rect.left_top(), rect.right_top()],
+            Stroke::new(1.0, theme.palette.border_hairline),
+        );
+        let text = sheet.cell_text(row, col);
+        if text.is_empty() {
+            return;
+        }
+        let galley = painter.layout_no_wrap(
+            truncate(&text, 60),
+            theme.font_id(TextRole::Caption),
+            theme.palette.label_secondary,
+        );
+        painter
+            .with_clip_rect(rect.shrink2(Vec2::new(3.0, 2.0)))
+            .galley(
+                egui::Pos2::new(rect.left() + 4.0, rect.center().y - galley.size().y / 2.0),
+                galley,
+                theme.palette.label_secondary,
+            );
     }
 
     fn show_grid(&mut self, ui: &mut egui::Ui) {
@@ -1526,6 +1602,106 @@ impl SheetView {
             );
         }
 
+        // Frozen panes: the pinned rows and columns ride over the scrolling cells.
+        if let Some((clip, rect, first_row, last_row, first_col, last_col)) = header_frame {
+            if let Some(sheet) = self.workbook.sheet(sheet_index) {
+                let (frozen_rows, frozen_cols) = (sheet.frozen_rows, sheet.frozen_cols);
+                if frozen_rows > 0 || frozen_cols > 0 {
+                    let body = rect.min + Vec2::new(ROW_HEADER, COL_HEADER);
+                    let pinned = egui::Pos2::new(clip.left() + ROW_HEADER, clip.top() + COL_HEADER);
+                    let frozen_w = self
+                        .workbook
+                        .cell_rect(sheet_index, 0, frozen_cols)
+                        .map(|cell| cell.0)
+                        .unwrap_or(0.0);
+                    let frozen_h = self
+                        .workbook
+                        .cell_rect(sheet_index, frozen_rows, 0)
+                        .map(|cell| cell.1)
+                        .unwrap_or(0.0);
+                    let overlay = ui
+                        .painter()
+                        .with_clip_rect(egui::Rect::from_min_max(pinned, clip.max));
+                    for row in 0..frozen_rows {
+                        let Some((_, y, _, h)) = self.workbook.cell_rect(sheet_index, row, 0)
+                        else {
+                            continue;
+                        };
+                        for col in first_col..=last_col {
+                            let Some((x, _, w, _)) = self.workbook.cell_rect(sheet_index, 0, col)
+                            else {
+                                continue;
+                            };
+                            if w < 1.0 || h < 1.0 {
+                                continue;
+                            }
+                            let screen_x = if col < frozen_cols {
+                                pinned.x + x
+                            } else {
+                                body.x + x
+                            };
+                            self.paint_overlay_cell(
+                                &overlay,
+                                &theme,
+                                sheet,
+                                row,
+                                col,
+                                egui::Pos2::new(screen_x, pinned.y + y),
+                                w,
+                                h,
+                            );
+                        }
+                    }
+                    for col in 0..frozen_cols {
+                        let Some((x, _, w, _)) = self.workbook.cell_rect(sheet_index, 0, col)
+                        else {
+                            continue;
+                        };
+                        for row in first_row..=last_row {
+                            if row < frozen_rows {
+                                continue;
+                            }
+                            let Some((_, y, _, h)) = self.workbook.cell_rect(sheet_index, row, 0)
+                            else {
+                                continue;
+                            };
+                            if w < 1.0 || h < 1.0 {
+                                continue;
+                            }
+                            self.paint_overlay_cell(
+                                &overlay,
+                                &theme,
+                                sheet,
+                                row,
+                                col,
+                                egui::Pos2::new(pinned.x + x, body.y + y),
+                                w,
+                                h,
+                            );
+                        }
+                    }
+                    if frozen_cols > 0 {
+                        overlay.line_segment(
+                            [
+                                egui::Pos2::new(pinned.x + frozen_w, pinned.y),
+                                egui::Pos2::new(pinned.x + frozen_w, clip.bottom()),
+                            ],
+                            Stroke::new(1.5, theme.palette.accent),
+                        );
+                    }
+                    if frozen_rows > 0 {
+                        overlay.line_segment(
+                            [
+                                egui::Pos2::new(pinned.x, pinned.y + frozen_h),
+                                egui::Pos2::new(clip.right(), pinned.y + frozen_h),
+                            ],
+                            Stroke::new(1.5, theme.palette.accent),
+                        );
+                    }
+                }
+            }
+        }
+
         if let Some((row, col)) = clicked {
             self.selected = (row, col);
         }
@@ -1569,6 +1745,8 @@ enum RowOp {
     DeleteRows,
     InsertColumns,
     DeleteColumns,
+    Freeze,
+    Unfreeze,
 }
 
 /// A palette colour as the `#rrggbb` an engine fill takes.
@@ -1732,6 +1910,17 @@ mod tests {
             .expect("border");
         let formatting = workbook.formatting(0, 0, 0, 1, 1).expect("formatting");
         assert_eq!(formatting.border_preset, Some(BorderPreset::All));
+    }
+
+    #[test]
+    fn freezes_and_unfreezes_panes() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook.freeze_panes(0, 2, 1).expect("freeze");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!((sheet.frozen_rows, sheet.frozen_cols), (2, 1));
+        workbook.unfreeze_panes(0).expect("unfreeze");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!((sheet.frozen_rows, sheet.frozen_cols), (0, 0));
     }
 
     #[test]
