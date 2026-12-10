@@ -2,6 +2,9 @@
 
 ## 0.17.0 — 2026-12-10
 
+- 主题系统替换为 OpenCode Desktop 的 JSON token 主题：内置 `theme.json`（默认主题）与 47 套 `themes.json` 主题，token 支持 palette 引用（`grey-1100`、`alpha-light-6`）与 `#rrggbbaa`，`Theme::named(id, mode)` 解析为 `Palette` 与圆角度量
+- 内置主题按实际配色更名：id 与显示名改为配色描述（如 `oc-2` → `graphite-blue` / 「石墨蓝」，`nord` → `fog-teal` / 「雾灰青」），选择器不再出现产品或编辑器品牌名；上游 id 保留为 `ThemeInfo::source_id`
+- 移除 `ThemePreset`、5 套手写 palette 与 `with_seed`；新增 `all_themes`、`theme_info`、`ThemeInfo::swatch`（五段预览）与 `Theme::token`；示例命令、选择器与 URL 深链接改用主题 id + `mode`
 - 版本对齐：workspace 升到 0.17.0；CI 工具链改 1.100.1，Linux 安装 webkit2gtk / gtk / soup 开发包
 - Sheet：矩形选区（拖选、Shift 由锚点扩展）、合并 / 取消合并、插入 / 删除行列（`apply_ops`），区域复制 / TSV 粘贴 / Delete 清空（`edit_cells`，一步撤销）
 - Sheet 工具栏反映选区状态：加粗 / 斜体 / 对齐 / 数字格式从 `selection_formatting` 读取，不再用本地布尔

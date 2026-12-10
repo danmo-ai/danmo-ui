@@ -38,7 +38,11 @@ component-gallery / document-workbench
 - `Typography`：caption 12 / nav 13 / body 14 / title 16 / display 20 / mono 13。
 - `Spacing`、`Radius`、`Motion`。
 
-`ThemePreset` 提供 5 套可持久化主题：Mac 深色、Mac 浅色、Nord、Tokyo Night、Minimal 浅色。色板参考 dq-ui 的 token 主题，但由 `danmo-ui-core` 独立维护；应用只需保存 preset 枚举，不依赖 CSS 变量。
+主题是数据：`danmo-ui-core/assets/theme.json` 是默认主题（石墨蓝），`themes.json` 提供 47 套内置主题，每套按 light / dark 覆盖自己的 token。token 可以是 `#rrggbbaa` 字面量，也可以引用 palette（`grey-1100`、`alpha-light-6`），首次读取时解析。
+
+内置主题按实际配色命名（id 如 `graphite-blue` / `fog-teal`，显示名如「石墨蓝」「雾灰青」），不沿用上游的产品或编辑器品牌名；上游 id 保留在 `ThemeInfo::source_id`，便于对照和更新 `themes.json`。
+
+`Theme::named(id, mode)` 把主题解析成 `Palette` 与圆角等度量；`all_themes()` / `theme_info(id)` 列出内置主题，`ThemeInfo::swatch(dark)` 给出五段预览色，供主题选择器使用。应用只需保存主题 id 与明暗模式，不依赖 CSS 变量。
 
 `danmo_ui_egui::apply_theme(ctx, &theme)` 同时设置 egui 的 Dark/Light style 并写入 context，组件通过 `ThemeExt::danmo_theme()` 读取。
 
@@ -161,11 +165,11 @@ pulldown-cmark events
 
 应用外壳（AppBar / Tooltip / Drawer）与页签体系（Tabs / PillTabs / SectionTabs）已补齐。Agent 工作流原语与页面组合（MessageBubble / Composer / ToolCard）属于产品 UI，位于 `danmo-work/native`。与 dq-ui 的剩余共享差距主要是 DatePicker、RangeSlider / ColorPicker / DateTimeField 等。
 
-## 10. 动效与种子色
+## 10. 动效与强调色
 
 `danmo-ui-core::motion` 提供弹簧预设：`SNAPPY`（180ms UI 过渡）、`SMOOTH`、`GENTLE`、`BOUNCY`，以及 `SpringSpec` / `SpringState` 半隐式 Euler 积分。组件用 `danmo_ui_egui::motion::spring` / `spring_bool` 读取，状态存在 `Context` 中；设置 `set_reduce_motion(ctx, true)` 或环境变量 `DANMO_REDUCE_MOTION=1` 时直接返回目标值，不请求重绘。`Drawer` 已支持 `.motion(motion::SNAPPY)`。
 
-`Palette::with_seed(seed)` 在 OKLCH 空间派生 accent / hover / pressed / 半透明 tint / focus ring，并根据相对亮度选择 on-accent 文字色；中性面与语义色保持不变。
+强调色直接取主题的 `text-text-accent`；pressed 在 OKLCH 空间下调亮度，半透明 tint / surface / border 由 accent 派生，on-accent 文字按相对亮度选择；中性面与语义色全部来自主题 token。
 
 ## 11. 应用外壳
 
@@ -193,7 +197,7 @@ pulldown-cmark events
 
 `examples/web-demo` 使用 `wasm32-unknown-unknown` + `eframe`（glow/WebGL2）提供浏览器预览。它只依赖 `danmo-ui-core` 与 `danmo-ui-egui`，因此不引入 PDF、Office、tree-sitter 和文件系统依赖。字体使用按需裁剪的 Noto Sans SC 子集（OFL），避免浏览器端依赖系统字体。
 
-该演示不改变 Native 桌面形态：桌面仍使用 eframe + wgpu，正常启动不加载 Chromium。分区与主题可通过查询参数深链接（`?section=themes&theme=tokyo-night`），`ThemePreset::id()` / `from_id()` 提供稳定标识。
+该演示不改变 Native 桌面形态：桌面仍使用 eframe + wgpu，正常启动不加载 Chromium。分区、主题与明暗可通过查询参数深链接（`?section=themes&theme=frost-blue&mode=light`），主题 id 与 `all_themes()` 中的配色命名一致。
 
 ## 14. Shell 组件
 

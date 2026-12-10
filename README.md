@@ -33,7 +33,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 **Phase 0 / Phase 2 切片已落地**（含 PDF 与 Office 只读 Surface），可独立构建、运行与测试：
 
-- 设计令牌：颜色、字体、间距、圆角、动效；5 套主题预设（Mac 深色 / Mac 浅色 / Nord / Tokyo Night / Minimal 浅色）；OKLCH 种子色派生 accent 家族
+- 设计令牌：颜色、字体、间距、圆角、动效；复刻 OpenCode Desktop 的 JSON 主题系统（默认 `theme.json` + 47 套 `themes.json` 主题，light / dark 双模式，按配色命名）
 - 基础组件：按钮、图标按钮、文本输入、数字输入、勾选、勾选组、单选组、开关、下拉、分段、页签、滑块
 - 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、虚拟化树、虚拟表格、可拖拽分栏、Stack 与 Row / Col 响应式栅格
 - Shell 组件：Inspector（含 kv / list / callout / empty / stack 组合件）、PrefForm / PrefPane（脏状态跟踪）、CommandPalette、MenuButton / MenuItem
@@ -69,7 +69,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 | Crate | 职责 |
 |---|---|
-| `danmo-ui-core` | Token、5 套主题预设、图标、命令、快捷键、TestId |
+| `danmo-ui-core` | Token、OpenCode JSON 主题（47 套）、图标、命令、快捷键、TestId |
 | `danmo-ui-egui` | egui 基础组件、布局、字体安装、主题应用 |
 | `danmo-shell-egui` | Inspector、PrefForm、CommandPalette |
 | `danmo-document-core` | 文档宿主协议、能力声明、SavePolicy、不透明快照 |
@@ -135,9 +135,9 @@ trunk serve
 也可以 `cargo run -p web-demo` 在桌面窗口里预览同一份界面。
 
 页面支持深链接，方便分享某个分区或主题：
-`http://127.0.0.1:8080/?section=themes&theme=tokyo-night`。
+`http://127.0.0.1:8080/?section=themes&theme=frost-blue&mode=light`。
 分区：`overview` / `themes` / `buttons` / `inputs` / `feedback` / `layout` / `chrome`；
-主题：`mac-dark` / `mac-light` / `nord-dark` / `tokyo-night` / `minimal-light`。
+主题：`all_themes()` 中的 id（如 `graphite-blue` / `fog-teal` / `night-blue` / `frost-blue`），明暗：`mode=dark|light`。
 抽屉深链接：`?section=chrome&drawer=right`（`left` 或 `right`）。
 
 浏览器端没有系统字体，演示内置了按需裁剪的 Noto Sans SC 子集（OFL，约 84 KB）；
@@ -176,7 +176,7 @@ PNG 输出在仓库根目录的 `target/` 下。
 ## 设计约束
 
 - 颜色、字体、间距、圆角只来自 `danmo-ui-core`，不在组件里硬编码。
-- 主题预设参考 dq-ui 的 token 主题（Mac / Nord / Tokyo Night / Minimal），但在 Native 侧独立维护，不依赖 CSS。
+- 主题复刻 OpenCode Desktop：`theme.json` 为默认，`themes.json` 按 token 覆盖，`danmo-ui-core` 负责解析成 Native `Palette`，不依赖 CSS。
 - 组件不感知会话、项目、Agent、数据库等产品概念。Agent 工作流原语（MessageBubble / Composer / ToolCard）与页面组合位于 `danmo-work/native`，不在本仓库。
 - 文档 Surface 各自实现，不构建统一文档模型；共享的只有生命周期、能力声明、不透明快照和保存策略。
 - 无法安全写回的文档只允许阅读或另存副本；Agent 编辑前必须创建快照。

@@ -11,7 +11,7 @@
 - Shell 基础：Inspector、PrefForm、CommandPalette、MenuButton、ToastHost
 - 应用外壳：AppBar、Tooltip、遮罩抽屉（Drawer）
 - 导航体系：PillTabs、SectionTabs、CountBadge、Stack 布局原语
-- 基础与动效：Skeleton、弹簧动效预设（Reduce Motion 静止）、OKLCH 种子色派生
+- 基础与动效：Skeleton、弹簧动效预设（Reduce Motion 静止）、OKLCH 强调色派生
 - 流式 Markdown（自动闭合 fence / 光标）、diff / mermaid fence、跨块选择
 - 虚拟化 Table / Tree / List（固定 row_pitch）、滚动条样式系统
 - RangeSlider、ColorPicker、DateTimeField（日历弹层）
@@ -19,7 +19,7 @@
 - 产品工作流（MessageBubble / Composer / ToolCard / 会话页）在 `danmo-work/native`
 - Markdown：Mermaid 基础 flowchart、find 上/下一个、Host 注入的远程图片加载
 - Row / Col 响应式栅格、PrefPane、Inspector empty / stack 组合件
-- 5 套主题预设；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
+- OpenCode Desktop JSON 主题系统（theme.json + 47 套 themes.json）；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
 - 独立 WebAssembly 组件演示（`examples/web-demo`）
 - 中文 / 符号字体回退、可访问名称、kittest 交互与预览
 

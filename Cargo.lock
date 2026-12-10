@@ -1253,6 +1253,7 @@ name = "danmo-ui-core"
 version = "0.17.0"
 dependencies = [
  "egui",
+ "serde_json",
 ]
 
 [[package]]

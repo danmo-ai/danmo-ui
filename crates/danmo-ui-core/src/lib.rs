@@ -2,6 +2,10 @@
 //!
 //! This crate owns design tokens, icons, commands, keybindings and test ids.
 //! It deliberately does not know about any product domain.
+//!
+//! Themes are data: OpenCode Desktop's `theme.json` and `themes.json` are
+//! embedded and resolved into [`Palette`]. [`all_themes`] lists the bundled
+//! themes for a picker.
 
 pub mod color;
 pub mod command;
@@ -18,17 +22,18 @@ pub use keybinding::{Keybinding, Platform};
 pub use motion::{SpringSpec, SpringState};
 pub use test_id::TestId;
 pub use theme::{
-    Motion, Palette, Radius, Spacing, SyntaxPalette, TextRole, TextStyle, Theme, ThemeMode,
-    ThemePreset, Typography,
+    all_themes, theme_info, Motion, Palette, Radius, Spacing, SyntaxPalette, TextRole, TextStyle,
+    Theme, ThemeInfo, ThemeMode, ThemeSwatch, Typography, DEFAULT_THEME, DEFAULT_THEME_ID,
 };
 
 /// Everything most widgets and applications need.
 pub mod prelude {
     pub use crate::{
+        all_themes,
         command::{Command, CommandId, CommandRegistry},
         icon::Icon,
         keybinding::{Keybinding, Platform},
         test_id::TestId,
-        theme::{Palette, TextRole, Theme, ThemeMode, ThemePreset},
+        theme::{Palette, TextRole, Theme, ThemeInfo, ThemeMode, ThemeSwatch},
     };
 }

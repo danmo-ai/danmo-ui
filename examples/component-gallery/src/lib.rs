@@ -5,10 +5,11 @@ use danmo_ui::egui::{
     RichText, ScrollArea, Sense, Stroke, Vec2,
 };
 use danmo_ui::prelude::*;
-use danmo_ui::{Command, CommandId, CommandRegistry};
+use danmo_ui::{theme_info, Command, CommandId, CommandRegistry, DEFAULT_THEME_ID};
 
 pub struct Gallery {
-    preset: ThemePreset,
+    theme_id: &'static str,
+    mode: ThemeMode,
     section: usize,
     palette: CommandPaletteState,
     commands: CommandRegistry,
@@ -58,7 +59,8 @@ impl Gallery {
     pub fn new_headless(ctx: &egui::Context) -> Self {
         danmo_ui_egui::install(ctx);
         let mut gallery = Self {
-            preset: ThemePreset::MacDark,
+            theme_id: DEFAULT_THEME_ID,
+            mode: ThemeMode::Dark,
             section: 0,
             palette: CommandPaletteState::new(),
             commands: CommandRegistry::new(),
@@ -124,25 +126,48 @@ impl Gallery {
                     .keyword(*title),
             );
         }
+        // A short list in the palette; the theme picker below lists every bundled theme.
+        for id in [
+            "graphite-blue",
+            "fog-teal",
+            "night-blue",
+            "frost-blue",
+            "mist-violet",
+            "dusk-violet",
+        ] {
+            if let Some(info) = theme_info(id) {
+                self.commands.register(
+                    Command::new(format!("theme.{}", info.id), format!("主题：{}", info.name))
+                        .category("外观")
+                        .keyword(info.id),
+                );
+            }
+        }
         self.commands
             .register(
                 Command::new("theme.toggle", "切换深色 / 浅色主题")
                     .category("外观")
                     .keyword("theme dark light"),
             )
-            .register(Command::new("theme.mac-dark", "主题：Mac 深色").category("外观"))
-            .register(Command::new("theme.mac-light", "主题：Mac 浅色").category("外观"))
-            .register(Command::new("theme.nord", "主题：Nord").category("外观"))
-            .register(Command::new("theme.tokyo", "主题：Tokyo Night").category("外观"))
-            .register(Command::new("theme.minimal", "主题：Minimal 浅色").category("外观"))
             .register(Command::new("dialog.open", "打开示例对话框").category("演示"))
             .register(Command::new("confirm.open", "打开删除确认").category("演示"))
             .register(Command::new("notify", "显示一条通知").category("演示"));
     }
 
-    pub fn set_preset(&mut self, ctx: &Context, preset: ThemePreset) {
-        self.preset = preset;
-        danmo_ui_egui::apply_theme(ctx, &Theme::preset(preset));
+    /// Select a bundled theme, keeping the current appearance.
+    pub fn set_theme(&mut self, ctx: &Context, id: &str) {
+        self.theme_id = theme_info(id).map_or(DEFAULT_THEME_ID, |info| info.id);
+        self.apply(ctx);
+    }
+
+    /// Select an appearance for the current theme.
+    pub fn set_mode(&mut self, ctx: &Context, mode: ThemeMode) {
+        self.mode = mode;
+        self.apply(ctx);
+    }
+
+    fn apply(&self, ctx: &Context) {
+        danmo_ui_egui::apply_theme(ctx, &Theme::named(self.theme_id, self.mode));
     }
 
     fn notify(&mut self, ctx: &Context, text: impl Into<String>) {
@@ -158,15 +183,8 @@ impl Gallery {
             return;
         }
         match id {
-            "theme.toggle" => {
-                let preset = self.preset.toggled();
-                self.set_preset(ctx, preset);
-            }
-            "theme.mac-dark" => self.set_preset(ctx, ThemePreset::MacDark),
-            "theme.mac-light" => self.set_preset(ctx, ThemePreset::MacLight),
-            "theme.nord" => self.set_preset(ctx, ThemePreset::NordDark),
-            "theme.tokyo" => self.set_preset(ctx, ThemePreset::TokyoNight),
-            "theme.minimal" => self.set_preset(ctx, ThemePreset::MinimalLight),
+            "theme.toggle" => self.set_mode(ctx, self.mode.toggled()),
+            id if id.starts_with("theme.") => self.set_theme(ctx, &id["theme.".len()..]),
             "dialog.open" => {
                 self.dialog_name.clear();
                 self.dialog_open = true;
@@ -190,7 +208,7 @@ impl Gallery {
             self.handle_command(ctx, &id);
         }
 
-        let theme = Theme::preset(self.preset);
+        let theme = Theme::named(self.theme_id, self.mode);
         let spacing = theme.spacing;
 
         egui::Panel::top("gallery-top")
@@ -243,14 +261,13 @@ impl Gallery {
                             self.palette.open();
                         }
                         ui.add_space(4.0);
-                        let (icon, label) = if self.preset.mode().is_dark() {
+                        let (icon, label) = if self.mode.is_dark() {
                             (Icon::Sun, "切换到浅色")
                         } else {
                             (Icon::Moon, "切换到深色")
                         };
                         if IconButton::new(icon, label).show(ui).clicked() {
-                            let preset = self.preset.toggled();
-                            self.set_preset(ctx, preset);
+                            self.set_mode(ctx, self.mode.toggled());
                         }
                     });
                 });
@@ -296,17 +313,17 @@ impl Gallery {
 
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.add_space(6.0);
-                    let options: Vec<(ThemePreset, &str)> = ThemePreset::ALL
+                    let options: Vec<(&'static str, &'static str)> = all_themes()
                         .iter()
-                        .map(|preset| (*preset, preset.label()))
+                        .map(|info| (info.id, info.name))
                         .collect();
-                    let mut preset = self.preset;
-                    if Select::new("theme-preset", &mut preset, &options)
+                    let mut current = self.theme_id;
+                    if Select::new("theme-preset", &mut current, &options)
                         .width(ui.available_width())
                         .show(ui)
                         .changed()
                     {
-                        self.set_preset(ctx, preset);
+                        self.set_theme(ctx, current);
                     }
                     ui.add_space(8.0);
                     ui.label(
@@ -353,11 +370,11 @@ impl Gallery {
     }
 
     pub fn theme_mode(&self) -> ThemeMode {
-        self.preset.mode()
+        self.mode
     }
 
-    pub fn theme_preset(&self) -> ThemePreset {
-        self.preset
+    pub fn theme_id(&self) -> &'static str {
+        self.theme_id
     }
 
     pub fn pill_tab(&self) -> usize {
@@ -516,11 +533,8 @@ impl Gallery {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let width = (ui.available_width() - 48.0) / 2.0;
-            for (preset, label) in [
-                (ThemePreset::MacDark, "Mac 深色"),
-                (ThemePreset::MacLight, "Mac 浅色"),
-            ] {
-                let preview = Theme::preset(preset);
+            for (mode, label) in [(ThemeMode::Dark, "深色"), (ThemeMode::Light, "浅色")] {
+                let preview = Theme::named(self.theme_id, mode);
                 ui.allocate_ui_with_layout(
                     Vec2::new(width, 0.0),
                     Layout::top_down(Align::Min),
@@ -573,7 +587,7 @@ impl Gallery {
                             FontId::proportional(11.0),
                             preview.palette.label_secondary,
                         );
-                        if self.preset == preset {
+                        if self.mode == mode {
                             ui.painter().rect_stroke(
                                 rect,
                                 radius,
@@ -582,7 +596,7 @@ impl Gallery {
                             );
                         }
                         if response.clicked() {
-                            self.set_preset(ui.ctx(), preset);
+                            self.set_mode(ui.ctx(), mode);
                         }
                     },
                 );
@@ -601,54 +615,58 @@ impl Gallery {
         let p = theme.palette;
 
         Card::new()
-            .title("主题预设")
-            .subtitle("dq-ui 主题迁移到 Native Token；点击切换")
+            .title("主题")
+            .subtitle("JSON token 主题，按实际配色命名；点击切换")
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
-                    for preset in ThemePreset::ALL {
-                        let preview = Theme::preset(preset);
+                    for info in all_themes() {
+                        let preview = Theme::named(info.id, self.mode);
                         let (rect, response) =
                             ui.allocate_exact_size(Vec2::new(172.0, 74.0), Sense::click());
                         let radius = CornerRadius::same(theme.radius.control);
-                        ui.painter()
-                            .rect_filled(rect, radius, preview.palette.bg_page);
-                        let sidebar =
-                            egui::Rect::from_min_size(rect.min, Vec2::new(34.0, rect.height()));
-                        ui.painter()
-                            .rect_filled(sidebar, radius, preview.palette.bg_base);
+                        let swatch = preview.swatch();
                         ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::Pos2::new(rect.left() + 46.0, rect.top() + 18.0),
-                                Vec2::new(72.0, 8.0),
-                            ),
-                            CornerRadius::same(4),
-                            preview.palette.label_primary,
+                            egui::Rect::from_min_size(rect.min, Vec2::new(rect.width(), 34.0)),
+                            CornerRadius::ZERO,
+                            swatch.stage,
                         );
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::Pos2::new(rect.left() + 46.0, rect.top() + 33.0),
-                                Vec2::new(108.0, 6.0),
-                            ),
-                            CornerRadius::same(3),
-                            preview.palette.label_tertiary,
-                        );
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::Pos2::new(rect.left() + 46.0, rect.top() + 47.0),
-                                Vec2::new(38.0, 10.0),
-                            ),
-                            CornerRadius::same(5),
-                            preview.palette.accent,
+                        let mut x = rect.left();
+                        for (color, width) in [
+                            (swatch.sidebar, 24.0),
+                            (swatch.surface, 46.0),
+                            (swatch.primary, 12.0),
+                            (swatch.accent, 8.0),
+                        ] {
+                            let band = egui::Rect::from_min_size(
+                                egui::Pos2::new(x, rect.top()),
+                                Vec2::new(width, 34.0),
+                            );
+                            ui.painter().rect_filled(band, CornerRadius::ZERO, color);
+                            x += width;
+                        }
+                        ui.painter().rect_stroke(
+                            rect,
+                            radius,
+                            Stroke::new(1.0, theme.palette.border),
+                            egui::StrokeKind::Inside,
                         );
                         ui.painter().text(
-                            egui::Pos2::new(rect.left() + 8.0, rect.bottom() - 15.0),
+                            egui::Pos2::new(rect.left() + 8.0, rect.bottom() - 24.0),
                             Align2::LEFT_CENTER,
-                            preset.label(),
-                            FontId::proportional(10.5),
-                            preview.palette.label_secondary,
+                            info.name,
+                            FontId::proportional(11.0),
+                            theme.palette.label_primary,
                         );
-                        if self.preset == preset {
+                        ui.painter().text(
+                            egui::Pos2::new(rect.left() + 8.0, rect.bottom() - 10.0),
+                            Align2::LEFT_CENTER,
+                            info.id,
+                            FontId::proportional(9.5),
+                            theme.palette.label_tertiary,
+                        );
+                        let selected = self.theme_id == info.id;
+                        if selected {
                             ui.painter().rect_stroke(
                                 rect,
                                 radius,
@@ -657,15 +675,14 @@ impl Gallery {
                             );
                         }
                         if response.clicked() {
-                            self.set_preset(ui.ctx(), preset);
+                            self.set_theme(ui.ctx(), info.id);
                         }
-                        let selected = self.preset == preset;
                         response.widget_info(|| {
                             egui::WidgetInfo::selected(
                                 egui::Role::Button,
                                 true,
                                 selected,
-                                preset.label(),
+                                info.name,
                             )
                         });
                     }

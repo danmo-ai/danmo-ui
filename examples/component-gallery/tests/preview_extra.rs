@@ -55,10 +55,10 @@ fn preview_layout() {
 
 #[test]
 #[ignore = "renders PNG previews for manual visual review"]
-fn preview_nord_and_tokyo() {
-    for (preset, name) in [
-        (danmo_ui::ThemePreset::NordDark, "preview-nord.png"),
-        (danmo_ui::ThemePreset::TokyoNight, "preview-tokyo.png"),
+fn preview_fog_teal_and_night_blue() {
+    for (theme_id, name) in [
+        ("fog-teal", "preview-fog-teal.png"),
+        ("night-blue", "preview-night-blue.png"),
     ] {
         let mut app: Option<component_gallery::Gallery> = None;
         let mut harness = Harness::builder()
@@ -67,7 +67,7 @@ fn preview_nord_and_tokyo() {
             .build_ui(move |ui| {
                 let app = app.get_or_insert_with(|| {
                     let mut app = component_gallery::Gallery::new_headless(ui.ctx());
-                    app.set_preset(ui.ctx(), preset);
+                    app.set_theme(ui.ctx(), theme_id);
                     app.set_section(1);
                     app
                 });
@@ -138,6 +138,34 @@ fn preview_controls() {
     let image = harness.render().expect("render controls");
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/preview-controls.png");
+    image.save(&path).expect("save preview");
+    println!("wrote {}", path.display());
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_default_light() {
+    let mut app: Option<component_gallery::Gallery> = None;
+    let mut harness = Harness::builder()
+        .with_size([1240.0, 860.0])
+        .with_pixels_per_point(1.0)
+        .build_ui(move |ui| {
+            let app = app.get_or_insert_with(|| {
+                let mut app = component_gallery::Gallery::new_headless(ui.ctx());
+                app.set_mode(ui.ctx(), danmo_ui::ThemeMode::Light);
+                app.set_section(0);
+                app
+            });
+            app.show_ui(ui);
+        });
+    for _ in 0..6 {
+        harness.step();
+    }
+    let image = harness.render().expect("render gallery");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join("preview-light.png");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     image.save(&path).expect("save preview");
     println!("wrote {}", path.display());
 }

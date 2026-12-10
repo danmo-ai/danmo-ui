@@ -7,7 +7,7 @@ use danmo_ui::egui::{
     Sense, Stroke, Vec2,
 };
 use danmo_ui::prelude::*;
-use danmo_ui::{DocumentCapabilities, SavePolicy};
+use danmo_ui::{theme_info, DocumentCapabilities, SavePolicy, DEFAULT_THEME_ID};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SurfaceKind {
@@ -34,7 +34,8 @@ struct DocInfo {
 }
 
 pub struct Workbench {
-    preset: ThemePreset,
+    theme_id: &'static str,
+    mode: ThemeMode,
     active: usize,
     docs: Vec<DocInfo>,
     tree: TreeState,
@@ -162,7 +163,8 @@ impl Workbench {
         let mut tree = TreeState::new();
         tree.expand_all(&tree_items());
         let mut workbench = Self {
-            preset: ThemePreset::MacDark,
+            theme_id: DEFAULT_THEME_ID,
+            mode: ThemeMode::Dark,
             active: 0,
             docs,
             tree,
@@ -216,18 +218,24 @@ impl Workbench {
             .register(Command::new("view.source", "切换 Markdown 源码 / 预览").category("视图"))
             .register(Command::new("view.inspector", "切换检查器").category("视图"))
             .register(Command::new("theme.toggle", "切换深色 / 浅色主题").category("外观"))
-            .register(Command::new("theme.mac-dark", "主题：Mac 深色").category("外观"))
-            .register(Command::new("theme.mac-light", "主题：Mac 浅色").category("外观"))
-            .register(Command::new("theme.nord", "主题：Nord").category("外观"))
-            .register(Command::new("theme.tokyo", "主题：Tokyo Night").category("外观"))
-            .register(Command::new("theme.minimal", "主题：Minimal 浅色").category("外观"))
             .register(Command::new("doc.export", "另存副本").category("文件"))
             .register(Command::new("search.focus", "在文档中搜索").category("查找"));
     }
 
-    fn set_preset(&mut self, ctx: &Context, preset: ThemePreset) {
-        self.preset = preset;
-        danmo_ui_egui::apply_theme(ctx, &Theme::preset(preset));
+    /// Select a bundled theme, keeping the current appearance.
+    pub fn set_theme(&mut self, ctx: &Context, id: &str) {
+        self.theme_id = theme_info(id).map_or(DEFAULT_THEME_ID, |info| info.id);
+        self.apply(ctx);
+    }
+
+    /// Select an appearance for the current theme.
+    pub fn set_mode(&mut self, ctx: &Context, mode: ThemeMode) {
+        self.mode = mode;
+        self.apply(ctx);
+    }
+
+    fn apply(&self, ctx: &Context) {
+        danmo_ui_egui::apply_theme(ctx, &Theme::named(self.theme_id, self.mode));
     }
 
     fn notify(&mut self, ctx: &Context, text: impl Into<String>) {
@@ -243,11 +251,11 @@ impl Workbench {
     }
 
     pub fn theme_mode(&self) -> ThemeMode {
-        self.preset.mode()
+        self.mode
     }
 
-    pub fn theme_preset(&self) -> ThemePreset {
-        self.preset
+    pub fn theme_id(&self) -> &'static str {
+        self.theme_id
     }
 
     pub fn open_doc(&mut self, index: usize) {
@@ -273,15 +281,8 @@ impl Workbench {
             "view.toc" => self.toc_open = !self.toc_open,
             "view.source" => self.source_mode = !self.source_mode,
             "view.inspector" => self.inspector_open = !self.inspector_open,
-            "theme.toggle" => {
-                let preset = self.preset.toggled();
-                self.set_preset(ctx, preset);
-            }
-            "theme.mac-dark" => self.set_preset(ctx, ThemePreset::MacDark),
-            "theme.mac-light" => self.set_preset(ctx, ThemePreset::MacLight),
-            "theme.nord" => self.set_preset(ctx, ThemePreset::NordDark),
-            "theme.tokyo" => self.set_preset(ctx, ThemePreset::TokyoNight),
-            "theme.minimal" => self.set_preset(ctx, ThemePreset::MinimalLight),
+            "theme.toggle" => self.set_mode(ctx, self.mode.toggled()),
+            id if id.starts_with("theme.") => self.set_theme(ctx, &id["theme.".len()..]),
             "search.focus" => self.search_focus = true,
             "doc.export" => {
                 let title = self.doc().title;
@@ -355,7 +356,7 @@ impl Workbench {
             self.handle_command(ctx, &id);
         }
 
-        let theme = Theme::preset(self.preset);
+        let theme = Theme::named(self.theme_id, self.mode);
         let palette = theme.palette;
 
         egui::Panel::top("wb-top")
@@ -408,16 +409,18 @@ impl Workbench {
                             self.palette.open();
                         }
                         ui.add_space(4.0);
-                        let current = self.preset;
-                        MenuButton::new(current.label())
+                        let current = Theme::named(self.theme_id, self.mode);
+                        MenuButton::new(current.name)
                             .icon(Icon::Palette)
                             .width(180.0)
                             .show(ui, |ui| {
-                                for preset in ThemePreset::ALL {
-                                    if menu_item(ui, preset.label(), None, None, true).clicked() {
-                                        self.set_preset(ctx, preset);
+                                ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                                    for info in all_themes() {
+                                        if menu_item(ui, info.name, None, None, true).clicked() {
+                                            self.set_theme(ctx, info.id);
+                                        }
                                     }
-                                }
+                                });
                             });
                         ui.add_space(4.0);
                         if IconButton::new(Icon::PanelRight, "切换检查器")

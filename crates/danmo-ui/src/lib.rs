@@ -21,8 +21,8 @@ pub use danmo_shell_egui::{
 pub use danmo_slides::{Presentation, SlidesView};
 pub use danmo_ui_core::motion;
 pub use danmo_ui_core::{
-    Command, CommandId, CommandRegistry, Icon, Keybinding, Platform, TestId, TextRole, Theme,
-    ThemeMode, ThemePreset,
+    all_themes, theme_info, Command, CommandId, CommandRegistry, Icon, Keybinding, Platform,
+    TestId, TextRole, Theme, ThemeInfo, ThemeMode, ThemeSwatch, DEFAULT_THEME, DEFAULT_THEME_ID,
 };
 pub use danmo_ui_egui::{
     apply_theme, install, menu_button, menu_item, menu_separator, theme, virtual_list, ActionCard,
@@ -42,7 +42,7 @@ pub use danmo_word::{WordBlock, WordDocument, WordView};
 /// Everything needed in a typical application.
 pub mod prelude {
     pub use crate::{
-        apply_theme, inspector_callout, inspector_empty, inspector_kv, inspector_list,
+        all_themes, apply_theme, inspector_callout, inspector_empty, inspector_kv, inspector_list,
         inspector_section, inspector_stack, install, menu_button, menu_item, menu_separator, theme,
         virtual_list, ActionCard, AppBar, Badge, BarChart, Button, ButtonVariant, Card, ChartPoint,
         Checkbox, CheckboxGroup, CodeView, ColSpan, Collapse, ColorPicker, Command, CommandId,
@@ -53,7 +53,8 @@ pub mod prelude {
         PrefFormState, PrefPane, Progress, RadioGroup, RangeSlider, RangeValue, Row, SectionTabs,
         Segmented, Select, SheetView, Skeleton, Slider, SlidesView, Sparkline, SplitPane, Stack,
         StackDirection, Switch, TabItem, Table, TableColumn, Tabs, TextInput, TextRole, Theme,
-        ThemeExt, ThemeMode, ThemePreset, ToastHost, Tone, Tooltip, TreeItem, TreeState, WordView,
+        ThemeExt, ThemeInfo, ThemeMode, ThemeSwatch, ToastHost, Tone, Tooltip, TreeItem, TreeState,
+        WordView,
     };
 }
 

@@ -100,14 +100,11 @@ fn command_palette_selects_theme_preset() {
     harness.get_by_role(Role::TextInput).type_text("主题");
     harness.step();
     harness.step();
-    harness.get_by_label("主题：Nord").click();
+    harness.get_by_label("主题：雾灰青").click();
     harness.step();
     harness.step();
 
-    assert_eq!(
-        app.borrow().as_ref().unwrap().theme_preset(),
-        danmo_ui::ThemePreset::NordDark
-    );
+    assert_eq!(app.borrow().as_ref().unwrap().theme_id(), "fog-teal");
 }
 
 #[test]

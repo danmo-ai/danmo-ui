@@ -4,7 +4,9 @@
 //! example intentionally depends only on the design system crates so the wasm
 //! bundle stays small and avoids PDF / Office / tree-sitter dependencies.
 
-use danmo_ui_core::{motion, Icon, Keybinding, Theme, ThemePreset};
+use danmo_ui_core::{
+    all_themes, motion, theme_info, Icon, Keybinding, Theme, ThemeMode, DEFAULT_THEME_ID,
+};
 use danmo_ui_egui::{
     apply_theme, fonts, theme, virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant,
     Card, CheckboxGroup, ColSpan, Collapse, ColorPicker, ControlSize, CountBadge, DateTimeField,
@@ -69,7 +71,8 @@ pub async fn start() -> Result<(), wasm_bindgen::JsValue> {
 }
 
 struct WebDemo {
-    preset: ThemePreset,
+    theme_id: &'static str,
+    mode: ThemeMode,
     section: usize,
     toasts: ToastHost,
     text: String,
@@ -129,11 +132,15 @@ fn query_param(name: &str) -> Option<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn sync_url(section: usize, preset: ThemePreset) {
+fn sync_url(section: usize, theme_id: &str, mode: ThemeMode) {
     let Some(window) = web_sys::window() else {
         return;
     };
-    let href = format!("?section={}&theme={}", section_slug(section), preset.id());
+    let appearance = if mode.is_dark() { "dark" } else { "light" };
+    let href = format!(
+        "?section={}&theme={theme_id}&mode={appearance}",
+        section_slug(section)
+    );
     let _ = window.history().and_then(|history| {
         history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&href))
     });
@@ -145,7 +152,7 @@ fn query_param(_name: &str) -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn sync_url(_section: usize, _preset: ThemePreset) {}
+fn sync_url(_section: usize, _theme_id: &str, _mode: ThemeMode) {}
 
 impl WebDemo {
     fn new_headless(ctx: &Context) -> Self {
@@ -154,11 +161,16 @@ impl WebDemo {
         let section = query_param("section")
             .and_then(|slug| section_from_slug(&slug))
             .unwrap_or(0);
-        let preset = query_param("theme")
-            .and_then(|id| ThemePreset::from_id(&id))
-            .unwrap_or(ThemePreset::MacDark);
+        let theme_id = query_param("theme")
+            .and_then(|id| theme_info(&id).map(|info| info.id))
+            .unwrap_or(DEFAULT_THEME_ID);
+        let mode = match query_param("mode").as_deref() {
+            Some("light") => ThemeMode::Light,
+            _ => ThemeMode::Dark,
+        };
         let mut demo = Self {
-            preset,
+            theme_id,
+            mode,
             section,
             toasts: ToastHost::new(),
             text: "danmo-work".to_owned(),
@@ -189,20 +201,31 @@ impl WebDemo {
                 .collect(),
         };
         demo.tree.expand_all(&tree_items());
-        apply_theme(ctx, &Theme::preset(preset));
-        sync_url(section, preset);
+        apply_theme(ctx, &Theme::named(demo.theme_id, demo.mode));
+        sync_url(section, demo.theme_id, demo.mode);
         demo
     }
 
-    fn set_preset(&mut self, ctx: &Context, preset: ThemePreset) {
-        self.preset = preset;
-        apply_theme(ctx, &Theme::preset(preset));
-        sync_url(self.section, preset);
+    /// Select a bundled theme, keeping the current appearance.
+    fn set_theme(&mut self, ctx: &Context, id: &str) {
+        self.theme_id = theme_info(id).map_or(DEFAULT_THEME_ID, |info| info.id);
+        self.apply(ctx);
+    }
+
+    /// Select an appearance for the current theme.
+    fn set_mode(&mut self, ctx: &Context, mode: ThemeMode) {
+        self.mode = mode;
+        self.apply(ctx);
+    }
+
+    fn apply(&self, ctx: &Context) {
+        apply_theme(ctx, &Theme::named(self.theme_id, self.mode));
+        sync_url(self.section, self.theme_id, self.mode);
     }
 
     fn set_section(&mut self, index: usize) {
         self.section = index;
-        sync_url(self.section, self.preset);
+        sync_url(self.section, self.theme_id, self.mode);
     }
 
     fn notify(&mut self, ctx: &Context, text: &str) {
@@ -341,59 +364,63 @@ impl WebDemo {
         Self::intro(
             ui,
             "主题",
-            "参考 dq-ui token 主题，在 Native Token 中独立维护。",
+            "JSON token 主题：theme.json 为默认，themes.json 覆盖各自的 token。",
         );
         let theme = theme(ui.ctx());
         Card::new()
-            .title("主题预设")
-            .subtitle("点击切换，状态在应用内保存")
+            .title("主题")
+            .subtitle("点击切换，主题与明暗状态写入 URL")
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(12.0, 12.0);
-                    for preset in ThemePreset::ALL {
-                        let preview = Theme::preset(preset);
+                    for info in all_themes() {
+                        let preview = Theme::named(info.id, self.mode);
                         let (rect, response) =
-                            ui.allocate_exact_size(Vec2::new(180.0, 88.0), Sense::click());
+                            ui.allocate_exact_size(Vec2::new(150.0, 78.0), Sense::click());
                         let radius = egui::CornerRadius::same(theme.radius.card);
-                        ui.painter()
-                            .rect_filled(rect, radius, preview.palette.bg_page);
+                        let swatch = preview.swatch();
                         ui.painter().rect_filled(
-                            egui::Rect::from_min_size(rect.min, Vec2::new(38.0, rect.height())),
+                            egui::Rect::from_min_size(rect.min, Vec2::new(rect.width(), 38.0)),
+                            egui::CornerRadius::ZERO,
+                            swatch.stage,
+                        );
+                        let mut x = rect.left();
+                        for (color, width) in [
+                            (swatch.sidebar, 22.0),
+                            (swatch.surface, 40.0),
+                            (swatch.primary, 10.0),
+                            (swatch.accent, 6.0),
+                        ] {
+                            let band = egui::Rect::from_min_size(
+                                egui::Pos2::new(x, rect.top()),
+                                Vec2::new(width, 38.0),
+                            );
+                            ui.painter()
+                                .rect_filled(band, egui::CornerRadius::ZERO, color);
+                            x += width;
+                        }
+                        ui.painter().rect_stroke(
+                            rect,
                             radius,
-                            preview.palette.bg_base,
-                        );
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::Pos2::new(rect.left() + 52.0, rect.top() + 22.0),
-                                Vec2::new(88.0, 9.0),
-                            ),
-                            egui::CornerRadius::same(4),
-                            preview.palette.label_primary,
-                        );
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::Pos2::new(rect.left() + 52.0, rect.top() + 40.0),
-                                Vec2::new(120.0, 7.0),
-                            ),
-                            egui::CornerRadius::same(3),
-                            preview.palette.label_tertiary,
-                        );
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::Pos2::new(rect.left() + 52.0, rect.top() + 55.0),
-                                Vec2::new(46.0, 11.0),
-                            ),
-                            egui::CornerRadius::same(5),
-                            preview.palette.accent,
+                            egui::Stroke::new(1.0, theme.palette.border),
+                            egui::StrokeKind::Inside,
                         );
                         ui.painter().text(
-                            egui::Pos2::new(rect.left() + 10.0, rect.bottom() - 14.0),
+                            egui::Pos2::new(rect.left() + 8.0, rect.bottom() - 25.0),
                             egui::Align2::LEFT_CENTER,
-                            preset.label(),
+                            info.name,
                             egui::FontId::proportional(11.0),
-                            preview.palette.label_primary,
+                            theme.palette.label_primary,
                         );
-                        if self.preset == preset {
+                        ui.painter().text(
+                            egui::Pos2::new(rect.left() + 8.0, rect.bottom() - 10.0),
+                            egui::Align2::LEFT_CENTER,
+                            info.id,
+                            egui::FontId::proportional(9.5),
+                            theme.palette.label_tertiary,
+                        );
+                        let selected = self.theme_id == info.id;
+                        if selected {
                             ui.painter().rect_stroke(
                                 rect,
                                 radius,
@@ -402,14 +429,14 @@ impl WebDemo {
                             );
                         }
                         if response.clicked() {
-                            self.set_preset(ui.ctx(), preset);
+                            self.set_theme(ui.ctx(), info.id);
                         }
                         response.widget_info(|| {
                             egui::WidgetInfo::selected(
                                 egui::Role::Button,
                                 true,
-                                self.preset == preset,
-                                preset.label(),
+                                selected,
+                                info.name,
                             )
                         });
                     }
@@ -884,7 +911,7 @@ impl WebDemo {
 impl eframe::App for WebDemo {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
-        let theme = Theme::preset(self.preset);
+        let theme = Theme::named(self.theme_id, self.mode);
         let spacing = theme.spacing;
 
         egui::Panel::top("web-top")
@@ -931,17 +958,25 @@ impl eframe::App for WebDemo {
                         .show(ui);
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let mut preset = self.preset;
-                        let options: Vec<(ThemePreset, &str)> = ThemePreset::ALL
+                        let mut current = self.theme_id;
+                        let options: Vec<(&'static str, &'static str)> = all_themes()
                             .iter()
-                            .map(|preset| (*preset, preset.label()))
+                            .map(|info| (info.id, info.name))
                             .collect();
-                        if Select::new("web-theme", &mut preset, &options)
+                        if Select::new("web-theme", &mut current, &options)
                             .width(150.0)
                             .show(ui)
                             .changed()
                         {
-                            self.set_preset(&ctx, preset);
+                            self.set_theme(&ctx, current);
+                        }
+                        let (icon, label) = if self.mode.is_dark() {
+                            (Icon::Sun, "切换到浅色")
+                        } else {
+                            (Icon::Moon, "切换到深色")
+                        };
+                        if IconButton::new(icon, label).show(ui).clicked() {
+                            self.set_mode(&ctx, self.mode.toggled());
                         }
                         if IconButton::new(Icon::Code, "查看源码").show(ui).clicked() {
                             ctx.open_url(egui::OpenUrl::new_tab(

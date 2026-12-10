@@ -19,7 +19,7 @@
 {"role":"ListItem","label":"Shell 组件","value":"","selected":false}
 {"role":"ListItem","label":"浮层","value":"","selected":false}
 {"role":"ListItem","label":"应用外壳","value":"","selected":false}
-{"role":"ComboBox","label":"Mac 深色","value":"Mac 深色","selected":false}
+{"role":"ComboBox","label":"石墨蓝","value":"石墨蓝","selected":false}
 {"role":"Label","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
 {"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
 {"role":"Label","label":"","value":"导航","selected":false}
