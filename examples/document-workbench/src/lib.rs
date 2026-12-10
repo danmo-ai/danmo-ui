@@ -465,7 +465,7 @@ impl Workbench {
                         })
                         .collect();
                     let tabs_width = (ui.available_width() - 470.0).max(240.0);
-                    ScrollArea::horizontal()
+                    let strip = ScrollArea::horizontal()
                         .id_salt("wb-tabs-scroll")
                         .max_width(tabs_width)
                         // The strip scrolls, but a permanent bar under the tabs
@@ -477,6 +477,11 @@ impl Workbench {
                                 self.open_doc(tab);
                             }
                         });
+                    // A tab that does not fit is cut at the search field; fade
+                    // its edge into the bar instead of leaving a hard slice.
+                    if strip.content_size.x > strip.inner_rect.width() + 0.5 {
+                        fade_right_edge(ui, strip.inner_rect, palette.bg_page);
+                    }
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if matches!(self.doc().surface, SurfaceKind::Markdown) {
@@ -1136,6 +1141,21 @@ impl Workbench {
             });
         });
     }
+}
+
+/// Fade the right edge of a clipped horizontal strip into `color`.
+fn fade_right_edge(ui: &egui::Ui, rect: egui::Rect, color: egui::Color32) {
+    const WIDTH: f32 = 26.0;
+    let left = (rect.right() - WIDTH).max(rect.left());
+    let clear = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 0);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(egui::pos2(left, rect.top()), clear);
+    mesh.colored_vertex(egui::pos2(rect.right(), rect.top()), color);
+    mesh.colored_vertex(egui::pos2(left, rect.bottom()), clear);
+    mesh.colored_vertex(egui::pos2(rect.right(), rect.bottom()), color);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(2, 1, 3);
+    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
 fn tree_items() -> Vec<TreeItem> {
