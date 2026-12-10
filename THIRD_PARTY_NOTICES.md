@@ -88,7 +88,8 @@ its transitive engine crates retain their upstream licenses.
 
 ## Noto Sans SC (web demo subset)
 
-`examples/web-demo/assets/DanmoSansSC.ttf` is a character-subset generated from
+`examples/web-demo/assets/DanmoSansSC.ttf` (400) and
+`DanmoSansSC-SemiBold.ttf` (600) are character-subsets generated from
 Noto Sans SC (Google Fonts), licensed under the SIL Open Font License 1.1.
 The full license text is included at `examples/web-demo/assets/OFL.txt`.
 

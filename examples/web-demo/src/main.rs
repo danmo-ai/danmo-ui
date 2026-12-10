@@ -17,6 +17,7 @@ use danmo_ui_egui::{
 use egui::{Align, Color32, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
 
 const WEB_FONT: &[u8] = include_bytes!("../assets/DanmoSansSC.ttf");
+const WEB_FONT_SEMIBOLD: &[u8] = include_bytes!("../assets/DanmoSansSC-SemiBold.ttf");
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
@@ -157,7 +158,19 @@ fn sync_url(_section: usize, _theme_id: &str, _mode: ThemeMode) {}
 impl WebDemo {
     fn new_headless(ctx: &Context) -> Self {
         danmo_ui_egui::install(ctx);
-        fonts::install_embedded_font(ctx, "danmo-web-cjk", WEB_FONT.to_vec(), 0);
+        fonts::install_embedded_fonts(
+            ctx,
+            fonts::EmbeddedFont {
+                name: "danmo-web-cjk",
+                bytes: WEB_FONT.to_vec(),
+                index: 0,
+            },
+            Some(fonts::EmbeddedFont {
+                name: "danmo-web-cjk-semibold",
+                bytes: WEB_FONT_SEMIBOLD.to_vec(),
+                index: 0,
+            }),
+        );
         let section = query_param("section")
             .and_then(|slug| section_from_slug(&slug))
             .unwrap_or(0);

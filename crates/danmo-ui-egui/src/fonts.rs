@@ -96,29 +96,55 @@ pub fn install_system_cjk_fonts(ctx: &Context) -> Option<PathBuf> {
     cjk.as_ref().map(|cjk| cjk.path.clone())
 }
 
-/// Install an application-provided font as a CJK fallback.
-///
-/// Used by the web demo, where no system font exists. `index` selects a face
-/// inside a `.ttc` collection (0 for ordinary TTF/OTF files).
-pub fn install_embedded_font(ctx: &Context, name: &str, bytes: Vec<u8>, index: u32) {
+/// An application-provided font face, used when the host has no system fonts
+/// to read (the browser build).
+pub struct EmbeddedFont<'a> {
+    pub name: &'a str,
+    pub bytes: Vec<u8>,
+    pub index: u32,
+}
+
+/// Install application-provided CJK faces: one for body text and an optional
+/// heavier one for headings and bold spans. `index` selects a face inside a
+/// `.ttc` collection (0 for ordinary TTF/OTF files).
+pub fn install_embedded_fonts(
+    ctx: &Context,
+    body: EmbeddedFont<'_>,
+    heading: Option<EmbeddedFont<'_>>,
+) {
     let mut fonts = FontDefinitions::default();
     add_latin(&mut fonts);
-    let bytes = Arc::new(bytes);
-    fonts
-        .font_data
-        .insert(name.to_owned(), Arc::new(font_data(&bytes, index)));
+    let body_bytes = Arc::new(body.bytes);
+    fonts.font_data.insert(
+        body.name.to_owned(),
+        Arc::new(font_data(&body_bytes, body.index)),
+    );
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
-        push_font(&mut fonts, family, name);
+        push_font(&mut fonts, family, body.name);
     }
-    rebuild_heading_family_with(&mut fonts, Some((name, bytes.clone(), index)), None);
+    let mut heading_name = None;
+    if let Some(heading) = heading {
+        let bytes = Arc::new(heading.bytes);
+        fonts.font_data.insert(
+            heading.name.to_owned(),
+            Arc::new(font_data(&bytes, heading.index)),
+        );
+        heading_name = Some(heading.name.to_owned());
+    }
+    rebuild_heading_chain(&mut fonts, heading_name.as_deref(), Some(body.name), false);
     set_heading_family_installed(true);
     ctx.set_fonts(fonts);
+}
+
+/// Install a single application-provided font as a CJK fallback.
+pub fn install_embedded_font(ctx: &Context, name: &str, bytes: Vec<u8>, index: u32) {
+    install_embedded_fonts(ctx, EmbeddedFont { name, bytes, index }, None);
 }
 
 fn latin_definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     add_latin(&mut fonts);
-    rebuild_heading_family_with(&mut fonts, None, None);
+    rebuild_heading_chain(&mut fonts, None, None, false);
     set_heading_family_installed(true);
     fonts
 }
@@ -146,28 +172,31 @@ fn rebuild_heading_family(
     cjk: Option<&CjkFonts>,
     symbols: Option<&(PathBuf, Vec<u8>, u32)>,
 ) {
-    let embedded = cjk.map(|cjk| (CJK_KEY, cjk.bytes.clone(), cjk.body));
-    rebuild_heading_family_with(fonts, embedded, symbols);
+    let cjk_heading = fonts.font_data.contains_key(CJK_HEADING_KEY);
+    rebuild_heading_chain(
+        fonts,
+        cjk_heading.then_some(CJK_HEADING_KEY),
+        cjk.map(|_| CJK_KEY),
+        symbols.is_some(),
+    );
 }
 
-fn rebuild_heading_family_with(
+/// The heading chain: Inter 600, the CJK semibold face (if any), the regular
+/// CJK face, symbols and the emoji/latin fallbacks.
+fn rebuild_heading_chain(
     fonts: &mut FontDefinitions,
-    regular_cjk: Option<(&str, Arc<Vec<u8>>, u32)>,
-    symbols: Option<&(PathBuf, Vec<u8>, u32)>,
+    heading: Option<&str>,
+    body: Option<&str>,
+    symbols: bool,
 ) {
     let mut chain = vec![INTER_HEADING_KEY.to_owned()];
-    if fonts.font_data.contains_key(CJK_HEADING_KEY) {
-        chain.push(CJK_HEADING_KEY.to_owned());
+    if let Some(key) = heading {
+        chain.push(key.to_owned());
     }
-    if let Some((key, _, _)) = &regular_cjk {
-        if key != &CJK_KEY {
-            chain.push((*key).to_owned());
-        }
+    if let Some(key) = body {
+        chain.push(key.to_owned());
     }
-    if fonts.font_data.contains_key(CJK_KEY) {
-        chain.push(CJK_KEY.to_owned());
-    }
-    if symbols.is_some() {
+    if symbols {
         chain.push(SYMBOLS_KEY.to_owned());
     }
     for fallback in ["NotoEmoji-Regular", "emoji-icon-font", "Ubuntu-Light"] {

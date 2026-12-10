@@ -1,10 +1,12 @@
 # Web demo assets
 
-`DanmoSansSC.ttf` is a glyph subset of **Noto Sans SC** containing only the
-Latin, punctuation and CJK characters used by `examples/web-demo` and the
-design-system crates, so the wasm bundle stays small.
+`DanmoSansSC.ttf` (400) and `DanmoSansSC-SemiBold.ttf` (600) are glyph
+subsets of **Noto Sans SC** containing only the Latin, punctuation and CJK
+characters used by `examples/web-demo` and the design-system crates, so the
+wasm bundle stays small. The semibold face backs headings and bold spans in the
+browser, where there is no system CJK font.
 
-- Source: Noto Sans SC 400, Google Fonts (`ofl/notosanssc`)
+- Source: Noto Sans SC 400 / 600, Google Fonts (`ofl/notosanssc`)
 - License: SIL Open Font License 1.1 — see `OFL.txt`
 - Regenerate after adding new UI text:
 
@@ -24,17 +26,21 @@ chars.update(chr(c) for c in range(0x20, 0x7F))
 chars.update("•·—…↑↓←→⇧⌘×✓")
 text = "".join(sorted(c for c in chars if c not in "\n\r\t"))
 
-url = (
-    "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400&text="
-    + urllib.parse.quote(text, safe="")
-)
-req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-css = urllib.request.urlopen(req, timeout=60).read().decode()
-font_url = re.search(r"url\((https://[^)]+)\)", css).group(1)
-data = urllib.request.urlopen(font_url, timeout=120).read()
-font = TTFont(io.BytesIO(data))
-font.flavor = None
-font.save(root / "examples/web-demo/assets/DanmoSansSC.ttf")
+def fetch(weight):
+    url = (
+        f"https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@{weight}&text="
+        + urllib.parse.quote(text, safe="")
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    css = urllib.request.urlopen(req, timeout=60).read().decode()
+    font_url = re.search(r"url\((https://[^)]+)\)", css).group(1)
+    data = urllib.request.urlopen(font_url, timeout=120).read()
+    font = TTFont(io.BytesIO(data))
+    font.flavor = None
+    return font
+
+fetch(400).save(root / "examples/web-demo/assets/DanmoSansSC.ttf")
+fetch(600).save(root / "examples/web-demo/assets/DanmoSansSC-SemiBold.ttf")
 PY
 ```
 
