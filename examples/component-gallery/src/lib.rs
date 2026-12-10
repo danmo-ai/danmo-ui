@@ -1450,8 +1450,72 @@ impl Gallery {
         Self::intro(
             ui,
             "Shell 组件",
-            "检查器、偏好表单与命令面板。偏好表单跟踪 dirty 状态。",
+            "Agent 活动流、检查器、偏好表单与命令面板。工具状态与审批一目了然。",
         );
+        Card::new()
+            .title("Agent 活动流")
+            .subtitle("工具调用状态、结果预览与显式审批；点击卡片展开详情")
+            .show(ui, |ui| {
+                let result = ToolCard::new("gallery-read", "read_file")
+                    .icon(Icon::FileText)
+                    .status(ToolStatus::Completed)
+                    .summary("src/lib.rs")
+                    .preview("已读取 128 行")
+                    .link("查看文件")
+                    .show(ui, |ui| {
+                        ui.label("工具输出：128 行 · 4.2 KB");
+                    });
+                if result.link_clicked {
+                    self.notify(ui.ctx(), "查看 src/lib.rs（示例）");
+                }
+                ToolCard::new("gallery-exec", "exec")
+                    .icon(Icon::Terminal)
+                    .status(ToolStatus::Running)
+                    .status_label("运行中")
+                    .summary("cargo test --workspace")
+                    .preview("已输出 84 行日志")
+                    .show(ui, |ui| {
+                        ui.label("测试仍在运行");
+                    });
+                let result = ToolCard::new("gallery-approval", "apply_patch")
+                    .icon(Icon::GitBranch)
+                    .status(ToolStatus::AwaitingApproval)
+                    .summary("src/runtime.rs")
+                    .default_open(true)
+                    .link("审批")
+                    .show(ui, |ui| {
+                        ui.label("修改 2 个文件，新增 18 行，删除 4 行。批准后才会写入工作区。");
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if Button::primary("批准执行")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.notify(ui.ctx(), "已批准工具调用（示例）");
+                            }
+                            if Button::danger("拒绝")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.notify(ui.ctx(), "已拒绝工具调用（示例）");
+                            }
+                        });
+                    });
+                if result.link_clicked {
+                    self.notify(ui.ctx(), "打开审批详情（示例）");
+                }
+                ToolCard::new("gallery-patch", "apply_patch")
+                    .icon(Icon::GitBranch)
+                    .status(ToolStatus::Error)
+                    .summary("src/runtime.rs")
+                    .preview("1 个 hunk 冲突")
+                    .show(ui, |ui| {
+                        ui.label("冲突：第 42 行上下文已变化");
+                    });
+            });
+        ui.add_space(14.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let width = (ui.available_width() - 48.0) / 2.0;

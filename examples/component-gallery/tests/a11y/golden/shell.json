@@ -24,8 +24,22 @@
 {"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
 {"role":"Label","label":"","value":"Shell 组件","selected":false}
 {"role":"TextRun","label":"","value":"Shell 组件","selected":false}
-{"role":"Label","label":"","value":"检查器、偏好表单与命令面板。偏好表单跟踪 dirty 状态。","selected":false}
-{"role":"TextRun","label":"","value":"检查器、偏好表单与命令面板。偏好表单跟踪 dirty 状态。","selected":false}
+{"role":"Label","label":"","value":"Agent 活动流、检查器、偏好表单与命令面板。工具状态与审批一目了然。","selected":false}
+{"role":"TextRun","label":"","value":"Agent 活动流、检查器、偏好表单与命令面板。工具状态与审批一目了然。","selected":false}
+{"role":"Label","label":"","value":"Agent 活动流","selected":false}
+{"role":"TextRun","label":"","value":"Agent 活动流","selected":false}
+{"role":"Label","label":"","value":"工具调用状态、结果预览与显式审批；点击卡片展开详情","selected":false}
+{"role":"TextRun","label":"","value":"工具调用状态、结果预览与显式审批；点击卡片展开详情","selected":false}
+{"role":"Button","label":"read_file","value":"","selected":false}
+{"role":"Link","label":"查看文件","value":"","selected":false}
+{"role":"Button","label":"exec","value":"","selected":false}
+{"role":"Button","label":"apply_patch","value":"","selected":false}
+{"role":"Link","label":"审批","value":"","selected":false}
+{"role":"Label","label":"","value":"修改 2 个文件，新增 18 行，删除 4 行。批准后才会写入工作区。","selected":false}
+{"role":"TextRun","label":"","value":"修改 2 个文件，新增 18 行，删除 4 行。批准后才会写入工作区。","selected":false}
+{"role":"Button","label":"批准执行","value":"","selected":false}
+{"role":"Button","label":"拒绝","value":"","selected":false}
+{"role":"Button","label":"apply_patch","value":"","selected":false}
 {"role":"Label","label":"","value":"检查器","selected":false}
 {"role":"TextRun","label":"","value":"检查器","selected":false}
 {"role":"Label","label":"","value":"Turn #128 · 运行中","selected":false}
@@ -63,20 +77,14 @@
 {"role":"TextRun","label":"","value":"一天最多尝试一次","selected":false}
 {"role":"Switch","label":"切换","value":"","selected":false}
 {"role":"Label","label":"","value":"发送诊断信息","selected":false}
-{"role":"TextRun","label":"","value":"发送诊断信息","selected":false}
 {"role":"Label","label":"","value":"不包含对话内容","selected":false}
-{"role":"TextRun","label":"","value":"不包含对话内容","selected":false}
 {"role":"CheckBox","label":"启用","value":"","selected":false}
 {"role":"Label","label":"","value":"已保存","selected":false}
 {"role":"Button","label":"保存","value":"","selected":false}
 {"role":"Label","label":"","value":"菜单","selected":false}
-{"role":"TextRun","label":"","value":"菜单","selected":false}
 {"role":"Button","label":"更多操作","value":"","selected":false}
 {"role":"Label","label":"","value":"快捷键","selected":false}
-{"role":"TextRun","label":"","value":"快捷键","selected":false}
 {"role":"Label","label":"","value":"⌘K","selected":false}
 {"role":"Label","label":"","value":"命令面板","selected":false}
-{"role":"TextRun","label":"","value":"命令面板","selected":false}
 {"role":"Label","label":"","value":"⌘⇧P","selected":false}
 {"role":"Label","label":"","value":"快速打开文件","selected":false}
-{"role":"TextRun","label":"","value":"快速打开文件","selected":false}

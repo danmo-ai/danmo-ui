@@ -16,7 +16,7 @@ pub use danmo_sheet::{CellValue, SheetView, Workbook};
 pub use danmo_shell_egui::{
     inspector_callout, inspector_empty, inspector_kv, inspector_list, inspector_section,
     inspector_stack, CommandPalette, CommandPaletteState, Inspector, PrefForm, PrefFormState,
-    PrefPane,
+    PrefPane, ToolCard, ToolCardResult, ToolStatus,
 };
 pub use danmo_slides::{Presentation, SlidesView};
 pub use danmo_ui_core::motion;
@@ -53,8 +53,8 @@ pub mod prelude {
         PrefFormState, PrefPane, Progress, RadioGroup, RangeSlider, RangeValue, Row, SectionTabs,
         Segmented, Select, SheetView, Skeleton, Slider, SlidesView, Sparkline, SplitPane, Stack,
         StackDirection, Switch, TabItem, Table, TableColumn, Tabs, TextInput, TextRole, Theme,
-        ThemeExt, ThemeInfo, ThemeMode, ThemeSwatch, ToastHost, Tone, Tooltip, TreeItem, TreeState,
-        WordView,
+        ThemeExt, ThemeInfo, ThemeMode, ThemeSwatch, ToastHost, Tone, ToolCard, ToolCardResult,
+        ToolStatus, Tooltip, TreeItem, TreeState, WordView,
     };
 }
 

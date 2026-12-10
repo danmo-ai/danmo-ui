@@ -17,7 +17,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![更多控件](docs/screenshots/controls.png)
 
-![Shell 组件：检查器、偏好表单与菜单](docs/screenshots/workflow.png)
+![Agent 工具调用与 Shell 组件](docs/screenshots/workflow.png)
 
 ![页签与计数徽标](docs/screenshots/navigation.png)
 
@@ -37,6 +37,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 - 基础组件：按钮、图标按钮、文本输入、数字输入、勾选、勾选组、单选组、开关、下拉、分段、页签、滑块
 - 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、虚拟化树、虚拟表格、可拖拽分栏、Stack 与 Row / Col 响应式栅格
 - Shell 组件：Inspector（含 kv / list / callout / empty / stack 组合件）、PrefForm / PrefPane（脏状态跟踪）、CommandPalette、MenuButton / MenuItem
+- Agent 活动流：ToolCard 工具调用卡（完成 / 运行中 / 等待审批 / 失败 / 取消，摘要与结果预览、展开体、独立动作链接）
 - 应用外壳：AppBar、Tooltip、Drawer（遮罩、滑入动画、Esc / 遮罩 / 关闭按钮）
 - 更多控件：RangeSlider、ColorPicker、DateTimeField（日历弹层）、Skeleton
 - 导航页签：PillTabs（图标 / 计数）、SectionTabs（分区页签，全宽下划线）
