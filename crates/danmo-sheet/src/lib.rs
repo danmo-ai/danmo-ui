@@ -1210,6 +1210,7 @@ impl SheetView {
         let (content_w, content_h) = content;
 
         let mut clicked = None;
+        let mut header_frame = None;
         self.scroll_to = None;
         egui::ScrollArea::both()
             .id_salt("sheet-grid")
@@ -1244,72 +1245,14 @@ impl SheetView {
                     .workbook
                     .row_at(sheet_index, body_viewport.max.y.max(0.0))
                     .min(rows - 1);
-
-                painter.rect_filled(
-                    egui::Rect::from_min_size(rect.min, Vec2::new(ROW_HEADER, rect.height())),
-                    CornerRadius::ZERO,
-                    theme.palette.bg_base,
-                );
-                painter.rect_filled(
-                    egui::Rect::from_min_size(rect.min, Vec2::new(rect.width(), COL_HEADER)),
-                    CornerRadius::ZERO,
-                    theme.palette.bg_base,
-                );
-
-                // Column headers.
-                for col in first_col..=last_col {
-                    let Some((x, _, w, _)) = self.workbook.cell_rect(sheet_index, 0, col) else {
-                        continue;
-                    };
-                    if w < 1.0 {
-                        continue;
-                    }
-                    let header = egui::Rect::from_min_size(
-                        egui::Pos2::new(body.x + x, rect.top()),
-                        Vec2::new(w, COL_HEADER),
-                    );
-                    painter.rect_filled(header, CornerRadius::ZERO, theme.palette.fill_secondary);
-                    let label = painter.layout_no_wrap(
-                        column_label(col),
-                        theme.font_id(TextRole::Caption),
-                        theme.palette.label_tertiary,
-                    );
-                    painter.galley(
-                        egui::Pos2::new(
-                            header.center().x - label.size().x / 2.0,
-                            header.center().y - label.size().y / 2.0,
-                        ),
-                        label,
-                        theme.palette.label_tertiary,
-                    );
-                }
-                // Row headers.
-                for row in first_row..=last_row {
-                    let Some((_, y, _, h)) = self.workbook.cell_rect(sheet_index, row, 0) else {
-                        continue;
-                    };
-                    if h < 1.0 {
-                        continue;
-                    }
-                    let header = egui::Rect::from_min_size(
-                        egui::Pos2::new(rect.left(), body.y + y),
-                        Vec2::new(ROW_HEADER, h),
-                    );
-                    painter.rect_filled(header, CornerRadius::ZERO, theme.palette.bg_base);
-                    let label = painter.layout_no_wrap(
-                        (row + 1).to_string(),
-                        theme.font_id(TextRole::Caption),
-                        theme.palette.label_tertiary,
-                    );
-                    painter.galley(
-                        egui::Pos2::new(
-                            header.right() - 8.0 - label.size().x,
-                            header.center().y - label.size().y / 2.0,
-                        ),
-                        label,
-                        theme.palette.label_tertiary,
-                    );
-                }
+                header_frame = Some((
+                    ui.clip_rect(),
+                    rect,
+                    first_row,
+                    last_row,
+                    first_col,
+                    last_col,
+                ));
 
                 let sheet = match self.workbook.sheet(sheet_index) {
                     Some(sheet) => sheet,
@@ -1484,6 +1427,104 @@ impl SheetView {
                     }
                 }
             });
+
+        // Sticky headers: the bands stay at the scroll area's edges.
+        if let Some((clip, rect, first_row, last_row, first_col, last_col)) = header_frame {
+            let top = clip.top();
+            let left = clip.left();
+            let body = rect.min + Vec2::new(ROW_HEADER, COL_HEADER);
+            let painter = ui.painter().with_clip_rect(clip);
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::Pos2::new(left, top),
+                    Vec2::new(clip.width(), COL_HEADER),
+                ),
+                CornerRadius::ZERO,
+                theme.palette.bg_base,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::Pos2::new(left, top + COL_HEADER),
+                    Vec2::new(ROW_HEADER, (clip.height() - COL_HEADER).max(0.0)),
+                ),
+                CornerRadius::ZERO,
+                theme.palette.bg_base,
+            );
+            let columns = painter.with_clip_rect(egui::Rect::from_min_max(
+                egui::Pos2::new(left + ROW_HEADER, top),
+                clip.max,
+            ));
+            for col in first_col..=last_col {
+                let Some((x, _, w, _)) = self.workbook.cell_rect(sheet_index, 0, col) else {
+                    continue;
+                };
+                if w < 1.0 {
+                    continue;
+                }
+                let header = egui::Rect::from_min_size(
+                    egui::Pos2::new(body.x + x, top),
+                    Vec2::new(w, COL_HEADER),
+                );
+                columns.rect_filled(header, CornerRadius::ZERO, theme.palette.fill_secondary);
+                let label = columns.layout_no_wrap(
+                    column_label(col),
+                    theme.font_id(TextRole::Caption),
+                    theme.palette.label_tertiary,
+                );
+                columns.galley(
+                    egui::Pos2::new(
+                        header.center().x - label.size().x / 2.0,
+                        header.center().y - label.size().y / 2.0,
+                    ),
+                    label,
+                    theme.palette.label_tertiary,
+                );
+            }
+            let rows_painter = painter.with_clip_rect(egui::Rect::from_min_max(
+                egui::Pos2::new(left, top + COL_HEADER),
+                clip.max,
+            ));
+            for row in first_row..=last_row {
+                let Some((_, y, _, h)) = self.workbook.cell_rect(sheet_index, row, 0) else {
+                    continue;
+                };
+                if h < 1.0 {
+                    continue;
+                }
+                let header = egui::Rect::from_min_size(
+                    egui::Pos2::new(left, body.y + y),
+                    Vec2::new(ROW_HEADER, h),
+                );
+                rows_painter.rect_filled(header, CornerRadius::ZERO, theme.palette.bg_base);
+                let label = rows_painter.layout_no_wrap(
+                    (row + 1).to_string(),
+                    theme.font_id(TextRole::Caption),
+                    theme.palette.label_tertiary,
+                );
+                rows_painter.galley(
+                    egui::Pos2::new(
+                        header.right() - 8.0 - label.size().x,
+                        header.center().y - label.size().y / 2.0,
+                    ),
+                    label,
+                    theme.palette.label_tertiary,
+                );
+            }
+            painter.line_segment(
+                [
+                    egui::Pos2::new(left + ROW_HEADER, top),
+                    egui::Pos2::new(left + ROW_HEADER, clip.bottom()),
+                ],
+                Stroke::new(1.0, theme.palette.border_hairline),
+            );
+            painter.line_segment(
+                [
+                    egui::Pos2::new(left, top + COL_HEADER),
+                    egui::Pos2::new(clip.right(), top + COL_HEADER),
+                ],
+                Stroke::new(1.0, theme.palette.border_hairline),
+            );
+        }
 
         if let Some((row, col)) = clicked {
             self.selected = (row, col);

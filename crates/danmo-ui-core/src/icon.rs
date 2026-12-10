@@ -33,6 +33,8 @@ pub enum Icon {
     Stop,
     Send,
     Sparkles,
+    Star,
+    Users,
     Refresh,
     Copy,
     Trash,
@@ -249,6 +251,33 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke) {
                 Stroke::NONE,
             ));
             dot(0.82, 0.18, 0.06);
+        }
+        Icon::Star => {
+            closed(&[
+                (0.5, 0.125),
+                (0.575, 0.325),
+                (0.79, 0.396),
+                (0.625, 0.529),
+                (0.675, 0.75),
+                (0.5, 0.633),
+                (0.325, 0.75),
+                (0.375, 0.529),
+                (0.208, 0.396),
+                (0.425, 0.325),
+            ]);
+        }
+        Icon::Users => {
+            painter.circle_stroke(p(0.375, 0.29), 0.17 * size, stroke);
+            poly(&[
+                (0.125, 0.875),
+                (0.125, 0.79),
+                (0.25, 0.665),
+                (0.5, 0.665),
+                (0.625, 0.79),
+                (0.625, 0.875),
+            ]);
+            painter.circle_stroke(p(0.68, 0.29), 0.15 * size, stroke);
+            poly(&[(0.71, 0.665), (0.83, 0.7), (0.875, 0.79), (0.875, 0.875)]);
         }
         Icon::Refresh => {
             let points: Vec<Pos2> = (0..24)
