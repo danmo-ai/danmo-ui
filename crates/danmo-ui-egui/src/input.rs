@@ -21,6 +21,7 @@ pub struct TextInput<'a> {
     multiline: bool,
     rows: usize,
     enabled: bool,
+    clearable: bool,
     a11y_name: Option<&'a str>,
 }
 
@@ -37,6 +38,7 @@ impl<'a> TextInput<'a> {
             multiline: false,
             rows: 4,
             enabled: true,
+            clearable: true,
             a11y_name: None,
         }
     }
@@ -79,6 +81,13 @@ impl<'a> TextInput<'a> {
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Show a clear button while the field has text. On by default for single-line
+    /// fields; the button keeps focus in the field after emptying it.
+    pub fn clearable(mut self, clearable: bool) -> Self {
+        self.clearable = clearable;
         self
     }
 
@@ -128,52 +137,111 @@ impl<'a> TextInput<'a> {
             theme.font_id(TextRole::Body)
         };
 
+        // Reserve the clear button's slot up front so the text area does not jump
+        // when the first character arrives. Multi-line fields keep the full width.
+        let clear_slot = if self.clearable && !self.multiline {
+            22.0
+        } else {
+            0.0
+        };
+        let mut cleared = false;
+
         let frame_response = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                if let Some(icon) = self.icon {
-                    let rect = egui::Rect::from_center_size(
-                        egui::Pos2::new(ui.cursor().min.x + 8.0, ui.cursor().min.y + 9.0),
-                        Vec2::splat(14.0),
-                    );
-                    icon.paint(ui.painter(), rect, theme.palette.label_tertiary);
-                    ui.add_space(20.0);
-                }
-                let mut edit = TextEdit::singleline(self.value)
-                    .frame(egui::Frame::NONE)
-                    .font(font.clone())
-                    .text_color(if enabled {
-                        theme.palette.label_primary
+            // Keep the leading icon and the trailing clear button in a
+            // predictable order even when the field sits in an RTL row. Use a
+            // row-sized region; `with_layout` would stretch to the full height.
+            let row = Vec2::new(ui.available_width(), ui.spacing().interact_size.y);
+            ui.allocate_ui_with_layout(
+                row,
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    if let Some(icon) = self.icon {
+                        let icon_rect = egui::Rect::from_center_size(
+                            egui::Pos2::new(ui.cursor().min.x + 8.0, ui.cursor().min.y + 9.0),
+                            Vec2::splat(14.0),
+                        );
+                        icon.paint(ui.painter(), icon_rect, theme.palette.label_tertiary);
+                        ui.add_space(20.0);
+                    }
+                    let edit_width = if clear_slot > 0.0 {
+                        (ui.available_width() - clear_slot).max(24.0)
                     } else {
-                        theme.palette.label_disabled
-                    })
-                    .desired_width(f32::INFINITY)
-                    .margin(Vec2::ZERO)
-                    .align(egui::Align2::LEFT_CENTER);
-                if self.multiline {
-                    edit = TextEdit::multiline(self.value)
+                        f32::INFINITY
+                    };
+                    let mut edit = TextEdit::singleline(self.value)
                         .frame(egui::Frame::NONE)
-                        .font(font)
+                        .font(font.clone())
                         .text_color(if enabled {
                             theme.palette.label_primary
                         } else {
                             theme.palette.label_disabled
                         })
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(self.rows)
-                        .margin(Vec2::ZERO);
-                }
-                if let Some(hint) = self.hint {
-                    edit = edit.hint_text(hint);
-                }
-                ui.add_enabled(enabled, edit)
-            })
+                        .desired_width(edit_width)
+                        .margin(Vec2::ZERO)
+                        .align(egui::Align2::LEFT_CENTER);
+                    if self.multiline {
+                        edit = TextEdit::multiline(self.value)
+                            .frame(egui::Frame::NONE)
+                            .font(font)
+                            .text_color(if enabled {
+                                theme.palette.label_primary
+                            } else {
+                                theme.palette.label_disabled
+                            })
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(self.rows)
+                            .margin(Vec2::ZERO);
+                    }
+                    if let Some(hint) = self.hint {
+                        edit = edit.hint_text(hint);
+                    }
+                    let edit_response = ui.add_enabled(enabled, edit);
+
+                    if clear_slot > 0.0 && enabled && !self.value.is_empty() {
+                        let (clear_rect, clear_response) =
+                            ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+                        let hovered = clear_response.hovered();
+                        if hovered {
+                            ui.painter().rect_filled(
+                                clear_rect,
+                                CornerRadius::same(theme.radius.button),
+                                theme.palette.surface_inset_hover,
+                            );
+                        }
+                        Icon::Close.paint(
+                            ui.painter(),
+                            clear_rect.shrink(4.0),
+                            if hovered {
+                                theme.palette.label_primary
+                            } else {
+                                theme.palette.label_tertiary
+                            },
+                        );
+                        let clear_response = clear_response
+                            .on_hover_cursor(CursorIcon::PointingHand)
+                            .on_hover_text("清除");
+                        clear_response
+                            .widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, "清除"));
+                        if clear_response.clicked() {
+                            self.value.clear();
+                            cleared = true;
+                            edit_response.request_focus();
+                        }
+                    }
+                    edit_response
+                },
+            )
             .inner
         });
 
         let mut response = frame_response.inner;
         let rect = frame_response.response.rect;
+        let frame_hovered = frame_response.response.hovered();
         let painter = ui.painter();
+        if cleared {
+            response.mark_changed();
+        }
         if response.has_focus() {
             painter.rect_stroke(
                 rect.expand(1.5),
@@ -181,7 +249,7 @@ impl<'a> TextInput<'a> {
                 Stroke::new(1.5, theme.palette.focus_ring),
                 StrokeKind::Outside,
             );
-        } else if response.hovered() {
+        } else if frame_hovered || response.hovered() {
             painter.rect_stroke(
                 rect,
                 CornerRadius::same(theme.radius.input),

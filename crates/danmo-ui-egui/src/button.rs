@@ -260,10 +260,18 @@ impl<'a> Button<'a> {
                 ),
                 Vec2::new(chip_w, chip_h),
             );
-            let chip_fill = if self.variant == ButtonVariant::Primary && enabled {
+            let on_accent = self.variant == ButtonVariant::Primary && enabled;
+            let chip_fill = if on_accent {
                 Color32::from_rgba_unmultiplied(255, 255, 255, 34)
             } else {
                 palette.surface_inset
+            };
+            // A muted grey key on the accent fill is nearly invisible; keep the
+            // shortcut legible while still reading as secondary information.
+            let chip_text = if on_accent {
+                palette.label_on_accent.gamma_multiply(0.78)
+            } else {
+                palette.label_tertiary
             };
             painter.rect_filled(chip_rect, CornerRadius::same(4), chip_fill);
             painter.galley(
@@ -272,7 +280,7 @@ impl<'a> Button<'a> {
                     chip_rect.center().y - galley.size().y / 2.0,
                 ),
                 galley,
-                palette.label_tertiary,
+                chip_text,
             );
         }
 

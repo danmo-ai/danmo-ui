@@ -11,13 +11,13 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![主题预设](docs/screenshots/themes.png)
 
-![扩展组件](docs/screenshots/components.png)
+![数据展示与表格](docs/screenshots/components.png)
 
 ![应用外壳](docs/screenshots/chrome.png)
 
 ![更多控件](docs/screenshots/controls.png)
 
-![工具调用卡片](docs/screenshots/workflow.png)
+![Shell 组件：检查器、偏好表单与菜单](docs/screenshots/workflow.png)
 
 ![页签与计数徽标](docs/screenshots/navigation.png)
 

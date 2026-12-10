@@ -246,7 +246,7 @@ impl Gallery {
                             .color(theme.palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("v0.14.0")
+                    Badge::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                         .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);

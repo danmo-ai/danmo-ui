@@ -4,7 +4,7 @@
 {"role":"TextRun","label":"","value":"/","selected":false}
 {"role":"Label","label":"","value":"组件画廊","selected":false}
 {"role":"TextRun","label":"","value":"组件画廊","selected":false}
-{"role":"Label","label":"","value":"v0.14.0","selected":false}
+{"role":"Label","label":"","value":"v0.17.0","selected":false}
 {"role":"Button","label":"搜索命令","value":"","selected":false}
 {"role":"Button","label":"切换到浅色","value":"","selected":false}
 {"role":"Label","label":"","value":"组件","selected":false}
@@ -56,6 +56,7 @@
 {"role":"TextRun","label":"","value":"只影响新会话","selected":false}
 {"role":"TextInput","label":"默认模型","value":"claude-sonnet-4.6","selected":false}
 {"role":"TextRun","label":"","value":"claude-sonnet-4.6","selected":false}
+{"role":"Button","label":"清除","value":"","selected":false}
 {"role":"Label","label":"","value":"自动更新目录","selected":false}
 {"role":"TextRun","label":"","value":"自动更新目录","selected":false}
 {"role":"Label","label":"","value":"一天最多尝试一次","selected":false}

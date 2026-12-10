@@ -4,7 +4,7 @@
 {"role":"TextRun","label":"","value":"/","selected":false}
 {"role":"Label","label":"","value":"组件画廊","selected":false}
 {"role":"TextRun","label":"","value":"组件画廊","selected":false}
-{"role":"Label","label":"","value":"v0.14.0","selected":false}
+{"role":"Label","label":"","value":"v0.17.0","selected":false}
 {"role":"Button","label":"搜索命令","value":"","selected":false}
 {"role":"Button","label":"切换到浅色","value":"","selected":false}
 {"role":"Label","label":"","value":"组件","selected":false}
@@ -45,8 +45,8 @@
 {"role":"Label","label":"","value":"中文优先","selected":false}
 {"role":"TextRun","label":"","value":"中文优先","selected":false}
 {"role":"Label","label":"","value":"系统 CJK 字体回退、中文 IME 与文档语料属于验收范围。","selected":false}
-{"role":"TextRun","label":"","value":"系统 CJK 字体回退、中文 IME 与文档语料属于验","selected":false}
-{"role":"TextRun","label":"","value":"收范围。","selected":false}
+{"role":"TextRun","label":"","value":"系统 CJK 字体回退、中文 IME 与文档语料属于","selected":false}
+{"role":"TextRun","label":"","value":"验收范围。","selected":false}
 {"role":"Label","label":"","value":"协作边界","selected":false}
 {"role":"TextRun","label":"","value":"协作边界","selected":false}
 {"role":"Label","label":"","value":"UI、Agent 与产品业务通过明确接口衔接，不共享隐式文件协议。","selected":false}

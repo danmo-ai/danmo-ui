@@ -271,12 +271,19 @@ pub fn property_row(ui: &mut Ui, label: &str, value: &str) -> Response {
             label,
         ));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            response = Some(ui.label(rich_text(
+            // Long paths must not be cut mid-glyph by the panel edge: ellipsize
+            // inside the row and keep the full value one hover away.
+            let text = rich_text(
                 &theme,
                 TextRole::Caption,
                 theme.palette.label_secondary,
                 value,
-            )));
+            );
+            let row = egui::Label::new(text)
+                .truncate()
+                .halign(egui::Align::RIGHT)
+                .sense(Sense::hover());
+            response = Some(ui.add(row).on_hover_text(value));
         });
     });
     response.unwrap_or_else(|| ui.response())

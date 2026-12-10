@@ -468,6 +468,9 @@ impl Workbench {
                     ScrollArea::horizontal()
                         .id_salt("wb-tabs-scroll")
                         .max_width(tabs_width)
+                        // The strip scrolls, but a permanent bar under the tabs
+                        // reads as a border and fights the panel divider.
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                         .show(ui, |ui| {
                             let mut tab = self.active;
                             if Tabs::new("wb-tabs", &mut tab, &items).show(ui).changed() {
@@ -515,72 +518,79 @@ impl Workbench {
                                 .inner_margin(Margin::symmetric(8, 4));
                             let mut clear = false;
                             search_frame.show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    Icon::Search.paint(
-                                        ui.painter(),
-                                        egui::Rect::from_min_size(
-                                            ui.cursor().min,
-                                            Vec2::splat(13.0),
-                                        ),
-                                        palette.label_tertiary,
-                                    );
-                                    ui.add_space(18.0);
-                                    let response = ui.add(
-                                        egui::TextEdit::singleline(&mut self.search)
-                                            .id(Id::unique("wb-search"))
-                                            .frame(egui::Frame::NONE)
-                                            .hint_text("搜索文档…")
-                                            .desired_width(170.0)
-                                            .margin(Vec2::ZERO)
-                                            .text_color(palette.label_primary)
-                                            .font(theme.font_id(TextRole::Body)),
-                                    );
-                                    if response.changed() {
-                                        self.sync_search();
-                                    }
-                                    if response.has_focus()
-                                        && ui.input(|input| input.key_pressed(Key::Escape))
-                                    {
-                                        clear = true;
-                                    }
-                                    if response.has_focus()
-                                        && ui.input(|input| input.key_pressed(Key::Enter))
-                                    {
-                                        let back = ui.input(|input| input.modifiers.shift);
-                                        match self.doc().surface {
-                                            SurfaceKind::Markdown => {
-                                                if back {
-                                                    self.markdown.search_prev();
-                                                } else {
-                                                    self.markdown.search_next();
-                                                }
-                                            }
-                                            SurfaceKind::Code => {
-                                                if back {
-                                                    self.code.prev_match();
-                                                } else {
-                                                    self.code.next_match();
-                                                }
-                                            }
-                                            SurfaceKind::Diff => {
-                                                if back {
-                                                    self.diff.prev_match();
-                                                } else {
-                                                    self.diff.next_match();
-                                                }
-                                            }
-                                            _ => {}
+                                // A nested horizontal row follows the parent's
+                                // right-to-left layout, so force this field LTR.
+                                let row =
+                                    Vec2::new(ui.available_width(), ui.spacing().interact_size.y);
+                                ui.allocate_ui_with_layout(
+                                    row,
+                                    Layout::left_to_right(Align::Center),
+                                    |ui| {
+                                        let (icon_rect, _) = ui
+                                            .allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                                        Icon::Search.paint(
+                                            ui.painter(),
+                                            icon_rect,
+                                            palette.label_tertiary,
+                                        );
+                                        ui.add_space(4.0);
+                                        let response = ui.add(
+                                            egui::TextEdit::singleline(&mut self.search)
+                                                .id(Id::unique("wb-search"))
+                                                .frame(egui::Frame::NONE)
+                                                .hint_text("搜索文档…")
+                                                .desired_width(170.0)
+                                                .margin(Vec2::ZERO)
+                                                .text_color(palette.label_primary)
+                                                .font(theme.font_id(TextRole::Body)),
+                                        );
+                                        if response.changed() {
+                                            self.sync_search();
                                         }
-                                    }
-                                    if !self.search.is_empty()
-                                        && IconButton::new(Icon::Close, "清除搜索")
-                                            .size(ControlSize::Small)
-                                            .show(ui)
-                                            .clicked()
-                                    {
-                                        clear = true;
-                                    }
-                                });
+                                        if response.has_focus()
+                                            && ui.input(|input| input.key_pressed(Key::Escape))
+                                        {
+                                            clear = true;
+                                        }
+                                        if response.has_focus()
+                                            && ui.input(|input| input.key_pressed(Key::Enter))
+                                        {
+                                            let back = ui.input(|input| input.modifiers.shift);
+                                            match self.doc().surface {
+                                                SurfaceKind::Markdown => {
+                                                    if back {
+                                                        self.markdown.search_prev();
+                                                    } else {
+                                                        self.markdown.search_next();
+                                                    }
+                                                }
+                                                SurfaceKind::Code => {
+                                                    if back {
+                                                        self.code.prev_match();
+                                                    } else {
+                                                        self.code.next_match();
+                                                    }
+                                                }
+                                                SurfaceKind::Diff => {
+                                                    if back {
+                                                        self.diff.prev_match();
+                                                    } else {
+                                                        self.diff.next_match();
+                                                    }
+                                                }
+                                                _ => {}
+                                            }
+                                        }
+                                        if !self.search.is_empty()
+                                            && IconButton::new(Icon::Close, "清除搜索")
+                                                .size(ControlSize::Small)
+                                                .show(ui)
+                                                .clicked()
+                                        {
+                                            clear = true;
+                                        }
+                                    },
+                                );
                             });
                             if clear {
                                 self.search.clear();
@@ -754,6 +764,12 @@ impl Workbench {
                 .show(root, |ui| {
                     ScrollArea::vertical()
                         .auto_shrink([false, false])
+                        // The floating bar paints over the content; keep values
+                        // and chips clear of its 6 px lane.
+                        .content_margin(Margin {
+                            right: 8,
+                            ..Margin::ZERO
+                        })
                         .show(ui, |ui| {
                             self.inspector(ui);
                         });

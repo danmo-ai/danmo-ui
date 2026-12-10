@@ -51,6 +51,7 @@ fn preview_shell_and_overlays() {
 #[ignore = "renders PNG previews for manual visual review"]
 fn preview_layout() {
     render_gallery(6, "preview-layout.png");
+    render_gallery(5, "preview-data.png");
 }
 
 #[test]

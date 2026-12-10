@@ -4,65 +4,96 @@
 //! have a CJK fallback, otherwise every label renders as tofu. We load a system
 //! CJK font (never embedded, to keep the crate small) and append it to both the
 //! proportional and monospace fallback chains.
+//!
+//! Latin UI text uses Inter (SIL OFL, embedded and subset). Titles and bold
+//! spans use a second, heavier Inter face plus the system CJK face at its
+//! semibold weight, so emphasis works in Chinese as well as Latin.
 
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use danmo_ui_core::theme::{set_heading_family_installed, HEADING_FAMILY};
 use egui::epaint::text::{FontData, FontDefinitions};
 use egui::{Context, FontFamily};
+use ttf_parser::Face;
 
 /// Environment override: `DANMO_UI_CJK_FONT=/path/to/font.ttc#2`.
 pub const CJK_FONT_ENV: &str = "DANMO_UI_CJK_FONT";
 
-/// Install a system CJK fallback. Returns the path that was loaded.
+const INTER_440: &[u8] = include_bytes!("../assets/fonts/Inter-440.ttf");
+const INTER_600: &[u8] = include_bytes!("../assets/fonts/Inter-600.ttf");
+
+const INTER_KEY: &str = "danmo-inter";
+const INTER_HEADING_KEY: &str = "danmo-inter-heading";
+const CJK_KEY: &str = "danmo-cjk";
+const CJK_HEADING_KEY: &str = "danmo-cjk-heading";
+const SYMBOLS_KEY: &str = "danmo-symbols";
+
+struct CjkFonts {
+    path: PathBuf,
+    bytes: Arc<Vec<u8>>,
+    body: u32,
+    heading: Option<u32>,
+}
+
+/// Install the system CJK fallback and the bundled Latin faces. Returns the
+/// CJK path that was loaded.
 pub fn install_system_cjk_fonts(ctx: &Context) -> Option<PathBuf> {
-    let cjk = load_cjk_font();
+    // The browser build has no filesystem to read system fonts from; the host
+    // supplies one through `install_embedded_font`.
+    if cfg!(target_arch = "wasm32") {
+        ctx.set_fonts(latin_definitions());
+        return None;
+    }
+    let cjk = load_cjk_fonts();
     let symbols = load_symbol_font();
     if cjk.is_none() && symbols.is_none() {
         eprintln!(
             "[danmo-ui] warning: no CJK or symbol system font found; Chinese text may render as tofu. \
              Set {CJK_FONT_ENV} to a .ttf/.ttc file."
         );
+        // The bundled Latin fonts still improve the UI; keep them.
+        ctx.set_fonts(latin_definitions());
         return None;
     }
 
     let mut fonts = FontDefinitions::default();
-    let mut loaded_path = None;
+    add_latin(&mut fonts);
 
-    if let Some((path, bytes, index)) = cjk {
-        let mut data = FontData::from_owned(bytes);
-        data.index = index;
-        fonts
-            .font_data
-            .insert("danmo-cjk".to_owned(), Arc::new(data));
+    if let Some(cjk) = &cjk {
+        fonts.font_data.insert(
+            CJK_KEY.to_owned(),
+            Arc::new(font_data(&cjk.bytes, cjk.body)),
+        );
         for family in [FontFamily::Proportional, FontFamily::Monospace] {
-            fonts
-                .families
-                .entry(family)
-                .or_default()
-                .push("danmo-cjk".to_owned());
+            push_font(&mut fonts, family, CJK_KEY);
         }
-        loaded_path = Some(path);
-    }
-
-    if let Some((_, bytes, index)) = symbols {
-        let mut data = FontData::from_owned(bytes);
-        data.index = index;
-        fonts
-            .font_data
-            .insert("danmo-symbols".to_owned(), Arc::new(data));
-        for family in [FontFamily::Proportional, FontFamily::Monospace] {
-            fonts
-                .families
-                .entry(family)
-                .or_default()
-                .push("danmo-symbols".to_owned());
+        if let Some(heading) = cjk.heading {
+            fonts.font_data.insert(
+                CJK_HEADING_KEY.to_owned(),
+                Arc::new(font_data(&cjk.bytes, heading)),
+            );
         }
     }
 
+    if let Some((_, bytes, index)) = &symbols {
+        let bytes = Arc::new(bytes.clone());
+        fonts
+            .font_data
+            .insert(SYMBOLS_KEY.to_owned(), Arc::new(font_data(&bytes, *index)));
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            push_font(&mut fonts, family, SYMBOLS_KEY);
+        }
+    }
+
+    // The heading chain was built before the CJK keys existed; rebuild it with
+    // the semibold CJK face ahead of the regular one.
+    rebuild_heading_family(&mut fonts, cjk.as_ref(), symbols.as_ref());
+
+    set_heading_family_installed(true);
     ctx.set_fonts(fonts);
-    loaded_path
+    cjk.as_ref().map(|cjk| cjk.path.clone())
 }
 
 /// Install an application-provided font as a CJK fallback.
@@ -71,17 +102,93 @@ pub fn install_system_cjk_fonts(ctx: &Context) -> Option<PathBuf> {
 /// inside a `.ttc` collection (0 for ordinary TTF/OTF files).
 pub fn install_embedded_font(ctx: &Context, name: &str, bytes: Vec<u8>, index: u32) {
     let mut fonts = FontDefinitions::default();
-    let mut data = FontData::from_owned(bytes);
-    data.index = index;
-    fonts.font_data.insert(name.to_owned(), Arc::new(data));
+    add_latin(&mut fonts);
+    let bytes = Arc::new(bytes);
+    fonts
+        .font_data
+        .insert(name.to_owned(), Arc::new(font_data(&bytes, index)));
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .push(name.to_owned());
+        push_font(&mut fonts, family, name);
     }
+    rebuild_heading_family_with(&mut fonts, Some((name, bytes.clone(), index)), None);
+    set_heading_family_installed(true);
     ctx.set_fonts(fonts);
+}
+
+fn latin_definitions() -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    add_latin(&mut fonts);
+    rebuild_heading_family_with(&mut fonts, None, None);
+    set_heading_family_installed(true);
+    fonts
+}
+
+fn add_latin(fonts: &mut FontDefinitions) {
+    fonts.font_data.insert(
+        INTER_KEY.to_owned(),
+        Arc::new(FontData::from_static(INTER_440)),
+    );
+    // Inter leads the proportional chain; Ubuntu and the emoji faces stay as
+    // fallbacks for glyphs Inter does not cover.
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, INTER_KEY.to_owned());
+    fonts.font_data.insert(
+        INTER_HEADING_KEY.to_owned(),
+        Arc::new(FontData::from_static(INTER_600)),
+    );
+}
+
+fn rebuild_heading_family(
+    fonts: &mut FontDefinitions,
+    cjk: Option<&CjkFonts>,
+    symbols: Option<&(PathBuf, Vec<u8>, u32)>,
+) {
+    let embedded = cjk.map(|cjk| (CJK_KEY, cjk.bytes.clone(), cjk.body));
+    rebuild_heading_family_with(fonts, embedded, symbols);
+}
+
+fn rebuild_heading_family_with(
+    fonts: &mut FontDefinitions,
+    regular_cjk: Option<(&str, Arc<Vec<u8>>, u32)>,
+    symbols: Option<&(PathBuf, Vec<u8>, u32)>,
+) {
+    let mut chain = vec![INTER_HEADING_KEY.to_owned()];
+    if fonts.font_data.contains_key(CJK_HEADING_KEY) {
+        chain.push(CJK_HEADING_KEY.to_owned());
+    }
+    if let Some((key, _, _)) = &regular_cjk {
+        if key != &CJK_KEY {
+            chain.push((*key).to_owned());
+        }
+    }
+    if fonts.font_data.contains_key(CJK_KEY) {
+        chain.push(CJK_KEY.to_owned());
+    }
+    if symbols.is_some() {
+        chain.push(SYMBOLS_KEY.to_owned());
+    }
+    for fallback in ["NotoEmoji-Regular", "emoji-icon-font", "Ubuntu-Light"] {
+        if fonts.font_data.contains_key(fallback) {
+            chain.push(fallback.to_owned());
+        }
+    }
+    fonts
+        .families
+        .insert(FontFamily::Name(HEADING_FAMILY.into()), chain);
+}
+
+fn push_font(fonts: &mut FontDefinitions, family: FontFamily, key: &str) {
+    let chain = fonts.families.entry(family).or_default();
+    if !chain.iter().any(|existing| existing == key) {
+        chain.push(key.to_owned());
+    }
+}
+
+fn font_data(bytes: &Arc<Vec<u8>>, index: u32) -> FontData {
+    FontData::from_blob(bytes.clone(), index)
 }
 
 fn load_symbol_font() -> Option<(PathBuf, Vec<u8>, u32)> {
@@ -123,22 +230,35 @@ fn symbol_candidates() -> &'static [(&'static str, u32)] {
     }
 }
 
-fn load_cjk_font() -> Option<(PathBuf, Vec<u8>, u32)> {
+fn load_cjk_fonts() -> Option<CjkFonts> {
     if let Ok(spec) = std::env::var(CJK_FONT_ENV) {
         let (path, index) = parse_override(&spec);
         if let Ok(bytes) = fs::read(&path) {
-            return Some((path, bytes, index));
+            return Some(CjkFonts {
+                path,
+                bytes: Arc::new(bytes),
+                body: index,
+                heading: None,
+            });
         }
         eprintln!("[danmo-ui] {CJK_FONT_ENV}={spec} could not be read");
     }
 
-    for (path, index) in candidates() {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            if let Ok(bytes) = fs::read(&path) {
-                return Some((path, bytes, *index));
-            }
-        }
+    for (path, family) in cjk_candidates() {
+        let Ok(bytes) = fs::read(&path) else {
+            continue;
+        };
+        let bytes = Arc::new(bytes);
+        let Some(body) = pick_face(&bytes, family, 400) else {
+            continue;
+        };
+        let heading = pick_face(&bytes, family, 600).filter(|heading| *heading != body);
+        return Some(CjkFonts {
+            path,
+            bytes,
+            body,
+            heading,
+        });
     }
     None
 }
@@ -150,33 +270,175 @@ fn parse_override(spec: &str) -> (PathBuf, u32) {
     }
 }
 
-fn candidates() -> &'static [(&'static str, u32)] {
+/// Score a face inside a collection by family name, CJK coverage and weight.
+///
+/// Font collections do not keep a stable face order across OS versions; for
+/// example PingFang puts mainland (SC) regular at a different index than the
+/// other regional faces, and picking index 0 would render Traditional glyphs.
+fn pick_face(bytes: &[u8], family: &str, weight: u16) -> Option<u32> {
+    let count = ttf_parser::fonts_in_collection(bytes).unwrap_or(1);
+    let mut best: Option<(u32, u32, u16)> = None;
+    for index in 0..count {
+        let Ok(face) = Face::parse(bytes, index) else {
+            continue;
+        };
+        if face.glyph_index('中').is_none() {
+            continue;
+        }
+        let hint = family.to_lowercase();
+        let name_rank = if face_names(&face)
+            .iter()
+            .any(|name| name.to_lowercase().contains(&hint))
+        {
+            0
+        } else {
+            1
+        };
+        let face_weight = face.weight().to_number();
+        let weighted = match (name_rank, best) {
+            (rank, Some((_, best_rank, best_weight))) => {
+                rank < best_rank
+                    || (rank == best_rank
+                        && distance(face_weight, weight) < distance(best_weight, weight))
+            }
+            (_, None) => true,
+        };
+        if weighted {
+            best = Some((index, name_rank, face_weight));
+        }
+    }
+    best.map(|(index, _, _)| index)
+}
+
+fn distance(weight: u16, target: u16) -> u16 {
+    weight.abs_diff(target)
+}
+
+fn face_names(face: &Face) -> Vec<String> {
+    // Collect every family/full-name record: collections mix platforms and
+    // localisations, and the first record is not always the regional family.
+    face.names()
+        .into_iter()
+        .filter(|name| matches!(name.name_id, 1 | 4 | 16))
+        .filter_map(|name| name.to_string())
+        .collect()
+}
+
+fn cjk_candidates() -> Vec<(PathBuf, &'static str)> {
     if cfg!(target_os = "macos") {
-        &[
-            ("/System/Library/Fonts/PingFang.ttc", 0),
-            ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
-            ("/System/Library/Fonts/STHeiti Light.ttc", 0),
-            ("/Library/Fonts/Arial Unicode.ttf", 0),
-            ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
-        ]
+        let mut paths = vec![
+            (
+                PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
+                "PingFang SC",
+            ),
+            (
+                PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"),
+                "Hiragino Sans GB",
+            ),
+            (
+                PathBuf::from("/System/Library/Fonts/STHeiti Medium.ttc"),
+                "Heiti SC",
+            ),
+            (
+                PathBuf::from("/System/Library/Fonts/STHeiti Light.ttc"),
+                "Heiti SC",
+            ),
+            (
+                PathBuf::from("/Library/Fonts/Arial Unicode.ttf"),
+                "Arial Unicode",
+            ),
+            (
+                PathBuf::from("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
+                "Arial Unicode",
+            ),
+        ];
+        // macOS 26 ships PingFang as a downloadable asset in a hashed folder,
+        // not in /System/Library/Fonts. Look for it in the asset cache too.
+        for path in pingfang_assets() {
+            paths.insert(0, (path, "PingFang SC"));
+        }
+        paths
     } else if cfg!(target_os = "windows") {
-        &[
-            ("C:\\Windows\\Fonts\\msyh.ttc", 0),
-            ("C:\\Windows\\Fonts\\msyh.ttf", 0),
-            ("C:\\Windows\\Fonts\\simhei.ttf", 0),
-            ("C:\\Windows\\Fonts\\simsun.ttc", 0),
+        vec![
+            (
+                PathBuf::from("C:\\Windows\\Fonts\\msyh.ttc"),
+                "Microsoft YaHei",
+            ),
+            (
+                PathBuf::from("C:\\Windows\\Fonts\\msyh.ttf"),
+                "Microsoft YaHei",
+            ),
+            (PathBuf::from("C:\\Windows\\Fonts\\simhei.ttf"), "SimHei"),
+            (PathBuf::from("C:\\Windows\\Fonts\\simsun.ttc"), "SimSun"),
         ]
     } else {
-        &[
-            ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2),
+        vec![
             (
-                "/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf",
-                0,
+                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+                "Noto Sans CJK SC",
             ),
-            ("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc", 2),
-            ("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", 0),
-            ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
-            ("/usr/share/fonts/truetype/arphic/uming.ttc", 0),
+            (
+                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf"),
+                "Noto Sans CJK SC",
+            ),
+            (
+                PathBuf::from("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
+                "Noto Sans CJK SC",
+            ),
+            (
+                PathBuf::from("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"),
+                "WenQuanYi Micro Hei",
+            ),
+            (
+                PathBuf::from("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
+                "WenQuanYi Zen Hei",
+            ),
+            (
+                PathBuf::from("/usr/share/fonts/truetype/arphic/uming.ttc"),
+                "AR PL UMing",
+            ),
         ]
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn pingfang_assets() -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let Ok(roots) = fs::read_dir("/System/Library/AssetsV2") else {
+        return found;
+    };
+    for root in roots.flatten() {
+        if !root
+            .file_name()
+            .to_string_lossy()
+            .starts_with("com_apple_MobileAsset_Font")
+        {
+            continue;
+        }
+        find_file(&root.path(), "PingFang.ttc", 4, &mut found);
+    }
+    found
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pingfang_assets() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+#[cfg(target_os = "macos")]
+fn find_file(dir: &std::path::Path, name: &str, depth: usize, found: &mut Vec<PathBuf>) {
+    if depth == 0 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            find_file(&path, name, depth - 1, found);
+        } else if path.file_name().and_then(|n| n.to_str()) == Some(name) {
+            found.push(path);
+        }
     }
 }

@@ -57,15 +57,13 @@ fn preview_gallery() {
         .expect("save preview-gallery-navigation.png");
     println!("wrote {}", path.display());
 
-    harness.get_by_label("工作流").click();
+    harness.get_by_label("数据展示").click();
     for _ in 0..4 {
         harness.step();
     }
-    let image = harness.render().expect("render workflow gallery");
+    let image = harness.render().expect("render data gallery");
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/preview-gallery-workflow.png");
-    image
-        .save(&path)
-        .expect("save preview-gallery-workflow.png");
+        .join("../../target/preview-gallery-data.png");
+    image.save(&path).expect("save preview-gallery-data.png");
     println!("wrote {}", path.display());
 }

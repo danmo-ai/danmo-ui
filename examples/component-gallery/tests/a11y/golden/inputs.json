@@ -4,7 +4,7 @@
 {"role":"TextRun","label":"","value":"/","selected":false}
 {"role":"Label","label":"","value":"组件画廊","selected":false}
 {"role":"TextRun","label":"","value":"组件画廊","selected":false}
-{"role":"Label","label":"","value":"v0.14.0","selected":false}
+{"role":"Label","label":"","value":"v0.17.0","selected":false}
 {"role":"Button","label":"搜索命令","value":"","selected":false}
 {"role":"Button","label":"切换到浅色","value":"","selected":false}
 {"role":"Label","label":"","value":"组件","selected":false}
@@ -32,6 +32,7 @@
 {"role":"TextRun","label":"","value":"项目名称","selected":false}
 {"role":"TextInput","label":"项目名称","value":"danmo-work","selected":false}
 {"role":"TextRun","label":"","value":"danmo-work","selected":false}
+{"role":"Button","label":"清除","value":"","selected":false}
 {"role":"Label","label":"","value":"模型 ID","selected":false}
 {"role":"TextRun","label":"","value":"模型 ID","selected":false}
 {"role":"TextInput","label":"模型 ID","value":"","selected":false}
@@ -39,6 +40,7 @@
 {"role":"TextRun","label":"","value":"网关地址","selected":false}
 {"role":"TextInput","label":"网关地址","value":"gateway.internal","selected":false}
 {"role":"TextRun","label":"","value":"gateway.internal","selected":false}
+{"role":"Button","label":"清除","value":"","selected":false}
 {"role":"Label","label":"","value":"无法解析主机名，请检查网络或 Base URL","selected":false}
 {"role":"TextRun","label":"","value":"无法解析主机名，请检查网络或 Base URL","selected":false}
 {"role":"Label","label":"","value":"系统提示词","selected":false}

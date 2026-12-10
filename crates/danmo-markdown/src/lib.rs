@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui::{
-    Align, Color32, CornerRadius, FontFamily, FontId, Label, Layout, ScrollArea, Sense, Stroke,
-    TextEdit, TextFormat, TextureHandle, Ui, Vec2,
+    Align, Color32, CornerRadius, FontId, Label, Layout, ScrollArea, Sense, Stroke, TextEdit,
+    TextFormat, TextureHandle, Ui, Vec2,
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
@@ -842,7 +842,7 @@ impl RenderState {
         ui.add_space(top);
         let (job, hits, current) = self.layout_job(
             &spans,
-            TextRole::Prose,
+            TextRole::Title,
             Some(size),
             self.theme.palette.label_primary,
         );
@@ -1312,14 +1312,28 @@ impl RenderState {
         let block_start = self.hits;
         let mut hits = 0;
         let mut contains_current = false;
+        let block_size = size_override.unwrap_or(theme.text_style(role).size);
+        let line_height = self.options.line_height.unwrap_or_else(|| {
+            if matches!(role, TextRole::Title) {
+                // Headings keep a 1.3 ratio so a 24 px H1 does not collide with
+                // the paragraph below it.
+                (block_size * 1.3).max(theme.typography.prose.line_height)
+            } else {
+                theme.typography.prose.line_height
+            }
+        });
         for span in spans {
             let base_size = size_override.unwrap_or(theme.text_style(role).size);
             let font = if span.style.code {
                 FontId::monospace(base_size * 0.92)
+            } else if span.style.bold {
+                // Emphasis uses the heading face: Inter 600 for Latin and the
+                // system CJK semibold for Chinese.
+                theme.heading_font(base_size)
             } else {
                 FontId {
                     size: base_size,
-                    family: FontFamily::Proportional,
+                    family: theme.font_id(role).family,
                 }
             };
             let color = if span.style.link.is_some() {
@@ -1332,11 +1346,7 @@ impl RenderState {
             let format = TextFormat {
                 font_id: font,
                 color,
-                line_height: Some(
-                    self.options
-                        .line_height
-                        .unwrap_or(theme.typography.prose.line_height),
-                ),
+                line_height: Some(line_height),
                 italics: span.style.italic,
                 underline: if span.style.link.is_some() {
                     Stroke::new(1.0, theme.palette.accent)

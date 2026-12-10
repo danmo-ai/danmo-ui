@@ -92,6 +92,18 @@ its transitive engine crates retain their upstream licenses.
 Noto Sans SC (Google Fonts), licensed under the SIL Open Font License 1.1.
 The full license text is included at `examples/web-demo/assets/OFL.txt`.
 
+## Inter
+
+`crates/danmo-ui-egui/assets/fonts/Inter-440.ttf` and `Inter-600.ttf` are
+static instances generated from `InterVariable.ttf` in opencode-rune's
+`apps/desktop/assets/fonts`, then subset to the Latin, punctuation, currency,
+arrow and symbol ranges the UI uses. Inter is licensed under the SIL Open Font
+License 1.1; the full text is included at
+`crates/danmo-ui-egui/assets/fonts/Inter-LICENSE.txt`.
+
+Source: https://github.com/anomalyco/opencode-rune
+License: SIL OFL 1.1
+
 ## OpenCode Desktop theme assets
 
 `crates/danmo-ui-core/assets/theme.json` and `themes.json` are OpenCode

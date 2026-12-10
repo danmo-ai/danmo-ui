@@ -13,7 +13,9 @@ mod palette;
 mod swatch;
 mod tokens;
 
-use egui::{Color32, FontId};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use egui::{Color32, FontFamily, FontId};
 
 pub use palette::{Palette, SyntaxPalette};
 pub use swatch::ThemeSwatch;
@@ -21,6 +23,26 @@ pub use tokens::{ThemeInfo, DEFAULT_THEME_ID};
 
 /// The default theme, as [`Theme::dark`] and [`Theme::light`] resolve it.
 pub const DEFAULT_THEME: &str = DEFAULT_THEME_ID;
+
+/// Named family for titles and other emphasised text, installed by
+/// `danmo_ui_egui::install`. Without it, titles fall back to the proportional
+/// family so a host that never installs fonts still renders text.
+pub const HEADING_FAMILY: &str = "danmo-heading";
+
+static HEADING_INSTALLED: AtomicBool = AtomicBool::new(false);
+
+/// Record whether the heading family is available. Called by the font installer.
+pub fn set_heading_family_installed(installed: bool) {
+    HEADING_INSTALLED.store(installed, Ordering::Relaxed);
+}
+
+fn heading_family() -> FontFamily {
+    if HEADING_INSTALLED.load(Ordering::Relaxed) {
+        FontFamily::Name(HEADING_FAMILY.into())
+    } else {
+        FontFamily::Proportional
+    }
+}
 
 /// Every bundled theme, the default first.
 pub fn all_themes() -> &'static [ThemeInfo] {
@@ -159,8 +181,14 @@ impl Typography {
         let style = self.style(role);
         match role {
             TextRole::Mono | TextRole::MonoSmall => FontId::monospace(style.size),
+            TextRole::Title | TextRole::Display => FontId::new(style.size, heading_family()),
             _ => FontId::proportional(style.size),
         }
+    }
+
+    /// The family used for emphasised text (bold spans, headings).
+    pub fn heading_font(&self, size: f32) -> FontId {
+        FontId::new(size, heading_family())
     }
 
     /// Pixel size for an explicit weight, used by `RichText::family` callers.
@@ -318,6 +346,11 @@ impl Theme {
 
     pub fn font_id(&self, role: TextRole) -> FontId {
         self.typography.font_id(role)
+    }
+
+    /// The emphasised face at `size` (titles, bold spans).
+    pub fn heading_font(&self, size: f32) -> FontId {
+        self.typography.heading_font(size)
     }
 
     pub fn text_style(&self, role: TextRole) -> TextStyle {
