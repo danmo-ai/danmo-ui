@@ -2,6 +2,15 @@
 
 ## 0.17.0 — 2026-12-10
 
+- 版本对齐：workspace 升到 0.17.0；CI 工具链改 1.100.1，Linux 安装 webkit2gtk / gtk / soup 开发包
+- Sheet：矩形选区（拖选、Shift 由锚点扩展）、合并 / 取消合并、插入 / 删除行列（`apply_ops`），区域复制 / TSV 粘贴 / Delete 清空（`edit_cells`，一步撤销）
+- Sheet 工具栏反映选区状态：加粗 / 斜体 / 对齐 / 数字格式从 `selection_formatting` 读取，不再用本地布尔
+- Slides：缩略图拖拽排序（`move_slide`），可撤销；单测验证顺序交换
+- Sheet：边框预设（所有 / 外边框 / 内部 / 无边框，`BorderPatch`）走 `patch_range_style`；隐藏行列（0 宽高）不再绘制表头与文字
+- Word 段落级编辑：`set_paragraph_style`（正文 / 标题 1-3）、`insert_paragraph`（前后）、`delete_paragraph`（至少保留一段），写回模型后保存并重新排版；新增持久化单测
+- Workbench 新增「BetterOffice（WebView）」Surface：文档树 / 命令面板可打开嵌入式网页，`output_hook` 驱动 `WebViewPanel::sync`；新增 `preview_webview` 截图
+- Slides 插入图片：`Presentation::add_picture` + `SlidesView::with_image_picker`（宿主提供字节与 MIME），按 40% 画布等比缩放居中；Workbench 用示例 PNG 接入
+- 功能区排版：分组标题居中、按钮行统一 28px 高度、分隔线只在分组之间（不再有尾部分隔线）、短标题避免换行；Word 标题栏改为「可编辑」
 - 新增 `danmo-webview`：基于 wry 的嵌入式子 WebView，用 egui 0.38 的 `EmbeddedView` 占位、宿主的 `output_hook` 同步 `set_bounds` / `set_visible`；自带地址栏、后退 / 前进 / 刷新与 `normalize_address`
 - 新增 `examples/webview-demo`：原生 eframe 窗口内嵌 wry WebView 的最小示例（`cargo run -p webview-demo`）
 - WebView 交互：wry page-load 回调同步地址栏与历史；egui 弹层打开时自动隐藏子视图（`sync(window, ctx, output)`）；地址栏回车 / 「打开」跳转

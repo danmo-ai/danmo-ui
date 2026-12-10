@@ -23,8 +23,8 @@ use danmo_document_core::{
 };
 use danmo_ui_core::Icon;
 use danmo_ui_egui::{
-    menu_item, ribbon_action, ribbon_group, ribbon_toggle, theme, Button, ControlSize, IconButton,
-    MenuButton,
+    menu_item, ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle, theme, Button,
+    ControlSize, IconButton, MenuButton,
 };
 
 const DEFAULT_ASPECT: f32 = 16.0 / 9.0;
@@ -65,6 +65,11 @@ impl Slide {
         text
     }
 }
+
+/// Bytes and content type of an image the host picks.
+pub type ImageSource = (Vec<u8>, String);
+
+type ImagePicker = Box<dyn Fn() -> Option<ImageSource>>;
 
 /// A shape copied for pasting: its preset geometry, rect and resolved fill.
 #[derive(Clone)]
@@ -410,6 +415,17 @@ impl Presentation {
         self.refresh()
     }
 
+    /// Move the slide at `from` so it lands at `to`.
+    pub fn move_slide(&mut self, from: usize, to: usize) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(from)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        self.engine
+            .move_slide(&EditCtx::local("danmo-ui"), &slide_id, to as u32)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
     /// Duplicate the slide at `index` right after it.
     pub fn duplicate_slide(&mut self, index: usize) -> Result<(), SlidesError> {
         let slide_id = self
@@ -508,6 +524,31 @@ impl Presentation {
                 .map_err(|error| SlidesError(error.to_string()))?;
         }
         self.refresh()
+    }
+
+    /// Insert an image over a rect in CSS pixels.
+    pub fn add_picture(
+        &mut self,
+        slide: usize,
+        rect: (f32, f32, f32, f32),
+        bytes: Vec<u8>,
+        content_type: &str,
+    ) -> Result<String, SlidesError> {
+        let slide_id = self
+            .slide_id(slide)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        let draft = betteroffice_pptx::PictureDraft {
+            name: "图片".to_owned(),
+            rect: shape_rect(rect),
+            content_type: content_type.to_owned(),
+            media_bytes: bytes,
+        };
+        let receipt = self
+            .engine
+            .add_picture(&EditCtx::local("danmo-ui"), &slide_id, &draft)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()?;
+        Ok(receipt.shape_id)
     }
 
     /// Move a shape to an absolute position in slide pixels.
@@ -790,6 +831,9 @@ pub struct SlidesView {
     /// A shape copied within this view, pasted 24px down the diagonal.
     copied: Option<ShapeClip>,
     transform: Option<Transforming>,
+    image_picker: Option<ImagePicker>,
+    /// A thumbnail being dragged to a new position.
+    thumb_drag: Option<usize>,
 }
 
 impl SlidesView {
@@ -829,7 +873,15 @@ impl SlidesView {
             drag: None,
             copied: None,
             transform: None,
+            image_picker: None,
+            thumb_drag: None,
         }
+    }
+
+    /// Let the host supply images for the toolbar's insert-image button.
+    pub fn with_image_picker(mut self, picker: impl Fn() -> Option<ImageSource> + 'static) -> Self {
+        self.image_picker = Some(Box::new(picker));
+        self
     }
 
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, SlidesError> {
@@ -941,11 +993,18 @@ impl SlidesView {
                     .id_salt("slides-thumbs")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        let mut hovered_target = None;
                         for index in 0..count {
                             let (rect, response) = ui.allocate_exact_size(
                                 Vec2::new(ui.available_width(), 92.0),
-                                Sense::click(),
+                                Sense::click_and_drag(),
                             );
+                            if response.drag_started() {
+                                self.thumb_drag = Some(index);
+                            }
+                            if ui.rect_contains_pointer(rect) {
+                                hovered_target = Some(index);
+                            }
                             let selected = index == self.current;
                             if selected {
                                 ui.painter().rect_filled(
@@ -1003,6 +1062,24 @@ impl SlidesView {
                                     format!("幻灯片 {}", index + 1),
                                 )
                             });
+                        }
+                        if let Some(from) = self.thumb_drag {
+                            let released = ui.input(|input| input.pointer.any_released());
+                            if let (true, Some(to)) = (released, hovered_target) {
+                                if from != to {
+                                    if let Err(error) = self.presentation.move_slide(from, to) {
+                                        self.error = Some(error.to_string());
+                                    } else {
+                                        self.current = to;
+                                        self.dirty = true;
+                                        self.textures.clear();
+                                        self.order.clear();
+                                    }
+                                }
+                            }
+                            if released {
+                                self.thumb_drag = None;
+                            }
                         }
                     });
             });
@@ -1414,6 +1491,7 @@ impl SlidesView {
         let mut invalidate = false;
         let mut insert_slide = false;
         let mut delete_slide = false;
+        let mut insert_image = false;
         let face = self
             .selected
             .as_ref()
@@ -1445,7 +1523,7 @@ impl SlidesView {
             .inner_margin(egui::Margin::symmetric(10, 5))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ribbon_group(ui, "历史记录", |ui| {
+                    ribbon_group(ui, "历史", |ui| {
                         if ribbon_action(ui, Icon::Undo, "撤销", self.presentation.can_undo()) {
                             if let Err(error) = self.presentation.undo() {
                                 self.error = Some(error.to_string());
@@ -1459,6 +1537,7 @@ impl SlidesView {
                             invalidate = true;
                         }
                     });
+                    ribbon_divider(ui);
                     ribbon_group(ui, "幻灯片", |ui| {
                         if ribbon_action(ui, Icon::Plus, "新建幻灯片", true) {
                             insert_slide = true;
@@ -1472,6 +1551,7 @@ impl SlidesView {
                             delete_slide = true;
                         }
                     });
+                    ribbon_divider(ui);
                     ribbon_group(ui, "工具", |ui| {
                         if ribbon_toggle(ui, Icon::Pointer, "选择", self.tool == Tool::Select) {
                             self.tool = Tool::Select;
@@ -1481,24 +1561,32 @@ impl SlidesView {
                             self.tool = Tool::Text;
                             self.drag = None;
                         }
-                        MenuButton::new("形状").icon(Icon::Square).show(ui, |ui| {
-                            for (label, geometry) in [
-                                ("矩形", "rect"),
-                                ("圆角矩形", "roundRect"),
-                                ("椭圆", "ellipse"),
-                                ("三角形", "triangle"),
-                                ("菱形", "diamond"),
-                                ("五角星", "star5"),
-                                ("右箭头", "rightArrow"),
-                                ("燕尾形", "chevron"),
-                            ] {
-                                if menu_item(ui, label, None, None, false).clicked() {
-                                    self.tool = Tool::Shape(geometry);
-                                    self.drag = None;
+                        if ribbon_action(ui, Icon::File, "插入图片", self.image_picker.is_some())
+                        {
+                            insert_image = true;
+                        }
+                        MenuButton::new("形状")
+                            .icon(Icon::Square)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, geometry) in [
+                                    ("矩形", "rect"),
+                                    ("圆角矩形", "roundRect"),
+                                    ("椭圆", "ellipse"),
+                                    ("三角形", "triangle"),
+                                    ("菱形", "diamond"),
+                                    ("五角星", "star5"),
+                                    ("右箭头", "rightArrow"),
+                                    ("燕尾形", "chevron"),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        self.tool = Tool::Shape(geometry);
+                                        self.drag = None;
+                                    }
                                 }
-                            }
-                        });
+                            });
                     });
+                    ribbon_divider(ui);
                     ribbon_group(ui, "字体", |ui| {
                         let enabled = face.is_some();
                         if ribbon_toggle(ui, Icon::Bold, "加粗", bold) && enabled {
@@ -1572,7 +1660,8 @@ impl SlidesView {
                             }
                         }
                     });
-                    ribbon_group(ui, "文本格式", |ui| {
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "文本", |ui| {
                         let enabled = face.is_some();
                         for (icon, label, value) in [
                             (Icon::AlignLeft, "左对齐", "l"),
@@ -1592,8 +1681,8 @@ impl SlidesView {
                             }
                         }
                     });
-                    ribbon_group(ui, "形状格式", |ui| {
-                        let enabled = shape_id.is_some();
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "形状", |ui| {
                         MenuButton::new("填充颜色")
                             .icon(Icon::Palette)
                             .icon_only(true)
@@ -1674,16 +1763,6 @@ impl SlidesView {
                                     }
                                 }
                             });
-                        if ribbon_action(ui, Icon::Trash, "删除图形", enabled) {
-                            if let Some(shape_id) = shape_id.clone() {
-                                if let Err(error) =
-                                    self.presentation.remove_shape(self.current, &shape_id)
-                                {
-                                    self.error = Some(error.to_string());
-                                }
-                            }
-                            invalidate = true;
-                        }
                     });
                 });
             });
@@ -1718,6 +1797,40 @@ impl SlidesView {
                     self.error = Some(error.to_string());
                 }
                 invalidate = true;
+            }
+        }
+        if insert_image {
+            if let Some((bytes, content_type)) =
+                self.image_picker.as_ref().and_then(|picker| picker())
+            {
+                match image::load_from_memory(&bytes) {
+                    Ok(image) => {
+                        let (width, height) = (image.width(), image.height());
+                        let aspect = width as f32 / height.max(1) as f32;
+                        let (slide_w, slide_h) = self.presentation.slide_size();
+                        let max_w = slide_w * 0.4;
+                        let max_h = slide_h * 0.4;
+                        let (w, h) = if max_w / aspect <= max_h {
+                            (max_w, max_w / aspect)
+                        } else {
+                            (max_h * aspect, max_h)
+                        };
+                        let rect = ((slide_w - w) / 2.0, (slide_h - h) / 2.0, w, h);
+                        match self.presentation.add_picture(
+                            self.current,
+                            rect,
+                            bytes,
+                            &content_type,
+                        ) {
+                            Ok(shape_id) => {
+                                self.selected = Some(shape_id);
+                                invalidate = true;
+                            }
+                            Err(error) => self.error = Some(error.to_string()),
+                        }
+                    }
+                    Err(error) => self.error = Some(error.to_string()),
+                }
             }
         }
         if insert_slide {
@@ -1940,6 +2053,28 @@ mod tests {
         assert_eq!(presentation.shape_count(0), before);
         presentation.redo().expect("redo");
         assert_eq!(presentation.shape_count(0), before + 1);
+    }
+
+    #[test]
+    fn moves_a_slide() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        let first = presentation.slide(0).expect("slide").title.clone();
+        let second = presentation.slide(1).expect("slide").title.clone();
+        presentation.move_slide(0, 1).expect("move slide");
+        assert_eq!(presentation.slide(0).expect("slide").title, second);
+        assert_eq!(presentation.slide(1).expect("slide").title, first);
+    }
+
+    #[test]
+    fn inserts_a_picture() {
+        const IMAGE: &[u8] = include_bytes!("../../../assets/samples/architecture.png");
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        let before = presentation.shape_count(0);
+        let shape = presentation
+            .add_picture(0, (100.0, 100.0, 200.0, 120.0), IMAGE.to_vec(), "image/png")
+            .expect("add picture");
+        assert_eq!(presentation.shape_count(0), before + 1);
+        assert!(presentation.shape_rect(0, &shape).is_some());
     }
 
     #[test]

@@ -46,11 +46,11 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
   - Code：行级虚拟化（变高换行也走同一套偏移）、行号、tree-sitter 语法着色、字符级选择（跨行）与行号栏整行选择、自动换行开关、搜索（匹配物化 + n/m 计数 + Enter / Shift+Enter 跳转）、复制、二进制与读取失败的空态
   - Diff：统一 / 分栏视图、行号、统计、tree-sitter 语法着色；未修改段落按 20 行折叠（点击展开、双击全部、表头一键展开/折叠），替换行做词级高亮，] / [ 跳变更、j / k 移行、Esc 清除、⌘C 复制行；搜索与 Code 共用 n/m 跳转
   - PDF：纯 Rust 渲染（hayro）、连续滚动、缩放 / 适应宽度、缩略图、文本层搜索、几何选区、选区复制与命中高亮
-  - Word：BetterOffice 排版与分页栅格化，逐页滚动预览、缩放、文本统计与复制；点选段落即可编辑，改完走引擎增量重排版
-  - Sheet：BetterOffice 打开并重算公式，单元格几何（列宽 / 行高 / 合并）来自引擎；双击（或再次点击）单元格就地编辑，公式栏可编辑，撤销 / 重做，脏状态与 `save_bytes`
-  - Slides：BetterOffice 解析与逐页栅格化，缩略图与阅读画布；功能区含选择 / 文本框 / 矩形 / 椭圆 / 圆角矩形 / 线条，拖拽即可画图形，另有加粗 / 斜体 / 下划线 / 对齐、撤销 / 重做与删除图形；选中形状后有 8 个手柄可拖动移动 / 缩放，方向键微移；双击文本框编辑文字
+  - Word：BetterOffice 排版与分页栅格化，逐页滚动预览、缩放、文本统计与复制；点选段落即可编辑文字，工具栏可套用正文 / 标题 1-3、在上方或下方插入段落、删除段落（写回模型后重新排版）
+  - Sheet：BetterOffice 打开并重算公式，单元格几何（列宽 / 行高 / 合并）来自引擎；拖选区域、整行 / 整列选择，支持合并 / 取消合并、插入 / 删除行列、边框预设（全部 / 外框 / 内部 / 无）；区域复制/粘贴走 TSV，Delete 清空选区；双击（或再次点击）单元格就地编辑，公式栏可编辑，撤销 / 重做，脏状态与 `save_bytes`
+  - Slides：BetterOffice 解析与逐页栅格化，缩略图与阅读画布；功能区含选择 / 文本框 / 矩形 / 椭圆 / 圆角矩形 / 线条，拖拽即可画图形，另有加粗 / 斜体 / 下划线 / 对齐、撤销 / 重做与删除图形；选中形状后有 8 个手柄可拖动移动 / 缩放，方向键微移；双击文本框编辑文字；工具栏可插入图片（宿主通过 `with_image_picker` 提供字节）；拖动缩略图可调整顺序（`move_slide`）
   - 编辑入口：三个 Surface 都走 BetterOffice 的编辑会话（Yrs / change set），不经过 MCP 或 Agent；宿主决定何时写回
-  - 工具栏：三个 Surface 共用 `danmo_ui_egui::ribbon` 分组功能区（图标按钮 + 分组标题 + 分隔线），分组取自 BetterOffice 原生工具栏（历史记录 / 幻灯片 / 工具 / 字体 / 文本格式 / 形状格式 / 数字格式 / 颜色 / 对齐 / 插入）；Word 的插入与历史、以及幻灯片/表格尚未接入的项按原生位置保留并禁用
+  - 工具栏：三个 Surface 共用 `danmo_ui_egui::ribbon` 分组功能区（图标按钮 + 居中的分组标题 + 组间分隔线，按钮行统一高度），分组取自 BetterOffice 原生工具栏（历史记录 / 幻灯片 / 工具 / 字体 / 文本格式 / 形状格式 / 数字格式 / 颜色 / 对齐 / 插入）；Word 的插入与历史、以及幻灯片/表格尚未接入的项按原生位置保留并禁用
   - 常用快捷键：三个 Surface 统一 ⌘Z / ⇧⌘Z（撤销 / 恢复，Word 引擎未暴露）、⌘C / ⌘V（复制 / 粘贴，表格为单元格文本，幻灯片为图形）、Delete 清除（表格清空单元格、幻灯片删除图形）；幻灯片另有 ⌘D 复制当前页、⌘B / ⌘I（文档加粗 / 倾斜）
   - Office 引擎：DOCX / XLSX / PPTX 的解析、布局、公式计算与栅格化统一交给 [BetterOffice](https://betteroffice.dev)（Apache-2.0，纯 Rust），UI 只负责交互与呈现
 - 数据保护门：`SavePolicy`（Editable / SaveCopyOnly / ReadOnly）与 Effective Capabilities
@@ -85,6 +85,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 | `document-workbench` | 文档工作台（示例应用） |
 | `web-demo` | 浏览器 / WebAssembly 组件演示 |
 | `webview-demo` | 原生窗口内的 wry WebView 示例（`cargo run -p webview-demo`） |
+| `document-workbench` 的 WebView Surface | 文档树中的嵌入式网页（地址栏 / 前进后退 / 刷新） |
 
 依赖方向：产品 → `danmo-ui` → 各组件 crate。组件 crate 不依赖任何产品业务、数据库或 Agent 运行时。
 
@@ -108,7 +109,8 @@ export DANMO_UI_CJK_FONT="/path/to/font.ttc#0"
 `danmo-webview` 用 [wry](https://github.com/tauri-apps/wry) 在窗口里嵌一个平台 WebView，位置来自 egui 的 `EmbeddedView` 矩形；宿主在 `App::output_hook` 里调用 `WebViewPanel::sync` 把它摆到矩形上。
 
 ```bash
-cargo run -p webview-demo   # 原生窗口 + 地址栏 + 内联 HTML 示例
+cargo run -p webview-demo            # 原生窗口 + 地址栏 + 内联 HTML 示例
+cargo run -p document-workbench      # 文档树里的「BetterOffice（WebView）」Surface
 ```
 
 ```rust

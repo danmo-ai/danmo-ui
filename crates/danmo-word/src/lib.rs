@@ -20,7 +20,8 @@ use danmo_document_core::{
 };
 use danmo_ui_core::Icon;
 use danmo_ui_egui::{
-    ribbon_action, ribbon_group, ribbon_toggle, theme, Button, ControlSize, IconButton,
+    menu_item, ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle, theme, Button,
+    ControlSize, IconButton, MenuButton,
 };
 
 use engine::WordEngine;
@@ -218,6 +219,113 @@ impl WordDocument {
                 }
                 break;
             }
+        }
+        let bytes = self
+            .text
+            .save()
+            .map_err(|error| WordError(error.to_string()))?;
+        self.reload(bytes)
+    }
+
+    /// Set a paragraph's style (`Normal`, `Title`, `Heading1` …).
+    pub fn set_paragraph_style(&mut self, index: usize, style: &str) -> Result<(), WordError> {
+        {
+            let model = self.text.model_mut();
+            let mut seen = 0usize;
+            let mut found = None;
+            for block in &mut model.body.content {
+                let betteroffice_docx::BlockContent::Paragraph(paragraph) = block else {
+                    continue;
+                };
+                if seen == index {
+                    found = Some(paragraph);
+                    break;
+                }
+                seen += 1;
+            }
+            let Some(paragraph) = found else {
+                return Err(WordError("段落不存在".to_owned()));
+            };
+            let paragraph = std::sync::Arc::make_mut(paragraph);
+            paragraph
+                .formatting
+                .get_or_insert_with(Default::default)
+                .style_id = Some(style.to_owned());
+        }
+        let bytes = self
+            .text
+            .save()
+            .map_err(|error| WordError(error.to_string()))?;
+        self.reload(bytes)
+    }
+
+    /// Insert a paragraph before or after `index`.
+    pub fn insert_paragraph(
+        &mut self,
+        index: usize,
+        before: bool,
+        text: &str,
+    ) -> Result<(), WordError> {
+        {
+            let model = self.text.model_mut();
+            let mut seen = 0usize;
+            let mut at = None;
+            for (position, block) in model.body.content.iter().enumerate() {
+                if matches!(block, betteroffice_docx::BlockContent::Paragraph(_)) {
+                    if seen == index {
+                        at = Some(position);
+                        break;
+                    }
+                    seen += 1;
+                }
+            }
+            let Some(position) = at else {
+                return Err(WordError("段落不存在".to_owned()));
+            };
+            let paragraph: betteroffice_docx::Paragraph =
+                serde_json::from_value(serde_json::json!({
+                    "type": "paragraph",
+                    "content": [{
+                        "type": "run",
+                        "content": [{ "type": "text", "text": text }]
+                    }]
+                }))
+                .map_err(|error| WordError(error.to_string()))?;
+            model.body.content.insert(
+                if before { position } else { position + 1 },
+                betteroffice_docx::BlockContent::Paragraph(std::sync::Arc::new(paragraph)),
+            );
+        }
+        let bytes = self
+            .text
+            .save()
+            .map_err(|error| WordError(error.to_string()))?;
+        self.reload(bytes)
+    }
+
+    /// Delete a paragraph; the body always keeps at least one.
+    pub fn delete_paragraph(&mut self, index: usize) -> Result<(), WordError> {
+        {
+            let model = self.text.model_mut();
+            let mut seen = 0usize;
+            let mut at = None;
+            let mut paragraphs = 0usize;
+            for (position, block) in model.body.content.iter().enumerate() {
+                if matches!(block, betteroffice_docx::BlockContent::Paragraph(_)) {
+                    paragraphs += 1;
+                    if seen == index {
+                        at = Some(position);
+                    }
+                    seen += 1;
+                }
+            }
+            if paragraphs <= 1 {
+                return Err(WordError("至少保留一个段落".to_owned()));
+            }
+            let Some(position) = at else {
+                return Err(WordError("段落不存在".to_owned()));
+            };
+            model.body.content.remove(position);
         }
         let bytes = self
             .text
@@ -461,7 +569,7 @@ impl WordView {
                     ui.separator();
                     ui.label(
                         RichText::new(format!(
-                            "{} 页 · {} 个段落 · {} 个表格 · 只读",
+                            "{} 页 · {} 个段落 · {} 个表格 · 可编辑",
                             self.document.page_count(),
                             self.document.block_count(),
                             self.document.table_count()
@@ -635,16 +743,20 @@ impl WordView {
         let mut bold = None;
         let mut italic = None;
         let mut alignment = None;
+        let mut style: Option<&'static str> = None;
+        let mut insert: Option<(bool, String)> = None;
+        let mut delete = false;
         let selected = self.selected_paragraph;
         egui::Frame::new()
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 4))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ribbon_group(ui, "历史记录", |ui| {
+                    ribbon_group(ui, "历史", |ui| {
                         ribbon_action(ui, Icon::Undo, "撤销", false);
                         ribbon_action(ui, Icon::Redo, "恢复", false);
                     });
+                    ribbon_divider(ui);
                     ribbon_group(ui, "字体", |ui| {
                         let enabled = selected.is_some();
                         if enabled && ribbon_toggle(ui, Icon::Bold, "加粗", self.bold) {
@@ -658,7 +770,8 @@ impl WordView {
                             ribbon_toggle(ui, Icon::Italic, "倾斜", self.italic);
                         }
                     });
-                    ribbon_group(ui, "文本格式", |ui| {
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "文本", |ui| {
                         let enabled = selected.is_some();
                         for (icon, label, value) in [
                             (Icon::AlignLeft, "左对齐", "left"),
@@ -672,6 +785,45 @@ impl WordView {
                             }
                         }
                     });
+                    ribbon_divider(ui);
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "样式", |ui| {
+                        MenuButton::new("段落样式")
+                            .icon(Icon::List)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, value) in [
+                                    ("正文", "Normal"),
+                                    ("标题 1", "Heading1"),
+                                    ("标题 2", "Heading2"),
+                                    ("标题 3", "Heading3"),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        style = Some(value);
+                                    }
+                                }
+                            });
+                    });
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "段落", |ui| {
+                        MenuButton::new("段落操作")
+                            .icon(Icon::Plus)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                if menu_item(ui, "在上方插入段落", None, None, false).clicked()
+                                {
+                                    insert = Some((true, String::new()));
+                                }
+                                if menu_item(ui, "在下方插入段落", None, None, false).clicked()
+                                {
+                                    insert = Some((false, String::new()));
+                                }
+                                if menu_item(ui, "删除段落", None, None, false).clicked() {
+                                    delete = true;
+                                }
+                            });
+                    });
+                    ribbon_divider(ui);
                     ribbon_group(ui, "插入", |ui| {
                         ribbon_action(ui, Icon::File, "图片", false);
                         ribbon_action(ui, Icon::Grid, "表格", false);
@@ -689,6 +841,39 @@ impl WordView {
             });
 
         if let Some(index) = selected {
+            if let Some(value) = style {
+                match self.document.set_paragraph_style(index, value) {
+                    Ok(()) => {
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some((before, text)) = insert {
+                match self.document.insert_paragraph(index, before, &text) {
+                    Ok(()) => {
+                        self.selected_paragraph = Some(if before { index } else { index + 1 });
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if delete {
+                match self.document.delete_paragraph(index) {
+                    Ok(()) => {
+                        let count = self.document.block_count();
+                        self.selected_paragraph = (count > 0).then_some(index.min(count - 1));
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
             if bold.is_some() || italic.is_some() || alignment.is_some() {
                 if let Some(value) = bold {
                     self.bold = value;
@@ -902,6 +1087,30 @@ mod tests {
             Some("center".to_owned())
         );
         document.render_page(0, 0.5).expect("render after format");
+    }
+
+    #[test]
+    fn styles_and_paragraph_edits_persist() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        document
+            .set_paragraph_style(1, "Heading1")
+            .expect("set style");
+        assert_eq!(
+            document.text.paragraphs()[1]
+                .formatting
+                .as_ref()
+                .and_then(|formatting| formatting.style_id.clone()),
+            Some("Heading1".to_owned())
+        );
+        let before = document.text.paragraphs().len();
+        document
+            .insert_paragraph(0, false, "新插入段落")
+            .expect("insert");
+        assert_eq!(document.text.paragraphs().len(), before + 1);
+        assert!(document.plain_text().contains("新插入段落"));
+        document.delete_paragraph(1).expect("delete");
+        assert_eq!(document.text.paragraphs().len(), before);
+        document.render_page(0, 0.5).expect("render after edits");
     }
 
     #[test]

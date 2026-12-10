@@ -68,6 +68,13 @@ The engines are used as unmodified crates (`betteroffice-docx`,
 `betteroffice-xlsx`, `betteroffice-pptx`) and run natively; no BetterOffice
 application code, JavaScript or WebAssembly bundle is included here.
 
+## wry
+
+Embedded web views in `danmo-webview` are provided by wry 0.58
+(https://github.com/tauri-apps/wry), licensed Apache-2.0 OR MIT. At runtime the
+panel uses the platform's own engine: WebKit on macOS and Linux, WebView2 on
+Windows. Those system components keep their own licenses.
+
 ## hayro
 
 PDF rasterization and PDF interpretation are provided by hayro 0.10

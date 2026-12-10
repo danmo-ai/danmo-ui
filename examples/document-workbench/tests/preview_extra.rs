@@ -59,6 +59,12 @@ fn preview_slides() {
 
 #[test]
 #[ignore = "renders PNG previews for manual visual review"]
+fn preview_webview() {
+    render_workbench(7, "preview-webview.png");
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
 fn preview_diff() {
     use egui_kittest::kittest::Queryable;
 

@@ -10,8 +10,9 @@ use std::collections::BTreeMap;
 use egui::{Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
 
 use betteroffice_xlsx::{
-    CalculationOptions, CellRange, CellRef as EngineCellRef, HorizontalAlignment,
-    NumberFormatMutation, SheetId, StylePatch, XlsxAnchor, XlsxExportOptions, XlsxExportValue,
+    BorderLineStyle, BorderPatch, BorderPreset, CalculationOptions, CellRange,
+    CellRef as EngineCellRef, HorizontalAlignment, NumberFormatMutation, Op, SheetId, StylePatch,
+    XlsxAnchor, XlsxExportOptions, XlsxExportValue,
 };
 
 use danmo_document_core::{
@@ -19,7 +20,8 @@ use danmo_document_core::{
 };
 use danmo_ui_core::{Icon, TextRole};
 use danmo_ui_egui::{
-    menu_item, ribbon_action, ribbon_group, ribbon_toggle, theme, MenuButton, TabItem, Tabs,
+    menu_item, ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle, theme, MenuButton,
+    TabItem, Tabs,
 };
 
 const ROW_HEADER: f32 = 48.0;
@@ -329,6 +331,42 @@ impl Workbook {
         self.reload()
     }
 
+    /// What the selected range's first cell says about its formatting.
+    pub fn formatting(
+        &self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+    ) -> Option<betteroffice_xlsx::SelectionFormatting> {
+        self.engine
+            .selection_formatting(SheetId(sheet as u32), Self::range(top, left, bottom, right))
+            .ok()
+    }
+
+    /// Apply a style patch to a whole rectangle.
+    pub fn patch_style_range(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+        patch: StylePatch,
+    ) -> Result<(), SheetError> {
+        self.engine
+            .patch_range_style(
+                SheetId(sheet as u32),
+                Self::range(top, left, bottom, right),
+                patch,
+                CalculationOptions::default(),
+            )
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
     /// Apply a style patch to one cell.
     pub fn patch_style(
         &mut self,
@@ -369,6 +407,155 @@ impl Workbook {
             .map_err(|error| SheetError(error.to_string()))?;
         self.dirty = true;
         self.reload()
+    }
+
+    /// Write several cells as one engine edit (one undo step).
+    pub fn edit_cells(
+        &mut self,
+        sheet: usize,
+        cells: &[(u32, u32, String)],
+    ) -> Result<(), SheetError> {
+        if cells.is_empty() {
+            return Ok(());
+        }
+        let edits: Vec<betteroffice_xlsx::CellInput> = cells
+            .iter()
+            .map(|(row, col, input)| betteroffice_xlsx::CellInput {
+                cell: EngineCellRef::new(*row, *col),
+                input: input.clone(),
+            })
+            .collect();
+        self.engine
+            .edit_cells(SheetId(sheet as u32), &edits, CalculationOptions::default())
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    /// Clear every cell in a rectangle.
+    pub fn clear_cells(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+    ) -> Result<(), SheetError> {
+        let mut cells = Vec::new();
+        for row in top..=bottom {
+            for col in left..=right {
+                cells.push((row, col, String::new()));
+            }
+        }
+        self.edit_cells(sheet, &cells)
+    }
+
+    /// Paste tab- and newline-separated text with its top left at `(top, left)`.
+    pub fn paste_tsv(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        text: &str,
+    ) -> Result<(), SheetError> {
+        let mut cells = Vec::new();
+        for (offset_row, line) in text.split('\n').enumerate() {
+            let line = line.trim_end_matches('\r');
+            if line.is_empty() && offset_row > 0 {
+                continue;
+            }
+            for (offset_col, value) in line.split('\t').enumerate() {
+                cells.push((
+                    top + offset_row as u32,
+                    left + offset_col as u32,
+                    value.to_owned(),
+                ));
+            }
+        }
+        self.edit_cells(sheet, &cells)
+    }
+
+    fn range(top: u32, left: u32, bottom: u32, right: u32) -> CellRange {
+        CellRange::new(
+            EngineCellRef::new(top, left),
+            EngineCellRef::new(bottom, right),
+        )
+    }
+
+    fn apply(&mut self, ops: Vec<Op>) -> Result<(), SheetError> {
+        self.engine
+            .apply_ops(ops, CalculationOptions::default())
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    /// Merge a rectangle of cells.
+    pub fn merge_cells(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+    ) -> Result<(), SheetError> {
+        let sheet_id = SheetId(sheet as u32);
+        self.apply(vec![Op::MergeCells {
+            sheet: sheet_id,
+            range: Self::range(top, left, bottom, right),
+        }])
+    }
+
+    /// Split the merged range around a cell, when there is one.
+    pub fn unmerge_cells(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+    ) -> Result<(), SheetError> {
+        let sheet_id = SheetId(sheet as u32);
+        self.apply(vec![Op::UnmergeCells {
+            sheet: sheet_id,
+            range: Self::range(top, left, bottom, right),
+        }])
+    }
+
+    /// Insert `count` rows before `at`.
+    pub fn insert_rows(&mut self, sheet: usize, at: u32, count: u32) -> Result<(), SheetError> {
+        self.apply(vec![Op::InsertRows {
+            sheet: SheetId(sheet as u32),
+            at,
+            count: count.max(1),
+        }])
+    }
+
+    /// Delete `count` rows starting at `at`.
+    pub fn delete_rows(&mut self, sheet: usize, at: u32, count: u32) -> Result<(), SheetError> {
+        self.apply(vec![Op::DeleteRows {
+            sheet: SheetId(sheet as u32),
+            at,
+            count: count.max(1),
+        }])
+    }
+
+    /// Insert `count` columns before `at`.
+    pub fn insert_columns(&mut self, sheet: usize, at: u32, count: u32) -> Result<(), SheetError> {
+        self.apply(vec![Op::InsertCols {
+            sheet: SheetId(sheet as u32),
+            at,
+            count: count.max(1),
+        }])
+    }
+
+    /// Delete `count` columns starting at `at`.
+    pub fn delete_columns(&mut self, sheet: usize, at: u32, count: u32) -> Result<(), SheetError> {
+        self.apply(vec![Op::DeleteCols {
+            sheet: SheetId(sheet as u32),
+            at,
+            count: count.max(1),
+        }])
     }
 
     pub fn can_undo(&self) -> bool {
@@ -477,11 +664,11 @@ pub struct SheetView {
     meta: DocumentMeta,
     active_sheet: usize,
     selected: (u32, u32),
+    /// Where a selection drag started.
+    anchor: (u32, u32),
     editing: Option<Editing>,
     error: Option<String>,
     scroll_to: Option<(u32, u32)>,
-    bold: bool,
-    italic: bool,
 }
 
 impl SheetView {
@@ -509,11 +696,10 @@ impl SheetView {
             workbook,
             active_sheet: 0,
             selected: (0, 0),
+            anchor: (0, 0),
             editing: None,
             error: None,
             scroll_to: None,
-            bold: false,
-            italic: false,
         }
     }
 
@@ -533,12 +719,35 @@ impl SheetView {
         self.selected
     }
 
-    /// The active cell as the engine formats it.
+    /// The selected rectangle: top row, left column, bottom row, right column.
+    pub fn selection(&self) -> (u32, u32, u32, u32) {
+        (
+            self.anchor.0.min(self.selected.0),
+            self.anchor.1.min(self.selected.1),
+            self.anchor.0.max(self.selected.0),
+            self.anchor.1.max(self.selected.1),
+        )
+    }
+
+    fn in_selection(&self, row: u32, col: u32) -> bool {
+        let (top, left, bottom, right) = self.selection();
+        row >= top && row <= bottom && col >= left && col <= right
+    }
+
+    /// The selection as tab- and newline-separated text, as the engine formats it.
     pub fn selected_text(&self) -> String {
-        self.workbook
-            .sheet(self.active_sheet)
-            .map(|sheet| sheet.cell_text(self.selected.0, self.selected.1))
-            .unwrap_or_default()
+        let Some(sheet) = self.workbook.sheet(self.active_sheet) else {
+            return String::new();
+        };
+        let (top, left, bottom, right) = self.selection();
+        let mut rows = Vec::new();
+        for row in top..=bottom {
+            let cells: Vec<String> = (left..=right)
+                .map(|col| sheet.cell_text(row, col))
+                .collect();
+            rows.push(cells.join("\t"));
+        }
+        rows.join("\n")
     }
 
     pub fn selected_value(&self) -> CellValue {
@@ -613,6 +822,7 @@ impl SheetView {
                         self.active_sheet =
                             active.min(self.workbook.sheet_count().saturating_sub(1));
                         self.selected = (0, 0);
+                        self.anchor = (0, 0);
                         self.error = None;
                     }
                 });
@@ -665,14 +875,12 @@ impl SheetView {
         if redo {
             self.redo();
         }
-        let (row, col) = self.selected;
         let sheet = self.active_sheet;
         if clear {
-            if let Err(error) = self.workbook.edit_cell(sheet, row, col, "") {
+            let (top, left, bottom, right) = self.selection();
+            if let Err(error) = self.workbook.clear_cells(sheet, top, left, bottom, right) {
                 self.error = Some(error.to_string());
             }
-            self.bold = false;
-            self.italic = false;
         }
         if copy {
             let text = self.selected_text();
@@ -681,12 +889,8 @@ impl SheetView {
             }
         }
         if let Some(text) = pasted {
-            let first = text
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .trim_end_matches('\r');
-            if let Err(error) = self.workbook.edit_cell(sheet, row, col, first) {
+            let (top, left) = (self.selection().0, self.selection().1);
+            if let Err(error) = self.workbook.paste_tsv(sheet, top, left, &text) {
                 self.error = Some(error.to_string());
             }
         }
@@ -696,16 +900,27 @@ impl SheetView {
     fn show_ribbon(&mut self, ui: &mut egui::Ui) {
         let theme = theme(ui.ctx());
         let mut number_format = None;
+        let (top, left, bottom, right) = self.selection();
+        let formatting = self
+            .workbook
+            .formatting(self.active_sheet, top, left, bottom, right)
+            .unwrap_or_default();
+        let current_bold = formatting.bold.unwrap_or(false);
+        let current_italic = formatting.italic.unwrap_or(false);
+        let current_align = formatting.horizontal_alignment;
         let mut bold = None;
         let mut italic = None;
         let mut fill = None;
         let mut align = None;
+        let mut merge: Option<bool> = None;
+        let mut row_op: Option<RowOp> = None;
+        let mut border: Option<BorderPreset> = None;
         egui::Frame::new()
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 4))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ribbon_group(ui, "历史记录", |ui| {
+                    ribbon_group(ui, "历史", |ui| {
                         if ribbon_action(ui, Icon::Undo, "撤销", self.workbook.can_undo()) {
                             self.undo();
                         }
@@ -713,7 +928,8 @@ impl SheetView {
                             self.redo();
                         }
                     });
-                    ribbon_group(ui, "数字格式", |ui| {
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "数字", |ui| {
                         MenuButton::new("数字格式")
                             .icon(Icon::Grid)
                             .icon_only(true)
@@ -730,15 +946,22 @@ impl SheetView {
                                     }
                                 }
                             });
+                        ui.label(
+                            RichText::new(number_format_label(formatting.number_format))
+                                .size(10.0)
+                                .color(theme.palette.label_tertiary),
+                        );
                     });
+                    ribbon_divider(ui);
                     ribbon_group(ui, "字体", |ui| {
-                        if ribbon_toggle(ui, Icon::Bold, "加粗", self.bold) {
-                            bold = Some(!self.bold);
+                        if ribbon_toggle(ui, Icon::Bold, "加粗", current_bold) {
+                            bold = Some(!current_bold);
                         }
-                        if ribbon_toggle(ui, Icon::Italic, "倾斜", self.italic) {
-                            italic = Some(!self.italic);
+                        if ribbon_toggle(ui, Icon::Italic, "倾斜", current_italic) {
+                            italic = Some(!current_italic);
                         }
                     });
+                    ribbon_divider(ui);
                     ribbon_group(ui, "颜色", |ui| {
                         MenuButton::new("填充颜色")
                             .icon(Icon::Palette)
@@ -755,17 +978,77 @@ impl SheetView {
                                 }
                             });
                     });
-                    ribbon_group(ui, "对齐方式", |ui| {
-                        if ribbon_action(ui, Icon::AlignLeft, "左对齐", true) {
-                            align = Some(HorizontalAlignment::Left);
-                        }
-                        if ribbon_action(ui, Icon::AlignCenter, "居中", true) {
-                            align = Some(HorizontalAlignment::Center);
-                        }
-                        if ribbon_action(ui, Icon::AlignRight, "右对齐", true) {
-                            align = Some(HorizontalAlignment::Right);
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "边框", |ui| {
+                        MenuButton::new("边框")
+                            .icon(Icon::Square)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, preset) in [
+                                    ("所有边框", BorderPreset::All),
+                                    ("外边框", BorderPreset::Outer),
+                                    ("内部边框", BorderPreset::Inner),
+                                    ("无边框", BorderPreset::None),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        border = Some(preset);
+                                    }
+                                }
+                            });
+                    });
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "对齐", |ui| {
+                        for (icon, label, value) in [
+                            (Icon::AlignLeft, "左对齐", HorizontalAlignment::Left),
+                            (Icon::AlignCenter, "居中", HorizontalAlignment::Center),
+                            (Icon::AlignRight, "右对齐", HorizontalAlignment::Right),
+                        ] {
+                            let selected = current_align == Some(value);
+                            if ribbon_toggle(ui, icon, label, selected) {
+                                align = Some(value);
+                            }
                         }
                     });
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "合并", |ui| {
+                        let (top, left, bottom, right) = self.selection();
+                        let merged = self
+                            .workbook
+                            .sheet(self.active_sheet)
+                            .and_then(|sheet| sheet.merge_at(top, left))
+                            .is_some();
+                        let multi = top != bottom || left != right;
+                        MenuButton::new("合并单元格")
+                            .icon(Icon::Grid)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                if menu_item(ui, "合并单元格", None, None, !multi).clicked() {
+                                    merge = Some(false);
+                                }
+                                if menu_item(ui, "取消合并", None, None, !merged).clicked() {
+                                    merge = Some(true);
+                                }
+                            });
+                    });
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "行列", |ui| {
+                        MenuButton::new("插入或删除行列")
+                            .icon(Icon::List)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, op) in [
+                                    ("在上方插入行", RowOp::InsertRows),
+                                    ("删除所选行", RowOp::DeleteRows),
+                                    ("在左侧插入列", RowOp::InsertColumns),
+                                    ("删除所选列", RowOp::DeleteColumns),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        row_op = Some(op);
+                                    }
+                                }
+                            });
+                    });
+                    ribbon_divider(ui);
                     ribbon_group(ui, "编辑", |ui| {
                         if ribbon_action(ui, Icon::Copy, "复制单元格", true) {
                             let text = self.selected_text();
@@ -785,7 +1068,6 @@ impl SheetView {
             }
         }
         if let Some(value) = bold {
-            self.bold = value;
             let patch = StylePatch {
                 bold: Some(value),
                 ..Default::default()
@@ -795,7 +1077,6 @@ impl SheetView {
             }
         }
         if let Some(value) = italic {
-            self.italic = value;
             let patch = StylePatch {
                 italic: Some(value),
                 ..Default::default()
@@ -819,6 +1100,46 @@ impl SheetView {
                 ..Default::default()
             };
             if let Err(error) = self.workbook.patch_style(sheet, row, col, patch) {
+                self.error = Some(error.to_string());
+            }
+        }
+        let (top, left, bottom, right) = self.selection();
+        if let Some(unmerge) = merge {
+            let result = if unmerge {
+                self.workbook.unmerge_cells(sheet, top, left, bottom, right)
+            } else {
+                self.workbook.merge_cells(sheet, top, left, bottom, right)
+            };
+            if let Err(error) = result {
+                self.error = Some(error.to_string());
+            }
+        }
+        if let Some(preset) = border {
+            let patch = StylePatch {
+                border: Some(BorderPatch {
+                    preset: Some(preset),
+                    style: Some(BorderLineStyle::Solid),
+                    color: Some("#3a3a40".to_owned()),
+                }),
+                ..Default::default()
+            };
+            if let Err(error) = self
+                .workbook
+                .patch_style_range(sheet, top, left, bottom, right, patch)
+            {
+                self.error = Some(error.to_string());
+            }
+        }
+        if let Some(op) = row_op {
+            let rows = bottom - top + 1;
+            let cols = right - left + 1;
+            let result = match op {
+                RowOp::InsertRows => self.workbook.insert_rows(sheet, top, rows),
+                RowOp::DeleteRows => self.workbook.delete_rows(sheet, top, rows),
+                RowOp::InsertColumns => self.workbook.insert_columns(sheet, left, cols),
+                RowOp::DeleteColumns => self.workbook.delete_columns(sheet, left, cols),
+            };
+            if let Err(error) = result {
                 self.error = Some(error.to_string());
             }
         }
@@ -940,6 +1261,9 @@ impl SheetView {
                     let Some((x, _, w, _)) = self.workbook.cell_rect(sheet_index, 0, col) else {
                         continue;
                     };
+                    if w < 1.0 {
+                        continue;
+                    }
                     let header = egui::Rect::from_min_size(
                         egui::Pos2::new(body.x + x, rect.top()),
                         Vec2::new(w, COL_HEADER),
@@ -964,6 +1288,9 @@ impl SheetView {
                     let Some((_, y, _, h)) = self.workbook.cell_rect(sheet_index, row, 0) else {
                         continue;
                     };
+                    if h < 1.0 {
+                        continue;
+                    }
                     let header = egui::Rect::from_min_size(
                         egui::Pos2::new(rect.left(), body.y + y),
                         Vec2::new(ROW_HEADER, h),
@@ -994,6 +1321,9 @@ impl SheetView {
                         else {
                             continue;
                         };
+                        if w < 1.0 || h < 1.0 {
+                            continue;
+                        }
                         let cell_rect = egui::Rect::from_min_size(
                             egui::Pos2::new(body.x + x, body.y + y),
                             Vec2::new(w, h),
@@ -1005,8 +1335,9 @@ impl SheetView {
                                 continue;
                             }
                         }
-                        let (fill, stroke) = if self.selected == (row, col) {
-                            (theme.palette.accent_tint, theme.palette.accent)
+                        let selected = self.in_selection(row, col);
+                        let (fill, stroke) = if selected {
+                            (theme.palette.accent_tint, theme.palette.border_hairline)
                         } else if row % 2 == 1 {
                             (theme.palette.surface_inset, theme.palette.border_hairline)
                         } else {
@@ -1035,14 +1366,6 @@ impl SheetView {
                             [draw_rect.left_top(), draw_rect.right_top()],
                             Stroke::new(1.0, stroke),
                         );
-                        if self.selected == (row, col) {
-                            painter.rect_stroke(
-                                cell_rect,
-                                CornerRadius::ZERO,
-                                Stroke::new(1.5, theme.palette.accent),
-                                egui::StrokeKind::Inside,
-                            );
-                        }
                         let text = sheet.cell_text(row, col);
                         if !text.is_empty()
                             && self.editing.as_ref().map(|e| (e.row, e.col)) != Some((row, col))
@@ -1066,24 +1389,54 @@ impl SheetView {
                     }
                 }
 
-                // Pointers select; a second click or typing edits.
-                if response.clicked() {
+                // The selection rectangle, drawn once around its bounds.
+                let (top, left, bottom, right) = self.selection();
+                if let (Some((x1, y1, _, _)), Some((x2, y2, w2, h2))) = (
+                    self.workbook.cell_rect(sheet_index, top, left),
+                    self.workbook.cell_rect(sheet_index, bottom, right),
+                ) {
+                    painter.rect_stroke(
+                        egui::Rect::from_min_max(
+                            egui::Pos2::new(body.x + x1, body.y + y1),
+                            egui::Pos2::new(body.x + x2 + w2, body.y + y2 + h2),
+                        ),
+                        CornerRadius::ZERO,
+                        Stroke::new(1.5, theme.palette.accent),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+
+                // Pointers select a cell or a range; a second click on one cell edits.
+                let pointer_cell = |pos: egui::Pos2| {
+                    (
+                        self.workbook
+                            .row_at(sheet_index, pos.y - body.y)
+                            .min(rows - 1),
+                        self.workbook
+                            .column_at(sheet_index, pos.x - body.x)
+                            .min(cols - 1),
+                    )
+                };
+                if response.drag_started() || response.clicked() {
                     if let Some(pos) = response.interact_pointer_pos() {
                         if pos.x > rect.left() + ROW_HEADER && pos.y > rect.top() + COL_HEADER {
-                            let col = self
-                                .workbook
-                                .column_at(sheet_index, pos.x - body.x)
-                                .min(cols - 1);
-                            let row = self
-                                .workbook
-                                .row_at(sheet_index, pos.y - body.y)
-                                .min(rows - 1);
-                            if self.selected == (row, col) {
+                            let (row, col) = pointer_cell(pos);
+                            let single = self.selection() == (row, col, row, col);
+                            if response.clicked() && single && self.selected == (row, col) {
                                 self.begin_edit(row, col);
                             } else {
                                 self.commit();
+                                self.anchor = (row, col);
                                 self.selected = (row, col);
                             }
+                            clicked = Some((row, col));
+                        }
+                    }
+                } else if response.dragged() {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        if pos.x > rect.left() + ROW_HEADER && pos.y > rect.top() + COL_HEADER {
+                            let (row, col) = pointer_cell(pos);
+                            self.selected = (row, col);
                             clicked = Some((row, col));
                         }
                     }
@@ -1150,6 +1503,31 @@ impl SheetView {
         });
         self.selected = (row, col);
     }
+}
+
+/// A short label for the selected cells' number format.
+fn number_format_label(kind: Option<betteroffice_xlsx::NumberFormatKind>) -> &'static str {
+    use betteroffice_xlsx::NumberFormatKind;
+    match kind {
+        Some(NumberFormatKind::Automatic) | None => "自动",
+        Some(NumberFormatKind::PlainText) => "文本",
+        Some(NumberFormatKind::Number) => "数字",
+        Some(NumberFormatKind::Percent) => "百分比",
+        Some(NumberFormatKind::Scientific) => "科学",
+        Some(NumberFormatKind::Currency) => "货币",
+        Some(NumberFormatKind::Date) => "日期",
+        Some(NumberFormatKind::Time) => "时间",
+        Some(NumberFormatKind::Custom) => "自定义",
+    }
+}
+
+/// Row and column operations the ribbon offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowOp {
+    InsertRows,
+    DeleteRows,
+    InsertColumns,
+    DeleteColumns,
 }
 
 /// A palette colour as the `#rrggbb` an engine fill takes.
@@ -1238,6 +1616,81 @@ mod tests {
         assert_eq!(workbook.sheet(0).expect("sheet").cell_text(7, 0), "");
         let saved = workbook.save_bytes().expect("save");
         assert!(!saved.is_empty());
+    }
+
+    #[test]
+    fn merges_and_splits_a_range() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook.merge_cells(0, 0, 0, 0, 1).expect("merge");
+        assert!(workbook.sheet(0).expect("sheet").merge_at(0, 0).is_some());
+        workbook.unmerge_cells(0, 0, 0, 0, 1).expect("unmerge");
+        assert!(workbook.sheet(0).expect("sheet").merge_at(0, 0).is_none());
+    }
+
+    #[test]
+    fn inserts_and_deletes_rows() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(1, 0), "上下文");
+        workbook.insert_rows(0, 1, 1).expect("insert row");
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(2, 0), "上下文");
+        workbook.delete_rows(0, 1, 1).expect("delete row");
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(1, 0), "上下文");
+    }
+
+    #[test]
+    fn pastes_tsv_and_clears_a_range() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .paste_tsv(0, 7, 0, "甲\t乙\n丙\t丁")
+            .expect("paste tsv");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(7, 0), "甲");
+        assert_eq!(sheet.cell_text(7, 1), "乙");
+        assert_eq!(sheet.cell_text(8, 0), "丙");
+        workbook.clear_cells(0, 7, 0, 8, 1).expect("clear");
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(7, 0), "");
+    }
+
+    #[test]
+    fn reports_selection_formatting() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .patch_style(
+                0,
+                0,
+                0,
+                StylePatch {
+                    bold: Some(true),
+                    ..Default::default()
+                },
+            )
+            .expect("bold");
+        let formatting = workbook.formatting(0, 0, 0, 0, 0).expect("formatting");
+        assert_eq!(formatting.bold, Some(true));
+    }
+
+    #[test]
+    fn applies_border_presets() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .patch_style_range(
+                0,
+                0,
+                0,
+                1,
+                1,
+                StylePatch {
+                    border: Some(BorderPatch {
+                        preset: Some(BorderPreset::All),
+                        style: Some(BorderLineStyle::Solid),
+                        color: Some("#000000".to_owned()),
+                    }),
+                    ..Default::default()
+                },
+            )
+            .expect("border");
+        let formatting = workbook.formatting(0, 0, 0, 1, 1).expect("formatting");
+        assert_eq!(formatting.border_preset, Some(BorderPreset::All));
     }
 
     #[test]

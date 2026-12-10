@@ -18,6 +18,7 @@ enum SurfaceKind {
     Word,
     Sheet,
     Slides,
+    WebView,
     Legacy,
 }
 
@@ -52,6 +53,8 @@ pub struct Workbench {
     word: WordView,
     sheet: SheetView,
     slides: SlidesView,
+    web: danmo_webview::WebViewPanel,
+    embedded: Option<eframe::EmbeddedViews>,
 }
 
 impl Workbench {
@@ -136,6 +139,16 @@ impl Workbench {
                 icon: Icon::PanelRight,
             },
             DocInfo {
+                id: "web",
+                title: "BetterOffice（WebView）",
+                kind: "WebView",
+                path: "https://betteroffice.dev",
+                surface: SurfaceKind::WebView,
+                policy: SavePolicy::ReadOnly,
+                capabilities: DocumentCapabilities::READ_ONLY,
+                icon: Icon::ExternalLink,
+            },
+            DocInfo {
                 id: "legacy",
                 title: "legacy.usheet.json",
                 kind: "Univer IR",
@@ -169,7 +182,17 @@ impl Workbench {
             pdf: PdfView::from_bytes(PDF_SAMPLE.to_vec()).expect("sample pdf"),
             word: WordView::from_bytes(WORD_SAMPLE.to_vec()).expect("sample docx"),
             sheet: SheetView::from_bytes(SHEET_SAMPLE.to_vec()).expect("sample xlsx"),
-            slides: SlidesView::from_bytes(SLIDES_SAMPLE.to_vec()).expect("sample pptx"),
+            web: danmo_webview::WebViewPanel::new("https://betteroffice.dev"),
+            embedded: None,
+            slides: SlidesView::from_bytes(SLIDES_SAMPLE.to_vec())
+                .expect("sample pptx")
+                .with_image_picker(|| {
+                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../assets/samples/architecture.png");
+                    std::fs::read(path)
+                        .ok()
+                        .map(|bytes| (bytes, "image/png".to_owned()))
+                }),
         };
         workbench.build_commands();
         workbench
@@ -782,6 +805,9 @@ impl Workbench {
                 SurfaceKind::Slides => {
                     self.slides.show(ui);
                 }
+                SurfaceKind::WebView => {
+                    self.web.show(ui);
+                }
                 SurfaceKind::Legacy => {
                     self.legacy_surface(ui);
                 }
@@ -833,8 +859,15 @@ impl Workbench {
 }
 
 impl eframe::App for Workbench {
-    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.embedded = Some(frame.embedded_views().clone());
         self.show_ui(root);
+    }
+
+    fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
+        if let Some(embedded) = &self.embedded {
+            self.web.sync(embedded, ctx, &output.platform_output);
+        }
     }
 }
 

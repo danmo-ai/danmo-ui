@@ -138,7 +138,7 @@ pulldown-cmark events
 三个 Office Surface 共用 [BetterOffice](https://github.com/openooxml/betteroffice)（Apache-2.0，纯 Rust 的 OOXML 引擎）作为底层：解析、样式继承、排版、公式计算与栅格化都由引擎完成，本仓库只做内容映射、交互与呈现。引擎以原生 crate 运行，不引入 Chromium / OnlyOffice / Univer。
 
 - **Word**：直接驱动 `docx-edit` / `docx-layout` / `docx-raster`：打开时**只排版一次**并保留整份文档的 display list，页数与每页尺寸直接从 `display_list.pages` 读到，不需要逐页试渲染；之后每页只做一次栅格化（不再重新排版），按可见区渲染并缓存为 egui 纹理。字体链由 `betteroffice-fonts` 的 Latin / Intl / CJK 打包字体解析，图片按 `word/_rels` 关系与 `scoped_image_key` 归集。文本模型（段落 / 标题 / 表格计数、全文复制）来自 facade 的 `paragraphs()` 与 `structure()`（关闭栅格特性，只做解析）。该管线移植自 BetterOffice 的 native viewer 与 opencode-rune 的 `crates/office-preview`（Apache-2.0）。
-- **Sheet**：`betteroffice-xlsx` 以 `open_recalculated` 打开并重算公式，`export_structured` 返回稀疏单元格（A1、值、公式、引擎格式化后的显示文本），映射到虚拟网格；公式栏显示公式，复制取格式化文本。
+- **Sheet**：`betteroffice-xlsx` 以 `open_recalculated` 打开并重算公式，`export_structured` 返回稀疏单元格（A1、值、公式、引擎格式化后的显示文本），映射到虚拟网格；公式栏显示公式，复制取格式化文本。选区是矩形（锚点 + 活动格），`edit_cells` 一次写入多格（TSV 粘贴、清空选区），合并与行列操作走 `apply_ops` 的 `MergeCells` / `UnmergeCells` / `InsertRows` 等，均为一步撤销。
 - **Slides**：`betteroffice-pptx` 的 `snapshot()` 提供幻灯片文本，`render_png` 逐页栅格化，缩略图与画布共用纹理缓存。
 
 渲染按需：打开时付一次排版成本，滚动到可见页时每帧最多栅格化一页，纹理按 (页, 缩放) 缓存并限制在 32 张。
@@ -187,6 +187,7 @@ pulldown-cmark events
 - 宿主在 `eframe::App::output_hook` 里调用 `WebViewPanel::sync`，首次用 `Frame::embedded_views()`（实现 `HasWindowHandle`）`build_as_child` 创建子视图，之后每帧 `set_bounds` / `set_visible`；
 - 地址栏、后退 / 前进 / 刷新由组件自身处理，页面加载完成由 wry 的 page-load 回调写回地址栏与历史；egui 有弹层打开时自动隐藏 WebView，避免原生子视图压住菜单；地址规范化（缺协议补 `https://`、本地路径转 `file://`）有单测；
 - 该 crate 只在桌面目标构建；Linux 需要 webkit2gtk 开发包，wasm 演示不依赖它。
+- Workbench 把 `WebViewPanel` 作为第 8 种 Surface（只读）：文档树 / 命令面板可打开，原生视图由 `App::output_hook` 同步；无窗口的 kittest 预览只画占位框与地址栏。
 
 ## 13. Web 演示
 
