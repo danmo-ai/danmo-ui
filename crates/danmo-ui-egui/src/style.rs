@@ -107,12 +107,15 @@ pub fn make_style(theme: &Theme) -> Style {
     style.spacing.indent = 16.0;
     style.spacing.slider_width = 160.0;
     style.spacing.combo_width = 180.0;
-    // Scrollbar style system: token-driven thumb colours and a thin floating bar.
-    style.spacing.scroll.bar_width = 10.0;
+    // Scrollbar style system: token-driven thumb colours and a 4 pt floating
+    // pill in an 8 pt gutter. egui uses `bar_width` as both the hit target and
+    // the hover width, so the visible thumb goes 4 -> 6 on hover rather than
+    // changing colour only; it never grows to the old 10 pt.
+    style.spacing.scroll.bar_width = 6.0;
     style.spacing.scroll.floating = true;
-    style.spacing.scroll.floating_width = 6.0;
+    style.spacing.scroll.floating_width = 4.0;
     style.spacing.scroll.floating_allocated_width = 2.0;
-    style.spacing.scroll.handle_min_length = 28.0;
+    style.spacing.scroll.handle_min_length = 24.0;
     style.spacing.scroll.bar_inner_margin = 2.0;
     style.spacing.scroll.bar_outer_margin = 0.0;
     style.spacing.scroll.content_margin = Margin::same(0);

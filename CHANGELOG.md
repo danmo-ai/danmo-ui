@@ -8,6 +8,7 @@
 - 选择器与菜单：Select 弹层圆角 8、4 inset、行 28 / 间距 2；Menu 表面圆角 6、行 28 / 4 圆角 / 左 12 右 6、勾选/radio/分组；新增右键 `context_menu`
 - Dialog：480 / 680 / 880 预设、圆角 12、16 内边距、15/530 标题；Toast：右下角 5s、最多 3 条、标题/描述/动作、悬停暂停
 - Tabs / PillTabs / SectionTabs 统一 32 高与 13/440 + 选中 13/530；List / Table 行高 28；Loader 900ms / 20% 轨道
+- 滚动条：Native 改为 4px 静止 / 6px 悬停、8px gutter、24px 最小长度；danmo-work native 同步去掉 6/6 覆盖
 - 边界：移除 `Composer`、`ToolCard`、`ComposerResult` / `ToolStatus` 等 Agent 工作流原语及测试、画廊示例与导出；这些归 `danmo-work`
 - 文档：更新 README、architecture、roadmap、AGENTS、THIRD_PARTY_NOTICES 与 a11y golden / kit 快照
 

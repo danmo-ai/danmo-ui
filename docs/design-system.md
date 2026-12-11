@@ -175,7 +175,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **TextShimmer**：13/530，透明度 0.45–1.0 呼吸；流式结束立即停止。
 - **Collapse**：表头 30 高、左右 12、13/440、右侧 14px chevron；内容 12 内边距。
 - **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中 `row_active` 或 accent tint；不画重边框。
-- **Scrollbar**：细浮动，thumb 由 `scrollbar_thumb`，悬停 `scrollbar_thumb_hover`。
+- **Scrollbar**：4px thumb / 8px gutter；Native egui 静止 4、悬停 6（`bar_width` 同时是命中区）；悬停只换 thumb 色为 `scrollbar_thumb_hover`，不画轨道背景。
 
 ## 5. 文档 Surface
 
