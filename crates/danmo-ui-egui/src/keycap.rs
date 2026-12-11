@@ -1,4 +1,4 @@
-//! Keycap chips, following opencode-rune's compact square keycap.
+//! Keycap chips, following the reference compact square keycap.
 
 use egui::{Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 

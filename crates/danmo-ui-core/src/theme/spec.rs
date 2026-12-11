@@ -1,8 +1,8 @@
-//! OpenCode v2 design specification.
+//! v2 design specification.
 //!
-//! The numbers here come from opencode-rune's Rust UI (MIT; see
+//! The numbers here come from the project's Rust reference UI (MIT; see
 //! THIRD_PARTY_NOTICES.md), the single visual reference for this workspace.
-//! Rune ports OpenCode's design language, but its own constants and rendering
+//! The reference ports the upstream design language, but its own constants and rendering
 //! are authoritative here: do not adjust these values against the Web build.
 //! Components should read them instead of inventing local sizes.
 //!
@@ -144,7 +144,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn type_steps_match_opencode_v2() {
+    fn type_steps_match_rune_v2() {
         assert_eq!(UI.size, 13.0);
         assert_eq!(UI_MEDIUM.weight, 530);
         assert_eq!(UI_COMPACT.line_height, 16.0);

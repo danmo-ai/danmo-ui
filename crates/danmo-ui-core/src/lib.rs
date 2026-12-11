@@ -3,7 +3,7 @@
 //! This crate owns design tokens, icons, commands, keybindings and test ids.
 //! It deliberately does not know about any product domain.
 //!
-//! Themes are data: OpenCode Desktop's `theme.json` and `themes.json` are
+//! Themes are data: 桌面端's `theme.json` and `themes.json` are
 //! embedded and resolved into [`Palette`]. [`all_themes`] lists the bundled
 //! themes for a picker.
 

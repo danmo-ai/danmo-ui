@@ -6,7 +6,7 @@ use danmo_ui_core::{Icon, TextRole};
 
 use crate::theme;
 
-/// Rune's dialog width presets (\`dialog.rs\` in opencode-rune).
+/// Dialog width presets (the reference `dialog.rs`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DialogSize {
     #[default]
@@ -82,7 +82,7 @@ impl<'a> Dialog<'a> {
             }
             ctx.animate_value_with_time(fade_id, 1.0, 0.16)
         };
-        // Rune's dialog: layer-01, 12 pt corners, overlay elevation, 16 in.
+        // The reference dialog: layer-01, 12 pt corners, overlay elevation, 16 in.
         let frame = egui::Frame::new()
             .fill(theme.palette.bg_base)
             .stroke(Stroke::new(1.0, theme.palette.elevation_ring))

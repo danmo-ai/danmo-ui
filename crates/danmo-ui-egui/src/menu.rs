@@ -1,6 +1,6 @@
 //! Menu button, context menu, grouped rows and themed menu items.
 //!
-//! Metrics follow opencode-rune's \`MENU\` look (\`popover/mod.rs\`):
+//! Metrics follow the reference `MENU` look (`popover/mod.rs`):
 //! 2 pt inset, 6 pt surface corners, 28 pt rows with 4 pt corners, 12 / 6
 //! horizontal padding, an 8 pt gap and a 16 pt check column.
 
@@ -129,7 +129,7 @@ pub fn menu_item_danger(
     menu_row(ui, label, icon, shortcut, enabled, true, None)
 }
 
-/// A checked menu row (Rune's radio/checkbox menu item).
+/// A checked menu row (radio/checkbox menu item).
 pub fn menu_item_checked(
     ui: &mut Ui,
     label: &str,
@@ -142,7 +142,7 @@ pub fn menu_item_checked(
 }
 
 /// A radio menu row: checked rows carry the check, unchecked rows keep no
-/// check column (matching Rune's \`opt\` rows).
+/// check column (matching the reference `opt` rows).
 pub fn menu_item_radio(
     ui: &mut Ui,
     label: &str,
@@ -295,7 +295,7 @@ fn menu_row(
     response
 }
 
-/// A group label inside a menu: 28 pt row, 11/530, faint (Rune's group title).
+/// A group label inside a menu: 28 pt row, 11/530, faint (group title).
 pub fn menu_group_label(ui: &mut Ui, label: &str) {
     let theme = theme(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H), Sense::hover());

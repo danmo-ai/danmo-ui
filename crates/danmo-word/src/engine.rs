@@ -1,6 +1,6 @@
 //! BetterOffice's Word pipeline: one layout, one display list, a raster per page.
 //!
-//! Adapted from BetterOffice's native viewer and from opencode-rune's
+//! Adapted from BetterOffice's native viewer and from the reference's
 //! `crates/office-preview/src/docx` (Apache-2.0), which drive the same engines.
 //! The facade's `render_png` lays the whole document out per call; driving the
 //! engines directly lets the viewer learn the page count and page sizes from

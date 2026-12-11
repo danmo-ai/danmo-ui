@@ -39,7 +39,7 @@ component-gallery / document-workbench
 - `Spacing`、`Radius`、`Motion`。
 - `spec`：v2 设计规范的字号 / 字重、控件几何与焦点环。
 
-组件类型与尺寸以 [`design-system.md`](design-system.md) 和 `theme/spec.rs` 为准。视觉基准是 opencode-rune 的 Rust UI（MIT，见 `THIRD_PARTY_NOTICES.md`；OpenCode 为其上游归属），不直接对照 Web 版；本仓库不包含上游应用代码。
+组件类型与尺寸以 [`design-system.md`](design-system.md) 和 `theme/spec.rs` 为准。视觉基准是 Rust 参考实现（MIT，见 `THIRD_PARTY_NOTICES.md`），不直接对照 Web 版；本仓库不包含上游应用代码。
 
 主题是数据：`danmo-ui-core/assets/theme.json` 是默认主题（石墨蓝），`themes.json` 提供 47 套内置主题，每套按 light / dark 覆盖自己的 token。token 可以是 `#rrggbbaa` 字面量，也可以引用 palette（`grey-1100`、`alpha-light-6`），首次读取时解析。
 
@@ -144,7 +144,7 @@ pulldown-cmark events
 
 三个 Office Surface 共用 [BetterOffice](https://github.com/openooxml/betteroffice)（Apache-2.0，纯 Rust 的 OOXML 引擎）作为底层：解析、样式继承、排版、公式计算与栅格化都由引擎完成，本仓库只做内容映射、交互与呈现。引擎以原生 crate 运行，不引入 Chromium / OnlyOffice / Univer。
 
-- **Word**：直接驱动 `docx-edit` / `docx-layout` / `docx-raster`：打开时**只排版一次**并保留整份文档的 display list，页数与每页尺寸直接从 `display_list.pages` 读到，不需要逐页试渲染；之后每页只做一次栅格化（不再重新排版），按可见区渲染并缓存为 egui 纹理。字体链由 `betteroffice-fonts` 的 Latin / Intl / CJK 打包字体解析，图片按 `word/_rels` 关系与 `scoped_image_key` 归集。文本模型（段落 / 标题 / 表格计数、全文复制）来自 facade 的 `paragraphs()` 与 `structure()`（关闭栅格特性，只做解析）。该管线移植自 BetterOffice 的 native viewer 与 opencode-rune 的 `crates/office-preview`（Apache-2.0）。
+- **Word**：直接驱动 `docx-edit` / `docx-layout` / `docx-raster`：打开时**只排版一次**并保留整份文档的 display list，页数与每页尺寸直接从 `display_list.pages` 读到，不需要逐页试渲染；之后每页只做一次栅格化（不再重新排版），按可见区渲染并缓存为 egui 纹理。字体链由 `betteroffice-fonts` 的 Latin / Intl / CJK 打包字体解析，图片按 `word/_rels` 关系与 `scoped_image_key` 归集。文本模型（段落 / 标题 / 表格计数、全文复制）来自 facade 的 `paragraphs()` 与 `structure()`（关闭栅格特性，只做解析）。该管线移植自 BetterOffice 的 native viewer 与参考实现的 `crates/office-preview`（Apache-2.0）。
 - **Sheet**：`betteroffice-xlsx` 以 `open_recalculated` 打开并重算公式，`export_structured` 返回稀疏单元格（A1、值、公式、引擎格式化后的显示文本），映射到虚拟网格；公式栏显示公式，复制取格式化文本。选区是矩形（锚点 + 活动格），`edit_cells` 一次写入多格（TSV 粘贴、清空选区），合并与行列操作走 `apply_ops` 的 `MergeCells` / `UnmergeCells` / `InsertRows` 等，均为一步撤销。
 - **Slides**：`betteroffice-pptx` 的 `snapshot()` 提供幻灯片文本，`render_png` 逐页栅格化，缩略图与画布共用纹理缓存。
 

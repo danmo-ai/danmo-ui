@@ -1,4 +1,4 @@
-//! The widget-facing palette, mapped from OpenCode Desktop's semantic tokens.
+//! The widget-facing palette, mapped from 桌面端's semantic tokens.
 //!
 //! Every theme resolves to the same set of raw tokens; this module turns them
 //! into the roles Danmo widgets paint with. Surfaces follow Desktop's layering:
@@ -297,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn default_theme_matches_opencode() {
+    fn default_theme_matches_rune() {
         let dark = Theme::named(tokens::DEFAULT_THEME_ID, ThemeMode::Dark).palette;
         let light = Theme::named(tokens::DEFAULT_THEME_ID, ThemeMode::Light).palette;
         assert_eq!(dark.bg_page, Color32::from_rgb(0x16, 0x16, 0x16));

@@ -1,4 +1,4 @@
-//! Radio group, following OpenCode v2's \`radio-v2.css\`.
+//! Radio group, following the v2 `radio-v2.css` spec.
 
 use egui::{CursorIcon, Sense, Stroke, Ui, Vec2, WidgetInfo};
 

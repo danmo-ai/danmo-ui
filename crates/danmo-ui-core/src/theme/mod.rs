@@ -1,6 +1,6 @@
-//! Design tokens, themed by OpenCode Desktop's JSON theme files.
+//! Design tokens, themed by 桌面端's JSON theme files.
 //!
-//! Every theme is data: `assets/theme.json` (the default, OpenCode) plus the
+//! Every theme is data: `assets/theme.json` (the default theme) plus the
 //! bundled themes in `assets/themes.json`, each a pair of token maps laid over
 //! the default. [`Theme::named`] resolves one into the [`Palette`] widgets paint
 //! with; [`all_themes`] lists them for a picker, and [`ThemeInfo::swatch`] gives
@@ -30,7 +30,7 @@ pub const DEFAULT_THEME: &str = DEFAULT_THEME_ID;
 /// family so a host that never installs fonts still renders text.
 pub const HEADING_FAMILY: &str = "danmo-heading";
 
-/// Named family for OpenCode v2's 530-weight UI text (buttons, labels, menu
+/// Named family for v2 设计规范's 530-weight UI text (buttons, labels, menu
 /// rows). Inter's static 440 face cannot render 530, so the installer adds a
 /// separate instance. Like the heading family it falls back to Proportional
 /// until installed.
@@ -190,7 +190,7 @@ impl Typography {
         FontId::new(size, heading_family())
     }
 
-    /// OpenCode v2's 530-weight UI face at `size`.
+    /// v2 设计规范's 530-weight UI face at `size`.
     pub fn medium_font(&self, size: f32) -> FontId {
         FontId::new(size, medium_family())
     }
@@ -354,7 +354,7 @@ impl Theme {
         Self::named(self.id, self.mode.toggled())
     }
 
-    /// OpenCode v2's 530-weight UI face at `size`.
+    /// v2 设计规范's 530-weight UI face at `size`.
     pub fn medium_font(&self, size: f32) -> FontId {
         self.typography.medium_font(size)
     }

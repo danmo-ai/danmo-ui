@@ -10,7 +10,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **不在本仓库**：Composer、ToolCard、MessageBubble、会话时间线、模型选择、Terminal、审批 dock、产品 FileTree，以及任何带会话 / 项目 / Agent / 数据库语义的页面组合。这些属于 **danmo-work**。
 - 基础组件不允许感知产品概念；产品页面只通过组合通用组件和文档 Surface 实现。
 
-视觉基准是 **opencode-rune 的 Rust 实现**，不直接对照 Web 版。rune 是 OpenCode 的 Rust 实现；许可与归属见 `THIRD_PARTY_NOTICES.md`。
+视觉基准是**本项目的 Rust 参考实现**，不直接对照 Web 版；许可与归属见 `THIRD_PARTY_NOTICES.md`。
 
 ## 2. 设计原则
 
@@ -209,7 +209,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ## 9. 归属
 
-- 视觉基准：opencode-rune（MIT；`office-preview` Apache-2.0）。
-- 上游设计来源：OpenCode（MIT）。本仓库不包含其应用代码。
+- 视觉基准：Rust 参考实现（MIT；`office-preview` Apache-2.0）。
+- 上游设计来源与完整声明见 `THIRD_PARTY_NOTICES.md`；本仓库不包含上游应用代码。
 - Inter：SIL OFL 1.1。
 - 完整声明见 `THIRD_PARTY_NOTICES.md`。

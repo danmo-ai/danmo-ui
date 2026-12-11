@@ -76,7 +76,7 @@ impl<'a> Badge<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let (tone_bg, border, tone_fg) = tone_colors(&theme, self.tone);
-        // Rune's tag: 16 pt tall, 2 pt corners, 4 pt side padding, 11/530.
+        // Tag: 16 pt tall, 2 pt corners, 4 pt side padding, 11/530.
         let bg = if self.tone == Tone::Neutral {
             theme.palette.bg_elevated
         } else {
@@ -420,7 +420,7 @@ pub(crate) fn spinner_at(ui: &Ui, cx: f32, cy: f32, size: f32, color: Color32) {
     let time = ui.input(|i| i.time);
     let radius = size * 0.4;
     let center = Pos2::new(cx, cy);
-    // Rune's loader turns once every 900 ms.
+    // The reference loader turns once every 900 ms.
     let start = (time * (std::f64::consts::TAU / 0.9)) as f32;
     let segments = 22;
     let sweep = std::f32::consts::TAU * 0.72;

@@ -40,8 +40,8 @@ cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
 ## Boundaries
 
 - `danmo-ui-core` owns all tokens. Never hardcode colours or font sizes in widgets.
-- The visual baseline is opencode-rune's Rust UI (MIT; OpenCode is its
-  upstream attribution, recorded in `THIRD_PARTY_NOTICES.md`). Do not adjust
+- The visual baseline is the Rust reference UI (MIT; attribution is recorded
+  in `THIRD_PARTY_NOTICES.md`). Do not adjust
   metrics against the Web build. Type, control geometry and component status
   live in `docs/design-system.md` and `danmo_ui_core::spec`.
 - Component crates must not depend on product/domain crates.

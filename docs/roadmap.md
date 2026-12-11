@@ -5,7 +5,7 @@
 ## 已完成（当前分支）
 
 - Phase 0 基础：workspace、CI、示例宿主、设计令牌、组件测试
-- 设计规范：`docs/design-system.md` 以 opencode-rune 为唯一基准；统一 Inter 440/530/600、28pt 控件、surface / ring / elevation 与焦点规则
+- 设计规范：`docs/design-system.md` 以 Rust 参考实现为唯一基准；统一 Inter 440/530/600、28pt 控件、surface / ring / elevation 与焦点规则
 - 通用组件按规范重写：Button / Select / Field / TextInput / TextArea / Checkbox / Radio / Switch / Menu / Dialog / Toast / Tooltip / Tabs / Badge / Keycap / Avatar
 - Phase 2 只读文档：Markdown、代码、Diff、PDF、Word、Sheet、Slides、数据保护门
 - 本地 Markdown 图片、tree-sitter 语法着色
@@ -22,7 +22,7 @@
 - 边界收紧：Composer / ToolCard / MessageBubble 及 Agent 页面组合已从本仓库移除，danmo-ui 只保留通用组件与文档 Surface
 - Markdown：Mermaid 基础 flowchart、find 上/下一个、Host 注入的远程图片加载
 - Row / Col 响应式栅格、PrefPane、Inspector empty / stack 组合件
-- OpenCode Desktop JSON 主题系统（theme.json + 47 套 themes.json）；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
+- 桌面端 JSON 主题系统（theme.json + 47 套 themes.json）；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
 - 独立 WebAssembly 组件演示（`examples/web-demo`）
 - 中文 / 符号字体回退、可访问名称、kittest 交互与预览
 

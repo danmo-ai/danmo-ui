@@ -1,6 +1,6 @@
 //! Toast host: transient notifications anchored to the bottom-right corner.
 //!
-//! Rune/Sonner-style: five seconds, at most three stacked cards, an icon and
+//! Sonner-style: five seconds, at most three stacked cards, an icon and
 //! copy hierarchy, and optional action buttons.
 
 use egui::{Align2, Context, Id, Vec2};
@@ -22,7 +22,7 @@ struct Toast {
 /// Maximum number of toasts kept on screen at once.
 const MAX_VISIBLE: usize = 3;
 
-/// Rune's `Toast.Region` duration.
+/// The reference toast duration.
 const DURATION: f64 = 5.0;
 /// Seconds a toast takes to fade in / out.
 const ENTER_SECONDS: f64 = 0.18;

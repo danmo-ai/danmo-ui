@@ -1,4 +1,4 @@
-//! Squint-true five-band theme swatches (OpenCode Desktop's `swatch.ts`).
+//! Squint-true five-band theme swatches (桌面端's `swatch.ts`).
 //!
 //! Every bundled theme carries precomputed light and dark bands so a picker can
 //! preview it without reading its tokens.
@@ -39,7 +39,7 @@ fn swatch_from_hex(b: [u32; 5]) -> ThemeSwatch {
     }
 }
 
-/// Precomputed `(id, dark, light)` bands, matching OpenCode's `BUNDLED_THEME_SWATCHES`.
+/// Precomputed `(id, dark, light)` bands, matching the upstream bundled set.
 const BUNDLED: &[(&str, [u32; 5], [u32; 5])] = &[
     (
         "alabaster",

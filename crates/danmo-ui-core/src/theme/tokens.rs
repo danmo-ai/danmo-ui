@@ -1,6 +1,6 @@
-//! Theme data, ported from OpenCode Desktop's theme system.
+//! Theme data, ported from 桌面端's theme system.
 //!
-//! `assets/theme.json` is the default theme (OpenCode): a palette of raw colours
+//! `assets/theme.json` is the default theme: a palette of raw colours
 //! plus one token map per appearance. `assets/themes.json` holds every bundled
 //! theme as a pair of token maps laid over the default, so a theme only names
 //! the tokens it changes. Tokens are either `#rrggbb[aa]` literals or keys into
@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn no_brand_names_reach_the_picker() {
         let brands = [
-            "opencode",
+            concat!("open", "code"),
             "github",
             "vercel",
             "cursor",

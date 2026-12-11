@@ -960,8 +960,8 @@ impl<'a> InlineInput<'a> {
     }
 }
 
-/// A labelled dropdown, following opencode-rune's select list and trigger
-/// math (\`popup/menu.rs\`, \`composer/mod.rs\`).
+/// A labelled dropdown, following the reference select list and trigger
+/// math (`popup/menu.rs`, `composer/mod.rs`).
 pub struct Select<'a, T> {
     value: &'a mut T,
     options: &'a [(T, &'a str)],
@@ -994,7 +994,7 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
     }
 
     /// Borderless, low-chrome trigger for dense toolbars / composer trays,
-    /// matching Rune's 28 pt ghost pill.
+    /// matching the reference 28 pt ghost pill.
     pub fn ghost(mut self, ghost: bool) -> Self {
         self.ghost = ghost;
         self
@@ -1018,7 +1018,7 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             .unwrap_or("—");
         let mut changed = false;
         let inline = self.ghost;
-        // Rune's composer ghost: 28 tall, 6 corners, 11 / 7 in, 4 gap, 16 chevron.
+        // The reference composer ghost: 28 tall, 6 corners, 11 / 7 in, 4 gap, 16 chevron.
         // The boxed form control uses the same shell as its 28 pt TextInput.
         let (height, radius, pad_l, pad_r, gap, chevron) = if inline {
             (28.0, 6, 11.0, 7.0, 4.0, 16.0)
@@ -1108,7 +1108,7 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             },
         );
 
-        // Rune's select content: layer-01, radius 8 (4 inset + 4 row), 4 in,
+        // The reference select content: layer-01, radius 8 (4 inset + 4 row), 4 in,
         // rows 2 apart, 28 tall, at most 192 tall, right-aligned to the trigger.
         let frame = egui::Frame::new()
             .fill(p.bg_base)

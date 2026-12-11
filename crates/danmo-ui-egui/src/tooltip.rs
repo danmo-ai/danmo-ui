@@ -1,4 +1,4 @@
-//! Themed hover tooltips, following opencode-rune's compact tooltip.
+//! Themed hover tooltips, following the reference compact tooltip.
 
 use egui::{Response, RichText};
 
@@ -11,7 +11,7 @@ const DEFAULT_MAX_WIDTH: f32 = 320.0;
 
 /// A tooltip attached to any `Response`.
 ///
-/// Rune's compact tooltip: 11 pt at 530, 4 pt above/below and 6 pt beside the
+/// The reference compact tooltip: 11 pt at 530, 4 pt above/below and 6 pt beside the
 /// text, a compact surface and a short open delay.
 pub struct Tooltip<'a> {
     text: &'a str,

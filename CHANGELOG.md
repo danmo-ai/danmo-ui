@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 设计规范：新增 `docs/design-system.md`，以 opencode-rune 的 Rust UI 为唯一视觉基准，统一颜色、排版、间距、圆角、surface / elevation、动效、焦点、CJK 与组件准入规则
+- 设计规范：新增 `docs/design-system.md`，以 Rust 参考实现为唯一视觉基准，统一颜色、排版、间距、圆角、surface / elevation、动效、焦点、CJK 与组件准入规则
 - 字体：新增 `Inter-530.ttf` 与 `MEDIUM_FAMILY`，排版统一为 Inter 440 / 530 / 600；`Caption` 11/16/530、`Nav` 13/20/530、`Body` 13/20/440、`Prose` 14/22.4/440、`Title` 17/24/600、`Mono` 14/21/440
 - 组件：Button / Select / Field / TextInput / TextArea / InlineInput / Checkbox / Radio / Switch / Menu / ContextMenu / Dialog / Tooltip / Toast / Tabs / Badge / Keycap / Avatar / DiffChanges / ProgressCircle / TextShimmer 按 rune 规范重写或校正
 - 选择器与菜单：Select 弹层圆角 8、4 inset、行 28 / 间距 2；Menu 表面圆角 6、行 28 / 4 圆角 / 左 12 右 6、勾选/radio/分组；新增右键 `context_menu`
@@ -13,7 +13,7 @@
 
 ## 0.17.0 — 2026-12-10
 
-- 主题系统替换为 OpenCode Desktop 的 JSON token 主题：内置 `theme.json`（默认主题）与 47 套 `themes.json` 主题，token 支持 palette 引用（`grey-1100`、`alpha-light-6`）与 `#rrggbbaa`，`Theme::named(id, mode)` 解析为 `Palette` 与圆角度量
+- 主题系统替换为 桌面端 的 JSON token 主题：内置 `theme.json`（默认主题）与 47 套 `themes.json` 主题，token 支持 palette 引用（`grey-1100`、`alpha-light-6`）与 `#rrggbbaa`，`Theme::named(id, mode)` 解析为 `Palette` 与圆角度量
 - 内置主题按实际配色更名：id 与显示名改为配色描述（如 `oc-2` → `graphite-blue` / 「石墨蓝」，`nord` → `fog-teal` / 「雾灰青」），选择器不再出现产品或编辑器品牌名；上游 id 保留为 `ThemeInfo::source_id`
 - 移除 `ThemePreset`、5 套手写 palette 与 `with_seed`；新增 `all_themes`、`theme_info`、`ThemeInfo::swatch`（五段预览）与 `Theme::token`；示例命令、选择器与 URL 深链接改用主题 id + `mode`
 - 版本对齐：workspace 升到 0.17.0；CI 工具链改 1.100.1，Linux 安装 webkit2gtk / gtk / soup 开发包
@@ -51,13 +51,13 @@
 
 - Office 引擎替换：Word / Sheet / Slides 的解析、布局、公式计算与栅格化改由 [BetterOffice](https://betteroffice.dev)（Apache-2.0，纯 Rust）承担；删除自研 `danmo-ooxml` 解析层
 - Word：分页栅格化预览（BetterOffice 排版），逐页滚动、缩放、页数 / 段落 / 表格统计、全文复制
-- Word 分页：改为直接驱动 `docx-edit` / `docx-layout` / `docx-raster`，打开时只排版一次并保留 display list，页数 / 页尺寸直接可得，逐页栅格化不再重排版（移植自 BetterOffice native viewer 与 opencode-rune `office-preview`，Apache-2.0）
+- Word 分页：改为直接驱动 `docx-edit` / `docx-layout` / `docx-raster`，打开时只排版一次并保留 display list，页数 / 页尺寸直接可得，逐页栅格化不再重排版（移植自 BetterOffice native viewer 与参考实现的 `office-preview`，Apache-2.0）
 - Sheet：`open_recalculated` 重算公式，`export_structured` 的稀疏单元格与格式化文本喂给虚拟网格，公式栏与复制沿用引擎显示文本
 - Slides：`snapshot()` 提取文本，`render_png` 栅格化缩略图与画布
 - 工具链：Rust 1.100.1（`betteroffice-xlsx-render` 需要 1.100 稳定的整数位运算 API）；`rust-version` 同步为 1.100
 - 示例资产：`sample.pptx` 的占位符补齐 `a:xfrm` 几何，幻灯片渲染不再是零尺寸文本
 - 文档：README / architecture / roadmap / THIRD_PARTY_NOTICES 更新引擎归属与依赖方向
-- 引用 opencode-rune `office-preview` 的 xlsx / pptx 做法：Sheet 改用引擎几何（`cell_rect`、内容尺寸、合并）与二分命中，Slides 用 `hit_test` 定位形状
+- 引用参考实现 `office-preview` 的 xlsx / pptx 做法：Sheet 改用引擎几何（`cell_rect`、内容尺寸、合并）与二分命中，Slides 用 `hit_test` 定位形状
 - 编辑（原生引擎，非 MCP / Agent）：Word 段落就地编辑（`replace_paragraph_text_at` + 重排版）、Sheet 单元格与公式栏编辑（`edit_cell`、撤销 / 重做、脏状态、`save_bytes`）、Slides 形状文字编辑（`set_story_paragraphs`）
 - `SavePolicy` 默认对 Word / Sheet / Slides 改为 `Editable`，能力声明同步；写回仍由宿主显式调用 `save_bytes`
 - Workbench：文档列表与状态徽标改为「本地编辑」，Sheet 增加撤销 / 重做与公式栏
