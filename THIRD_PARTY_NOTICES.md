@@ -95,15 +95,53 @@ The full license text is included at `examples/web-demo/assets/OFL.txt`.
 
 ## Inter
 
-`crates/danmo-ui-egui/assets/fonts/Inter-440.ttf` and `Inter-600.ttf` are
-static instances generated from `InterVariable.ttf` in opencode-rune's
-`apps/desktop/assets/fonts`, then subset to the Latin, punctuation, currency,
-arrow and symbol ranges the UI uses. Inter is licensed under the SIL Open Font
-License 1.1; the full text is included at
+`crates/danmo-ui-egui/assets/fonts/Inter-440.ttf`, `Inter-530.ttf` and
+`Inter-600.ttf` are static instances generated from `InterVariable.ttf` in
+opencode-rune's `apps/desktop/assets/fonts`, then subset to the Latin,
+punctuation, currency, arrow and symbol ranges the UI uses. Inter is licensed
+under the SIL Open Font License 1.1; the full text is included at
 `crates/danmo-ui-egui/assets/fonts/Inter-LICENSE.txt`.
 
 Source: https://github.com/anomalyco/opencode-rune
 License: SIL OFL 1.1
+
+## opencode-rune UI reference
+
+`docs/design-system.md`, `crates/danmo-ui-core/src/theme/spec.rs` and the
+component metrics in `danmo-ui-egui` are derived from opencode-rune's Rust UI
+(`crates/opencode-ui`, `crates/session-view`, `apps/desktop`): type scale,
+control sizes, radii, elevation and component states. Rune is a Rust
+implementation of OpenCode's design language; OpenCode is credited as the
+upstream design source. Only token and metric definitions are referenced; no
+application code is copied.
+
+Sources: https://github.com/anomalyco/opencode-rune and
+https://github.com/anomalyco/opencode
+License: MIT
+
+### MIT license
+
+MIT License
+
+Copyright (c) 2026 Anomaly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## OpenCode Desktop theme assets
 

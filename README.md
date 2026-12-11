@@ -17,8 +17,6 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 ![更多控件](docs/screenshots/controls.png)
 
-![Agent 工具调用与 Shell 组件](docs/screenshots/workflow.png)
-
 ![页签与计数徽标](docs/screenshots/navigation.png)
 
 ![Web 演示](docs/screenshots/web-demo.png)
@@ -33,11 +31,10 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 
 **Phase 0 / Phase 2 切片已落地**（含 PDF 与 Office 只读 Surface），可独立构建、运行与测试：
 
-- 设计令牌：颜色、字体、间距、圆角、动效；复刻 OpenCode Desktop 的 JSON 主题系统（默认 `theme.json` + 47 套 `themes.json` 主题，light / dark 双模式，按配色命名）
-- 基础组件：按钮、图标按钮、文本输入、数字输入、勾选、勾选组、单选组、开关、下拉、分段、页签、滑块
+- 设计规范：以 opencode-rune 的 Rust 设计系统为基准（MIT，见 `THIRD_PARTY_NOTICES.md`；OpenCode 为其上游归属），组件类型、尺寸与迁移状态见 [`docs/design-system.md`](docs/design-system.md)；颜色、字体、间距、圆角、动效复用 OpenCode Desktop 的 JSON 主题系统（默认 `theme.json` + 47 套 `themes.json` 主题，light / dark 双模式，按配色命名）
+- 基础组件：按钮、图标按钮、Field / TextInput / TextArea / InlineInput、数字输入、勾选、勾选组、单选组、开关、下拉、分段、页签、滑块、Keycap、Avatar、DiffChanges、ProgressCircle、TextShimmer
 - 结构组件：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、虚拟列表、虚拟化树、虚拟表格、可拖拽分栏、Stack 与 Row / Col 响应式栅格
 - Shell 组件：Inspector（含 kv / list / callout / empty / stack 组合件）、PrefForm / PrefPane（脏状态跟踪）、CommandPalette、MenuButton / MenuItem
-- Agent 活动流：ToolCard 工具调用卡（完成 / 运行中 / 等待审批 / 失败 / 取消，摘要与结果预览、展开体、独立动作链接）
 - 应用外壳：AppBar、Tooltip、Drawer（遮罩、滑入动画、Esc / 遮罩 / 关闭按钮）
 - 更多控件：RangeSlider、ColorPicker、DateTimeField（日历弹层）、Skeleton
 - 导航页签：PillTabs（图标 / 计数）、SectionTabs（分区页签，全宽下划线）
@@ -177,7 +174,7 @@ PNG 输出在仓库根目录的 `target/` 下。
 ## 设计约束
 
 - 颜色、字体、间距、圆角只来自 `danmo-ui-core`，不在组件里硬编码。
-- 主题复刻 OpenCode Desktop：`theme.json` 为默认，`themes.json` 按 token 覆盖，`danmo-ui-core` 负责解析成 Native `Palette`，不依赖 CSS。
+- 主题沿用 OpenCode Desktop 的 JSON token：`theme.json` 为默认，`themes.json` 按 token 覆盖，`danmo-ui-core` 负责解析成 Native `Palette`，不依赖 CSS。
 - 组件不感知会话、项目、Agent、数据库等产品概念。Agent 工作流原语（MessageBubble / Composer / ToolCard）与页面组合位于 `danmo-work/native`，不在本仓库。
 - 文档 Surface 各自实现，不构建统一文档模型；共享的只有生命周期、能力声明、不透明快照和保存策略。
 - 无法安全写回的文档只允许阅读或另存副本；Agent 编辑前必须创建快照。

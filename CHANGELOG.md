@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- 设计规范：新增 `docs/design-system.md`，以 opencode-rune 的 Rust UI 为唯一视觉基准，统一颜色、排版、间距、圆角、surface / elevation、动效、焦点、CJK 与组件准入规则
+- 字体：新增 `Inter-530.ttf` 与 `MEDIUM_FAMILY`，排版统一为 Inter 440 / 530 / 600；`Caption` 11/16/530、`Nav` 13/20/530、`Body` 13/20/440、`Prose` 14/22.4/440、`Title` 17/24/600、`Mono` 14/21/440
+- 组件：Button / Select / Field / TextInput / TextArea / InlineInput / Checkbox / Radio / Switch / Menu / ContextMenu / Dialog / Tooltip / Toast / Tabs / Badge / Keycap / Avatar / DiffChanges / ProgressCircle / TextShimmer 按 rune 规范重写或校正
+- 选择器与菜单：Select 弹层圆角 8、4 inset、行 28 / 间距 2；Menu 表面圆角 6、行 28 / 4 圆角 / 左 12 右 6、勾选/radio/分组；新增右键 `context_menu`
+- Dialog：480 / 680 / 880 预设、圆角 12、16 内边距、15/530 标题；Toast：右下角 5s、最多 3 条、标题/描述/动作、悬停暂停
+- Tabs / PillTabs / SectionTabs 统一 32 高与 13/440 + 选中 13/530；List / Table 行高 28；Loader 900ms / 20% 轨道
+- 边界：移除 `Composer`、`ToolCard`、`ComposerResult` / `ToolStatus` 等 Agent 工作流原语及测试、画廊示例与导出；这些归 `danmo-work`
+- 文档：更新 README、architecture、roadmap、AGENTS、THIRD_PARTY_NOTICES 与 a11y golden / kit 快照
+
 ## 0.17.0 — 2026-12-10
 
 - 主题系统替换为 OpenCode Desktop 的 JSON token 主题：内置 `theme.json`（默认主题）与 47 套 `themes.json` 主题，token 支持 palette 引用（`grey-1100`、`alpha-light-6`）与 `#rrggbbaa`，`Theme::named(id, mode)` 解析为 `Palette` 与圆角度量

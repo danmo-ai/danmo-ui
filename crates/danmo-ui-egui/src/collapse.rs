@@ -2,7 +2,7 @@
 
 use egui::{CornerRadius, CursorIcon, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::{Icon, TextRole};
+use danmo_ui_core::{spec, Icon, TextRole};
 
 use crate::theme;
 
@@ -12,6 +12,7 @@ pub struct Collapse<'a> {
     subtitle: Option<&'a str>,
     default_open: bool,
     bordered: bool,
+    open_override: Option<bool>,
 }
 
 impl<'a> Collapse<'a> {
@@ -22,6 +23,7 @@ impl<'a> Collapse<'a> {
             subtitle: None,
             default_open: false,
             bordered: true,
+            open_override: None,
         }
     }
 
@@ -32,6 +34,13 @@ impl<'a> Collapse<'a> {
 
     pub fn open(mut self, open: bool) -> Self {
         self.default_open = open;
+        self
+    }
+
+    /// One-shot forced state (e.g. expand/collapse-all): writes through to the
+    /// section's persisted memory so later individual toggles behave normally.
+    pub fn open_override(mut self, open: Option<bool>) -> Self {
+        self.open_override = open;
         self
     }
 
@@ -46,8 +55,12 @@ impl<'a> Collapse<'a> {
         let mut open = ui
             .data(|data| data.get_temp::<bool>(id))
             .unwrap_or(self.default_open);
+        if let Some(forced) = self.open_override {
+            open = forced;
+            ui.data_mut(|data| data.insert_temp(id, open));
+        }
         let (rect, mut response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
         if response.clicked() {
             open = !open;
             ui.data_mut(|data| data.insert_temp(id, open));
@@ -75,18 +88,18 @@ impl<'a> Collapse<'a> {
         icon.paint(
             ui.painter(),
             egui::Rect::from_center_size(
-                egui::Pos2::new(rect.left() + 9.0, rect.center().y),
-                Vec2::splat(12.0),
+                egui::Pos2::new(rect.right() - 12.0 - 7.0, rect.center().y),
+                Vec2::splat(14.0),
             ),
             theme.palette.label_tertiary,
         );
         let title = ui.painter().layout_no_wrap(
             self.title.to_owned(),
-            theme.font_id(TextRole::Nav),
+            egui::FontId::proportional(spec::UI.size),
             theme.palette.label_primary,
         );
         ui.painter().galley(
-            egui::Pos2::new(rect.left() + 24.0, rect.center().y - title.size().y / 2.0),
+            egui::Pos2::new(rect.left() + 12.0, rect.center().y - title.size().y / 2.0),
             title,
             theme.palette.label_primary,
         );
@@ -98,7 +111,7 @@ impl<'a> Collapse<'a> {
             );
             ui.painter().galley(
                 egui::Pos2::new(
-                    rect.right() - 10.0 - subtitle.size().x,
+                    rect.right() - 12.0 - 14.0 - 8.0 - subtitle.size().x,
                     rect.center().y - subtitle.size().y / 2.0,
                 ),
                 subtitle,
@@ -108,25 +121,37 @@ impl<'a> Collapse<'a> {
         response = response.on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, self.title));
 
+        // Opening fades the body in instead of popping it: the header stays
+        // put, the content settles under it. Closing stays instant so a
+        // collapsed row is gone the moment it is clicked (the stored value
+        // still runs down to 0, which is what the next opening fades from).
+        let fade = if crate::motion::reduce_motion(ui.ctx()) {
+            1.0
+        } else {
+            ui.ctx()
+                .animate_value_with_time(id.with("fade"), if open { 1.0 } else { 0.0 }, 0.12)
+        };
         if !open {
             return None;
         }
         ui.add_space(4.0);
-        let inner = if self.bordered {
-            egui::Frame::new()
-                .fill(theme.palette.surface_inset)
-                .stroke(Stroke::new(1.0, theme.palette.border_subtle))
-                .corner_radius(CornerRadius::same(theme.radius.control))
-                .inner_margin(egui::Margin::symmetric(12, 10))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    content(ui)
-                })
-                .inner
-        } else {
-            ui.indent(("danmo-collapse-content", self.id_salt), |ui| content(ui))
-                .inner
-        };
+        let inner = ui
+            .scope(|ui| {
+                ui.set_opacity(fade);
+                if self.bordered {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(12, 12))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            content(ui)
+                        })
+                        .inner
+                } else {
+                    ui.indent(("danmo-collapse-content", self.id_salt), |ui| content(ui))
+                        .inner
+                }
+            })
+            .inner;
         ui.add_space(6.0);
         Some(inner)
     }

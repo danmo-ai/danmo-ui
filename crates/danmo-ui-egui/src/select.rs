@@ -2,7 +2,7 @@
 
 use egui::{CornerRadius, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::TextRole;
+use danmo_ui_core::spec;
 
 use crate::theme;
 
@@ -33,7 +33,7 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
         let theme = theme(ui.ctx());
         let height = 28.0;
         let pad_x = 12.0;
-        let font = theme.font_id(TextRole::Nav);
+        let font = egui::FontId::proportional(spec::UI.size);
         let galleys: Vec<_> = self
             .options
             .iter()
@@ -57,13 +57,13 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
         };
         let (rect, mut response) =
             ui.allocate_exact_size(Vec2::new(total_w, height), Sense::hover());
-        let radius = CornerRadius::same(theme.radius.control);
+        let radius = CornerRadius::same(spec::control::RADIUS);
         ui.painter()
-            .rect_filled(rect, radius, theme.palette.fill_secondary);
+            .rect_filled(rect, radius, theme.palette.bg_base);
         ui.painter().rect_stroke(
             rect,
             radius,
-            Stroke::new(1.0, theme.palette.border_subtle),
+            Stroke::new(1.0, theme.palette.elevation_ring),
             StrokeKind::Inside,
         );
 
@@ -88,27 +88,23 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             let selected = value == self.value;
             let hovered = seg_response.hovered();
             if selected {
-                let selected_fill = if theme.mode.is_dark() {
-                    theme.palette.fill_quaternary
-                } else {
-                    theme.palette.bg_elevated
-                };
+                let selected_fill = theme.palette.bg_elevated;
                 ui.painter().rect_filled(
                     seg_rect.shrink(1.0),
-                    CornerRadius::same(theme.radius.button),
+                    CornerRadius::same(spec::control::RADIUS),
                     selected_fill,
                 );
                 ui.painter().rect_stroke(
                     seg_rect.shrink(1.0),
                     CornerRadius::same(theme.radius.button),
-                    Stroke::new(1.0, theme.palette.border_subtle),
+                    Stroke::new(1.0, theme.palette.border_strong),
                     StrokeKind::Inside,
                 );
             } else if hovered {
                 ui.painter().rect_filled(
                     seg_rect.shrink(1.0),
                     CornerRadius::same(theme.radius.button),
-                    theme.palette.surface_inset_hover,
+                    theme.palette.surface_inset,
                 );
             }
             if seg_response.has_focus() {

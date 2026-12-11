@@ -44,7 +44,7 @@ impl<'a> Table<'a> {
             id_salt,
             columns,
             rows,
-            row_height: 30.0,
+            row_height: 28.0,
             header_height: 28.0,
             max_height: 320.0,
             striped: true,

@@ -62,7 +62,7 @@ impl Default for TreeState {
         Self {
             expanded: HashSet::new(),
             row_height: 28.0,
-            indent: 14.0,
+            indent: 21.5,
         }
     }
 }
@@ -217,7 +217,7 @@ impl TreeState {
         };
         let galley =
             ui.painter()
-                .layout_no_wrap(item.label.clone(), theme.font_id(TextRole::Nav), color);
+                .layout_no_wrap(item.label.clone(), theme.font_id(TextRole::Body), color);
         let painter = painter.with_clip_rect(rect.shrink(2.0));
         painter.galley(
             egui::Pos2::new(x, rect.center().y - galley.size().y / 2.0),

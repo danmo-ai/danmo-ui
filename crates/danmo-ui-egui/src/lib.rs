@@ -6,6 +6,7 @@
 
 pub mod action_card;
 pub mod app_bar;
+pub mod avatar;
 pub mod button;
 pub mod chart;
 pub mod checkbox_group;
@@ -18,6 +19,7 @@ pub mod feedback;
 pub mod fonts;
 pub mod grid;
 pub mod input;
+pub mod keycap;
 pub mod layout;
 pub mod list;
 pub mod menu;
@@ -42,21 +44,32 @@ use egui::Context;
 
 pub use action_card::ActionCard;
 pub use app_bar::{AppBar, APP_BAR_HEIGHT};
+pub use avatar::{Avatar, AvatarKind, AvatarSize};
 pub use button::{Button, ButtonVariant, ControlSize, IconButton};
 pub use chart::{BarChart, ChartPoint, LineChart, Sparkline};
 pub use checkbox_group::CheckboxGroup;
 pub use collapse::Collapse;
 pub use color_picker::ColorPicker;
 pub use date_time::{DateTimeField, DateTimeKind};
-pub use dialog::{confirm, Dialog};
+pub use dialog::{confirm, Dialog, DialogSize};
 pub use drawer::{Drawer, DrawerSide};
-pub use feedback::{Badge, CountBadge, Notice, Progress, Spinner, StatusDot, Tone};
+pub use feedback::{
+    Badge, CountBadge, DiffChanges, Notice, Progress, ProgressCircle, Spinner, StatusDot,
+    TextShimmer, Tone,
+};
 pub use grid::{ColSpan, Row};
-pub use input::{Checkbox, Select, Switch, TextInput};
-pub use layout::{section_header, toolbar, Card, Divider, EmptyState, Stack, StackDirection};
+pub use input::{Checkbox, Field, InlineInput, Select, Switch, TextArea, TextInput};
+pub use keycap::{Keycap, KeycapTone, Keycaps};
+pub use layout::{
+    field_row, section_header, toolbar, Card, Divider, EmptyState, Stack, StackDirection,
+    WorkspacePane,
+};
 pub use list::ListRow;
-pub use menu::{menu_button, menu_item, menu_separator, MenuButton};
-pub use motion::{reduce_motion, set_reduce_motion, spring, spring_bool};
+pub use menu::{
+    context_menu, menu_button, menu_group_label, menu_item, menu_item_checked, menu_item_danger,
+    menu_item_radio, menu_separator, MenuButton,
+};
+pub use motion::{pulse_dot, reduce_motion, set_reduce_motion, spring, spring_bool};
 pub use number::InputNumber;
 pub use radio::RadioGroup;
 pub use range_slider::{RangeSlider, RangeValue};
@@ -129,8 +142,9 @@ pub fn rich_text(
     color: egui::Color32,
     text: impl Into<String>,
 ) -> egui::RichText {
-    let style = theme.text_style(role);
-    egui::RichText::new(text).size(style.size).color(color)
+    egui::RichText::new(text)
+        .font(theme.font_id(role))
+        .color(color)
 }
 
 /// Re-export the core crate under a short alias.

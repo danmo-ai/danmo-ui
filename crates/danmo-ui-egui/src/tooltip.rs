@@ -1,18 +1,18 @@
-//! Themed hover tooltips.
+//! Themed hover tooltips, following opencode-rune's compact tooltip.
 
 use egui::{Response, RichText};
 
-use danmo_ui_core::{Keybinding, TextRole};
+use danmo_ui_core::{spec, Keybinding};
 
-use crate::{rich_text, theme};
+use crate::theme;
 
 /// Widest a tooltip grows before its text wraps.
 const DEFAULT_MAX_WIDTH: f32 = 320.0;
 
-/// A themed tooltip attached to any `Response`.
+/// A tooltip attached to any `Response`.
 ///
-/// Delay and placement come from egui's tooltip machinery; colours, typography
-/// and the shortcut hint come from the active theme.
+/// Rune's compact tooltip: 11 pt at 530, 4 pt above/below and 6 pt beside the
+/// text, a compact surface and a short open delay.
 pub struct Tooltip<'a> {
     text: &'a str,
     shortcut: Option<Keybinding>,
@@ -46,25 +46,42 @@ impl<'a> Tooltip<'a> {
             shortcut,
             max_width,
         } = self;
-        response.clone().on_hover_ui(move |ui| {
-            let theme = theme(ui.ctx());
-            ui.set_max_width(max_width);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(rich_text(
-                    &theme,
-                    TextRole::Caption,
-                    theme.palette.label_primary,
-                    text,
-                ));
-                if let Some(shortcut) = shortcut {
-                    ui.label(
-                        RichText::new(shortcut.current_platform())
-                            .font(theme.font_id(TextRole::MonoSmall))
-                            .color(theme.palette.label_tertiary),
-                    );
-                }
+        let theme = theme(&response.ctx);
+        let palette = theme.palette;
+        let frame = egui::Frame::new()
+            .fill(palette.bg_base)
+            .stroke(egui::Stroke::new(1.0, palette.elevation_ring))
+            .corner_radius(egui::CornerRadius::same(6))
+            .inner_margin(egui::Margin {
+                left: 6,
+                right: 6,
+                top: 4,
+                bottom: 4,
+            })
+            .shadow(egui::epaint::Shadow {
+                offset: [0, 8],
+                blur: 16,
+                spread: 0,
+                color: palette.shadow_far,
             });
-        })
+        let mut tip = egui::Tooltip::for_enabled(response);
+        tip.popup = tip.popup.frame(frame).width(max_width).gap(4.0);
+        let font = theme.medium_font(spec::UI_MICRO.size);
+        tip.show(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(
+                RichText::new(text)
+                    .font(font.clone())
+                    .color(palette.label_primary),
+            );
+            if let Some(shortcut) = shortcut {
+                ui.label(
+                    RichText::new(shortcut.current_platform())
+                        .font(font)
+                        .color(palette.label_tertiary),
+                );
+            }
+        });
+        response.clone()
     }
 }

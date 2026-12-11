@@ -13,7 +13,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use danmo_ui_core::theme::{set_heading_family_installed, HEADING_FAMILY};
+use danmo_ui_core::theme::{
+    set_heading_family_installed, set_medium_family_installed, HEADING_FAMILY, MEDIUM_FAMILY,
+};
 use egui::epaint::text::{FontData, FontDefinitions};
 use egui::{Context, FontFamily};
 use ttf_parser::Face;
@@ -22,9 +24,11 @@ use ttf_parser::Face;
 pub const CJK_FONT_ENV: &str = "DANMO_UI_CJK_FONT";
 
 const INTER_440: &[u8] = include_bytes!("../assets/fonts/Inter-440.ttf");
+const INTER_530: &[u8] = include_bytes!("../assets/fonts/Inter-530.ttf");
 const INTER_600: &[u8] = include_bytes!("../assets/fonts/Inter-600.ttf");
 
 const INTER_KEY: &str = "danmo-inter";
+const INTER_MEDIUM_KEY: &str = "danmo-inter-medium";
 const INTER_HEADING_KEY: &str = "danmo-inter-heading";
 const CJK_KEY: &str = "danmo-cjk";
 const CJK_HEADING_KEY: &str = "danmo-cjk-heading";
@@ -87,11 +91,13 @@ pub fn install_system_cjk_fonts(ctx: &Context) -> Option<PathBuf> {
         }
     }
 
-    // The heading chain was built before the CJK keys existed; rebuild it with
-    // the semibold CJK face ahead of the regular one.
+    // The heading and medium chains were built before the CJK keys existed;
+    // rebuild them with the regional faces appended.
     rebuild_heading_family(&mut fonts, cjk.as_ref(), symbols.as_ref());
+    rebuild_medium_family(&mut fonts, cjk.as_ref(), symbols.as_ref());
 
     set_heading_family_installed(true);
+    set_medium_family_installed(true);
     ctx.set_fonts(fonts);
     cjk.as_ref().map(|cjk| cjk.path.clone())
 }
@@ -132,7 +138,9 @@ pub fn install_embedded_fonts(
         heading_name = Some(heading.name.to_owned());
     }
     rebuild_heading_chain(&mut fonts, heading_name.as_deref(), Some(body.name), false);
+    rebuild_medium_chain(&mut fonts, Some(body.name), false);
     set_heading_family_installed(true);
+    set_medium_family_installed(true);
     ctx.set_fonts(fonts);
 }
 
@@ -145,7 +153,9 @@ fn latin_definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     add_latin(&mut fonts);
     rebuild_heading_chain(&mut fonts, None, None, false);
+    rebuild_medium_chain(&mut fonts, None, false);
     set_heading_family_installed(true);
+    set_medium_family_installed(true);
     fonts
 }
 
@@ -165,6 +175,10 @@ fn add_latin(fonts: &mut FontDefinitions) {
         INTER_HEADING_KEY.to_owned(),
         Arc::new(FontData::from_static(INTER_600)),
     );
+    fonts.font_data.insert(
+        INTER_MEDIUM_KEY.to_owned(),
+        Arc::new(FontData::from_static(INTER_530)),
+    );
 }
 
 fn rebuild_heading_family(
@@ -179,6 +193,34 @@ fn rebuild_heading_family(
         cjk.map(|_| CJK_KEY),
         symbols.is_some(),
     );
+}
+
+fn rebuild_medium_family(
+    fonts: &mut FontDefinitions,
+    cjk: Option<&CjkFonts>,
+    symbols: Option<&(PathBuf, Vec<u8>, u32)>,
+) {
+    rebuild_medium_chain(fonts, cjk.map(|_| CJK_KEY), symbols.is_some());
+}
+
+/// The 530-weight chain: Inter's medium instance, the regular CJK face,
+/// symbols and the emoji/latin fallbacks.
+fn rebuild_medium_chain(fonts: &mut FontDefinitions, body: Option<&str>, symbols: bool) {
+    let mut chain = vec![INTER_MEDIUM_KEY.to_owned()];
+    if let Some(key) = body {
+        chain.push(key.to_owned());
+    }
+    if symbols {
+        chain.push(SYMBOLS_KEY.to_owned());
+    }
+    for fallback in ["NotoEmoji-Regular", "emoji-icon-font", "Ubuntu-Light"] {
+        if fonts.font_data.contains_key(fallback) {
+            chain.push(fallback.to_owned());
+        }
+    }
+    fonts
+        .families
+        .insert(FontFamily::Name(MEDIUM_FAMILY.into()), chain);
 }
 
 /// The heading chain: Inter 600, the CJK semibold face (if any), the regular

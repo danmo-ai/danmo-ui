@@ -22,8 +22,9 @@ pub use keybinding::{Keybinding, Platform};
 pub use motion::{SpringSpec, SpringState};
 pub use test_id::TestId;
 pub use theme::{
-    all_themes, theme_info, Motion, Palette, Radius, Spacing, SyntaxPalette, TextRole, TextStyle,
-    Theme, ThemeInfo, ThemeMode, ThemeSwatch, Typography, DEFAULT_THEME, DEFAULT_THEME_ID,
+    all_themes, spec, theme_info, Motion, Palette, Radius, Spacing, SyntaxPalette, TextRole,
+    TextStyle, Theme, ThemeInfo, ThemeMode, ThemeSwatch, Typography, DEFAULT_THEME,
+    DEFAULT_THEME_ID,
 };
 
 /// Everything most widgets and applications need.

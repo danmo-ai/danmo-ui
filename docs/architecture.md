@@ -35,8 +35,11 @@ component-gallery / document-workbench
 主题由 `Theme` 携带：
 
 - `Palette`：语义色（surface / label / border / accent / success / warning / danger / syntax）。
-- `Typography`：caption 12 / nav 13 / body 14 / title 16 / display 20 / mono 13。
+- `Typography`：caption 11 / nav 13 / body 13 / prose 14 / title 17 / display 20 / mono 14；Inter 440 / 530 / 600。
 - `Spacing`、`Radius`、`Motion`。
+- `spec`：v2 设计规范的字号 / 字重、控件几何与焦点环。
+
+组件类型与尺寸以 [`design-system.md`](design-system.md) 和 `theme/spec.rs` 为准。视觉基准是 opencode-rune 的 Rust UI（MIT，见 `THIRD_PARTY_NOTICES.md`；OpenCode 为其上游归属），不直接对照 Web 版；本仓库不包含上游应用代码。
 
 主题是数据：`danmo-ui-core/assets/theme.json` 是默认主题（石墨蓝），`themes.json` 提供 47 套内置主题，每套按 light / dark 覆盖自己的 token。token 可以是 `#rrggbbaa` 字面量，也可以引用 palette（`grey-1100`、`alpha-light-6`），首次读取时解析。
 

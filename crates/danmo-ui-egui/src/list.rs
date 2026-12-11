@@ -17,6 +17,7 @@ pub struct ListRow<'a> {
     selected: bool,
     enabled: bool,
     indent: f32,
+    live: bool,
 }
 
 impl<'a> ListRow<'a> {
@@ -31,6 +32,7 @@ impl<'a> ListRow<'a> {
             selected: false,
             enabled: true,
             indent: 0.0,
+            live: false,
         }
     }
 
@@ -75,21 +77,34 @@ impl<'a> ListRow<'a> {
         self
     }
 
+    /// The status dot breathes: the row stands for something still running.
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let enabled = self.enabled && ui.is_enabled();
-        let height = if self.subtitle.is_some() { 44.0 } else { 32.0 };
+        let height = if self.subtitle.is_some() { 44.0 } else { 28.0 };
         let width = ui.available_width();
         let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         let hovered = enabled && response.hovered();
         crate::layout::row_background(ui, rect, self.selected && enabled, hovered, &theme);
-        let painter = ui.painter();
         let mut x = rect.left() + 8.0 + self.indent;
         if let Some(tone) = self.dot {
             let (_, _, color) = tone_colors(&theme, tone);
-            painter.circle_filled(egui::Pos2::new(x + 3.0, rect.center().y), 3.0, color);
+            let center = egui::Pos2::new(x + 3.0, rect.center().y);
+            if self.live {
+                // Needs the Ui (it schedules repaints), so it paints before the
+                // painter is borrowed for the rest of the row.
+                crate::motion::pulse_dot(ui, center, color, 3.0);
+            } else {
+                ui.painter().circle_filled(center, 3.0, color);
+            }
             x += 12.0;
         }
+        let painter = ui.painter();
         if let Some(icon) = self.icon {
             icon.paint(
                 painter,
@@ -109,6 +124,28 @@ impl<'a> ListRow<'a> {
             );
             x += 24.0;
         }
+
+        // Reserve the right-hand badge / trailing first so the title can never
+        // paint over them. Measure, then truncate the title to the leftover width.
+        let mut right = rect.right() - 8.0;
+        let badge_font = theme.font_id(TextRole::Caption);
+        let badge_galley = self.badge.map(|(label, tone)| {
+            let (_, _, fg) = tone_colors(&theme, tone);
+            let galley = painter.layout_no_wrap(label.to_owned(), badge_font.clone(), fg);
+            let w = galley.size().x + 12.0;
+            right -= w + 8.0;
+            (galley, w, tone)
+        });
+        let trailing_galley = self.trailing.map(|text| {
+            let galley = painter.layout_no_wrap(
+                text.to_owned(),
+                badge_font.clone(),
+                theme.palette.label_tertiary,
+            );
+            right -= galley.size().x + 8.0;
+            galley
+        });
+
         let title_color = if !enabled {
             theme.palette.label_disabled
         } else if self.selected {
@@ -116,11 +153,10 @@ impl<'a> ListRow<'a> {
         } else {
             theme.palette.label_secondary
         };
-        let title = ui.painter().layout_no_wrap(
-            self.title.to_owned(),
-            theme.font_id(TextRole::Nav),
-            title_color,
-        );
+        let title_font = theme.font_id(TextRole::Body);
+        let title_max = (right - x - 6.0).max(0.0);
+        let title = truncate_galley(painter, self.title, &title_font, title_color, title_max);
+
         if let Some(subtitle) = self.subtitle {
             painter.galley(
                 egui::Pos2::new(x, rect.center().y - title.size().y / 2.0 - 8.0),
@@ -146,12 +182,8 @@ impl<'a> ListRow<'a> {
         }
 
         let mut right = rect.right() - 8.0;
-        if let Some((label, tone)) = self.badge {
+        if let Some((galley, chip_w, tone)) = badge_galley {
             let (bg, border, fg) = tone_colors(&theme, tone);
-            let galley =
-                ui.painter()
-                    .layout_no_wrap(label.to_owned(), theme.font_id(TextRole::Caption), fg);
-            let chip_w = galley.size().x + 12.0;
             let chip = egui::Rect::from_min_size(
                 egui::Pos2::new(right - chip_w, rect.center().y - 9.0),
                 Vec2::new(chip_w, 18.0),
@@ -173,12 +205,7 @@ impl<'a> ListRow<'a> {
             );
             right = chip.left() - 8.0;
         }
-        if let Some(trailing) = self.trailing {
-            let galley = ui.painter().layout_no_wrap(
-                trailing.to_owned(),
-                theme.font_id(TextRole::Caption),
-                theme.palette.label_tertiary,
-            );
+        if let Some(galley) = trailing_galley {
             painter.galley(
                 egui::Pos2::new(
                     right - galley.size().x,
@@ -197,4 +224,34 @@ impl<'a> ListRow<'a> {
         });
         response
     }
+}
+
+/// Lay out `text` on one line, ellipsizing to fit `max_width` so it never
+/// overlaps a trailing timestamp / badge. Uses per-glyph advances (cheap) rather
+/// than re-laying-out the whole string per character.
+fn truncate_galley(
+    painter: &egui::Painter,
+    text: &str,
+    font: &egui::FontId,
+    color: egui::Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let full = painter.layout_no_wrap(text.to_owned(), font.clone(), color);
+    if full.size().x <= max_width || max_width <= 0.0 {
+        return full;
+    }
+    let ell = '…';
+    let ell_w = painter.ctx().fonts_mut(|f| f.glyph_width(font, ell));
+    let mut used = 0.0;
+    let mut count = 0usize;
+    for ch in text.chars() {
+        let w = painter.ctx().fonts_mut(|f| f.glyph_width(font, ch));
+        if used + w + ell_w > max_width {
+            break;
+        }
+        used += w;
+        count += 1;
+    }
+    let truncated: String = text.chars().take(count).collect();
+    painter.layout_no_wrap(format!("{truncated}{ell}"), font.clone(), color)
 }

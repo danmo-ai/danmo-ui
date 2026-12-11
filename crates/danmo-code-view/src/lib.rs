@@ -519,8 +519,12 @@ impl CodeView {
                     copy_requested = self.selected.is_some() || self.text_selection.is_some();
                 }
 
-                let first = self.line_at(viewport.min.y, rect.top());
-                let last = (self.line_at(viewport.max.y, rect.top()) + 1).min(self.line_count);
+                // `viewport` is content-relative (min.y = scroll offset), while
+                // `rect.top()` is already shifted up by that offset. Passing it as
+                // the origin double-counts the scroll and leaves a blank band at
+                // the top of the pane (the whole pane at large offsets).
+                let first = self.line_at(viewport.min.y, 0.0);
+                let last = (self.line_at(viewport.max.y, 0.0) + 1).min(self.line_count);
                 let painter = ui.painter().with_clip_rect(ui.clip_rect());
 
                 if gutter_w > 0.0 {

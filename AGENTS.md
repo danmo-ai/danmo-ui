@@ -40,6 +40,10 @@ cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
 ## Boundaries
 
 - `danmo-ui-core` owns all tokens. Never hardcode colours or font sizes in widgets.
+- The visual baseline is opencode-rune's Rust UI (MIT; OpenCode is its
+  upstream attribution, recorded in `THIRD_PARTY_NOTICES.md`). Do not adjust
+  metrics against the Web build. Type, control geometry and component status
+  live in `docs/design-system.md` and `danmo_ui_core::spec`.
 - Component crates must not depend on product/domain crates.
 - Document surfaces do not share a content model; only the host protocol in
   `danmo-document-core` is shared.
@@ -58,6 +62,8 @@ cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
 ## Conventions
 
 - Keep files under ~800 lines where practical; split widget modules.
+- Porting a component: update its row in `docs/design-system.md`, use `spec`
+  metrics, and check `THIRD_PARTY_NOTICES.md` for attribution.
 - Prefer explicit builder structs over wide free-function signatures.
 - Use `TextRole` and `Palette` rather than raw `Color32` literals.
 - Tests live next to the behaviour; visual previews stay `#[ignore]`.

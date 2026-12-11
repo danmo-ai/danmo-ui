@@ -20,6 +20,8 @@ pub struct Palette {
 
     pub surface_inset: Color32,
     pub surface_inset_hover: Color32,
+    /// A highlighted list/menu row: rune's `row_active` (alpha-light-10 in dark).
+    pub row_active: Color32,
     pub surface_selected: Color32,
     pub fill_secondary: Color32,
     pub fill_tertiary: Color32,
@@ -63,9 +65,35 @@ pub struct Palette {
     pub scrollbar_thumb_hover: Color32,
     pub scrim: Color32,
     pub shadow: Color32,
+    /// `--v2-elevation-*` far drop (floating/overlay reach further than raised).
+    pub shadow_far: Color32,
+    /// The 0.5px ring outside an elevated box (`alpha-light-16` dark / `alpha-dark-12` light).
+    pub elevation_ring: Color32,
+    /// Dark's lit top edge, a 0.5px copy of the box lifted above it (`alpha-light-6`).
+    pub elevation_lit: Color32,
 
     pub code_bg: Color32,
     pub user_bubble: Color32,
+
+    /// `button-v2` contrast: the filled primary button's surface and its ink.
+    pub contrast: Color32,
+    pub label_contrast: Color32,
+    /// The switch thumb's fixed light grey (`grey-200` in both modes).
+    pub switch_thumb: Color32,
+    /// Overlay layers for a contrast fill (light overlays in dark themes).
+    pub overlay_contrast_hover: Color32,
+    pub overlay_contrast_pressed: Color32,
+
+    /// Provider / avatar marks: Desktop's nine `avatar-bg-*` / `avatar-border-*`
+    /// pairs (orange, yellow, cyan, green, red, pink, blue, purple, gray) and the
+    /// shared `avatar-fg`. Theme-derived so marks follow the active palette.
+    pub avatar_fg: Color32,
+    pub avatars: [(Color32, Color32); 9],
+
+    /// Diff ink: Desktop's `syntax-diff-add` / `syntax-diff-delete`, distinct
+    /// from the state success/danger used for badges and notices.
+    pub diff_add: Color32,
+    pub diff_del: Color32,
 
     pub syntax: SyntaxPalette,
 }
@@ -125,6 +153,11 @@ impl Palette {
 
             surface_inset: hover,
             surface_inset_hover: pressed,
+            row_active: if dark {
+                t("alpha-light-10").unwrap_or(pressed)
+            } else {
+                hover
+            },
             surface_selected: wash(accent, 30),
             fill_secondary: t("background-bg-button-neutral").unwrap_or(elevated),
             fill_tertiary: t("background-bg-layer-03").unwrap_or(elevated),
@@ -177,9 +210,51 @@ impl Palette {
                 "alpha-dark-8"
             })
             .unwrap_or(Color32::TRANSPARENT),
+            shadow_far: t(if dark {
+                "alpha-dark-30"
+            } else {
+                "alpha-dark-4"
+            })
+            .unwrap_or(Color32::TRANSPARENT),
+            elevation_ring: t(if dark {
+                "alpha-light-16"
+            } else {
+                "alpha-dark-12"
+            })
+            .unwrap_or(border),
+            elevation_lit: t("alpha-light-6").unwrap_or(Color32::TRANSPARENT),
 
             code_bg: t("background-stronger").unwrap_or(hover),
             user_bubble: elevated,
+
+            contrast: t("background-bg-contrast").unwrap_or(overlay),
+            switch_thumb: t("grey-200").unwrap_or(if dark {
+                Color32::from_rgb(0xdc, 0xdc, 0xdc)
+            } else {
+                Color32::WHITE
+            }),
+            label_contrast: t("text-text-contrast").unwrap_or(if dark {
+                Color32::from_rgb(0x08, 0x08, 0x08)
+            } else {
+                Color32::WHITE
+            }),
+            overlay_contrast_hover: t("overlay-simple-overlay-contrast-hover")
+                .unwrap_or_else(|| wash(Color32::WHITE, 12)),
+            overlay_contrast_pressed: t("overlay-simple-overlay-contrast-pressed")
+                .unwrap_or_else(|| wash(Color32::WHITE, 24)),
+
+            diff_add: t("syntax-diff-add").unwrap_or(ink),
+            diff_del: t("syntax-diff-delete").unwrap_or(ink),
+            avatar_fg: t("avatar-fg").unwrap_or(Color32::WHITE),
+            avatars: [
+                "orange", "yellow", "cyan", "green", "red", "pink", "blue", "purple", "gray",
+            ]
+            .map(|name| {
+                (
+                    t(&format!("avatar-bg-{name}")).unwrap_or(accent),
+                    t(&format!("avatar-border-{name}")).unwrap_or(accent),
+                )
+            }),
 
             syntax: SyntaxPalette {
                 keyword: t("syntax-keyword").unwrap_or(ink),

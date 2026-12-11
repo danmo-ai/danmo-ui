@@ -6,10 +6,30 @@ use danmo_ui_core::{Icon, TextRole};
 
 use crate::theme;
 
+/// Rune's dialog width presets (\`dialog.rs\` in opencode-rune).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DialogSize {
+    #[default]
+    Normal,
+    Large,
+    XLarge,
+}
+
+impl DialogSize {
+    pub fn width(self) -> f32 {
+        match self {
+            Self::Normal => 480.0,
+            Self::Large => 680.0,
+            Self::XLarge => 880.0,
+        }
+    }
+}
+
 pub struct Dialog<'a> {
     id_salt: &'a str,
     title: &'a str,
-    width: f32,
+    width: Option<f32>,
+    size: DialogSize,
     close_on_backdrop: bool,
 }
 
@@ -18,13 +38,19 @@ impl<'a> Dialog<'a> {
         Self {
             id_salt,
             title,
-            width: 460.0,
+            width: None,
+            size: DialogSize::Normal,
             close_on_backdrop: true,
         }
     }
 
     pub fn width(mut self, width: f32) -> Self {
-        self.width = width;
+        self.width = Some(width);
+        self
+    }
+
+    pub fn size(mut self, size: DialogSize) -> Self {
+        self.size = size;
         self
     }
 
@@ -39,46 +65,80 @@ impl<'a> Dialog<'a> {
         open: &mut bool,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> Option<R> {
+        let fade_id = Id::unique((self.id_salt, "fade"));
         if !*open {
+            // Forget the last fade so the next opening starts from zero.
+            ctx.data_mut(|data| data.remove::<f32>(fade_id));
             return None;
         }
         let theme = theme(ctx);
+        // The dialog and its scrim ease in together. The first frame seeds the
+        // animation at zero, otherwise it would start already settled.
+        let fade = if crate::motion::reduce_motion(ctx) {
+            1.0
+        } else {
+            if ctx.data(|data| data.get_temp::<f32>(fade_id)).is_none() {
+                ctx.data_mut(|data| data.insert_temp(fade_id, 0.0));
+            }
+            ctx.animate_value_with_time(fade_id, 1.0, 0.16)
+        };
+        // Rune's dialog: layer-01, 12 pt corners, overlay elevation, 16 in.
         let frame = egui::Frame::new()
-            .fill(theme.palette.bg_elevated)
-            .stroke(Stroke::new(1.0, theme.palette.border))
-            .corner_radius(CornerRadius::same(theme.radius.card))
-            .inner_margin(egui::Margin::same(20))
+            .fill(theme.palette.bg_base)
+            .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(egui::Margin::same(16))
             .shadow(egui::epaint::Shadow {
                 offset: [0, 16],
-                blur: 40,
+                blur: 32,
                 spread: 0,
-                color: theme.palette.shadow,
+                color: theme.palette.shadow_far,
             });
         let mut close_clicked = false;
         let modal = egui::Modal::new(Id::unique(self.id_salt))
-            .backdrop_color(theme.palette.scrim)
+            .backdrop_color(theme.palette.scrim.gamma_multiply(fade))
             .frame(frame);
         let response = modal.show(ctx, |ui| {
-            ui.set_width(self.width);
+            ui.set_opacity(fade);
+            ui.set_width(self.width.unwrap_or_else(|| self.size.width()));
             ui.horizontal(|ui| {
-                ui.label(crate::rich_text(
-                    &theme,
-                    TextRole::Title,
-                    theme.palette.label_primary,
-                    self.title,
-                ));
+                ui.label(
+                    egui::RichText::new(self.title)
+                        .font(theme.medium_font(15.0))
+                        .color(theme.palette.label_primary),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if crate::IconButton::new(Icon::Close, "关闭")
-                        .size(crate::ControlSize::Small)
-                        .show(ui)
-                        .clicked()
-                    {
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::click());
+                    let painter = ui.painter();
+                    if response.hovered() {
+                        painter.rect_filled(
+                            rect,
+                            CornerRadius::same(4),
+                            theme.palette.surface_inset,
+                        );
+                    }
+                    Icon::Close.paint(painter, rect.shrink(4.0), theme.palette.label_secondary);
+                    if response.has_focus() {
+                        painter.rect_stroke(
+                            rect.expand(1.0),
+                            CornerRadius::same(4),
+                            Stroke::new(2.0, theme.palette.focus_ring),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "关闭")
+                    });
+                    if response.clicked() {
                         close_clicked = true;
                     }
                 });
             });
-            ui.add_space(14.0);
-            content(ui)
+            ui.add_space(16.0);
+            let inner = content(ui);
+            ui.set_opacity(1.0);
+            inner
         });
 
         let escaped = ctx.input(|i| i.key_pressed(Key::Escape));

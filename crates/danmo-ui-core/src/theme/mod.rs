@@ -10,6 +10,7 @@
 //! and radii only.
 
 mod palette;
+pub mod spec;
 mod swatch;
 mod tokens;
 
@@ -29,16 +30,37 @@ pub const DEFAULT_THEME: &str = DEFAULT_THEME_ID;
 /// family so a host that never installs fonts still renders text.
 pub const HEADING_FAMILY: &str = "danmo-heading";
 
+/// Named family for OpenCode v2's 530-weight UI text (buttons, labels, menu
+/// rows). Inter's static 440 face cannot render 530, so the installer adds a
+/// separate instance. Like the heading family it falls back to Proportional
+/// until installed.
+pub const MEDIUM_FAMILY: &str = "danmo-medium";
+
 static HEADING_INSTALLED: AtomicBool = AtomicBool::new(false);
+static MEDIUM_INSTALLED: AtomicBool = AtomicBool::new(false);
 
 /// Record whether the heading family is available. Called by the font installer.
 pub fn set_heading_family_installed(installed: bool) {
     HEADING_INSTALLED.store(installed, Ordering::Relaxed);
 }
 
+/// Record whether the 530-weight family is available. Called by the font
+/// installer.
+pub fn set_medium_family_installed(installed: bool) {
+    MEDIUM_INSTALLED.store(installed, Ordering::Relaxed);
+}
+
 fn heading_family() -> FontFamily {
     if HEADING_INSTALLED.load(Ordering::Relaxed) {
         FontFamily::Name(HEADING_FAMILY.into())
+    } else {
+        FontFamily::Proportional
+    }
+}
+
+fn medium_family() -> FontFamily {
+    if MEDIUM_INSTALLED.load(Ordering::Relaxed) {
+        FontFamily::Name(MEDIUM_FAMILY.into())
     } else {
         FontFamily::Proportional
     }
@@ -75,8 +97,8 @@ impl ThemeMode {
     }
 }
 
-/// Semantic text roles from the design system. Four steps only; hierarchy is
-/// expressed through weight and colour, not a ladder of font sizes.
+/// Semantic text roles. New code uses the same scale through [`spec`]; the
+/// legacy roles below resolve to it so existing components stay in step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextRole {
     Caption,
@@ -115,50 +137,26 @@ pub struct Typography {
 impl Default for Typography {
     fn default() -> Self {
         Self {
-            caption: TextStyle {
-                size: 12.0,
-                line_height: 17.0,
-                weight: 400,
-            },
-            nav: TextStyle {
-                size: 13.0,
-                line_height: 19.0,
-                weight: 500,
-            },
-            body: TextStyle {
-                size: 14.0,
-                line_height: 21.0,
-                weight: 400,
-            },
-            prose: TextStyle {
-                size: 14.0,
-                line_height: 23.0,
-                weight: 400,
-            },
-            title: TextStyle {
-                size: 16.0,
-                line_height: 23.0,
-                weight: 600,
-            },
+            caption: spec::UI_MICRO,
+            nav: spec::UI_MEDIUM,
+            body: spec::UI,
+            prose: spec::PROSE,
+            title: spec::HEADING_LARGE,
             display: TextStyle {
                 size: 20.0,
                 line_height: 28.0,
-                weight: 650,
+                weight: 600,
             },
-            mono: TextStyle {
-                size: 13.0,
-                line_height: 20.0,
-                weight: 400,
-            },
+            mono: spec::MONO,
             mono_small: TextStyle {
                 size: 12.0,
                 line_height: 18.0,
-                weight: 400,
+                weight: 440,
             },
-            regular: 400,
-            medium: 500,
+            regular: 440,
+            medium: 530,
             semibold: 600,
-            bold: 700,
+            bold: 670,
         }
     }
 }
@@ -182,6 +180,7 @@ impl Typography {
         match role {
             TextRole::Mono | TextRole::MonoSmall => FontId::monospace(style.size),
             TextRole::Title | TextRole::Display => FontId::new(style.size, heading_family()),
+            TextRole::Caption | TextRole::Nav => FontId::new(style.size, medium_family()),
             _ => FontId::proportional(style.size),
         }
     }
@@ -189,6 +188,16 @@ impl Typography {
     /// The family used for emphasised text (bold spans, headings).
     pub fn heading_font(&self, size: f32) -> FontId {
         FontId::new(size, heading_family())
+    }
+
+    /// OpenCode v2's 530-weight UI face at `size`.
+    pub fn medium_font(&self, size: f32) -> FontId {
+        FontId::new(size, medium_family())
+    }
+
+    /// The standard 13 pt UI label/button face (`button-v2`, `menu-v2`).
+    pub fn ui_font(&self) -> FontId {
+        self.medium_font(spec::UI.size)
     }
 
     /// Pixel size for an explicit weight, used by `RichText::family` callers.
@@ -260,7 +269,8 @@ impl Radius {
             input: row,
             control: number("inset-shell", 8.0),
             card: number("radius-panel", 10.0),
-            menu: number("radius-panel", 10.0),
+            // Menus and popovers use the 6 pt control radius in the spec.
+            menu: 6,
             pill: u8::MAX,
         }
     }
@@ -342,6 +352,16 @@ impl Theme {
     /// The same theme in the other appearance.
     pub fn toggled(self) -> Self {
         Self::named(self.id, self.mode.toggled())
+    }
+
+    /// OpenCode v2's 530-weight UI face at `size`.
+    pub fn medium_font(&self, size: f32) -> FontId {
+        self.typography.medium_font(size)
+    }
+
+    /// The standard 13 pt UI label/button face (`button-v2`, `menu-v2`).
+    pub fn ui_font(&self) -> FontId {
+        self.typography.ui_font()
     }
 
     pub fn font_id(&self, role: TextRole) -> FontId {

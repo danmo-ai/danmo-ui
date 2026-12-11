@@ -2,7 +2,7 @@
 
 use egui::{CornerRadius, Response, Sense, Stroke, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::{Icon, TextRole};
+use danmo_ui_core::{spec, Icon, TextRole};
 
 use crate::theme;
 
@@ -57,8 +57,8 @@ impl<'a> Tabs<'a> {
 
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
-        let height = 36.0;
-        let font = theme.font_id(TextRole::Nav);
+        let height = 32.0;
+        let font = egui::FontId::proportional(spec::UI.size);
         let widths: Vec<f32> = self
             .items
             .iter()
@@ -84,7 +84,7 @@ impl<'a> Tabs<'a> {
                             + 14.0
                     })
                     .unwrap_or(0.0);
-                galley.size().x + icon_w + badge_w + 28.0
+                galley.size().x + icon_w + badge_w + 16.0
             })
             .collect();
         let total: f32 = widths.iter().sum();
@@ -135,9 +135,14 @@ impl<'a> Tabs<'a> {
                 theme.palette.label_secondary
             };
             let cx = tab_rect.center().x;
-            let galley = ui
-                .painter()
-                .layout_no_wrap(item.label.to_owned(), font.clone(), color);
+            let label_font = if selected {
+                theme.medium_font(spec::UI.size)
+            } else {
+                font.clone()
+            };
+            let galley =
+                ui.painter()
+                    .layout_no_wrap(item.label.to_owned(), label_font.clone(), color);
             let icon_w = if item.icon.is_some() { 20.0 } else { 0.0 };
             let badge_w = item
                 .badge
@@ -161,7 +166,7 @@ impl<'a> Tabs<'a> {
                     ui.painter(),
                     egui::Rect::from_center_size(
                         egui::Pos2::new(left + 7.0, tab_rect.center().y),
-                        Vec2::splat(14.0),
+                        Vec2::splat(16.0),
                     ),
                     color,
                 );
@@ -174,7 +179,7 @@ impl<'a> Tabs<'a> {
             );
             left += ui
                 .painter()
-                .layout_no_wrap(item.label.to_owned(), font.clone(), color)
+                .layout_no_wrap(item.label.to_owned(), label_font.clone(), color)
                 .size()
                 .x;
             if let Some(badge) = &item.badge {
@@ -235,8 +240,8 @@ pub enum PillTabsSize {
 impl PillTabsSize {
     fn metrics(self) -> (f32, f32, f32) {
         match self {
-            Self::Small => (26.0, 9.0, 13.0),
-            Self::Regular => (28.0, 10.0, 14.0),
+            Self::Small => (24.0, 9.0, 16.0),
+            Self::Regular => (28.0, 11.0, 16.0),
         }
     }
 }
@@ -268,7 +273,7 @@ impl<'a> PillTabs<'a> {
         let theme = theme(ui.ctx());
         let palette = theme.palette;
         let (height, pad_x, icon_size) = self.size.metrics();
-        let font = theme.font_id(TextRole::Caption);
+        let font = egui::FontId::proportional(spec::UI.size);
         let gap = 2.0;
         let outer = 2.0;
 
@@ -299,8 +304,15 @@ impl<'a> PillTabs<'a> {
             + outer * 2.0;
         let (rect, mut response) =
             ui.allocate_exact_size(Vec2::new(total, height + outer * 2.0), Sense::hover());
-        let radius = CornerRadius::same(theme.radius.pill);
+        let radius = CornerRadius::same(spec::control::RADIUS);
 
+        ui.painter().rect_filled(rect, radius, palette.bg_base);
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0, palette.elevation_ring),
+            egui::StrokeKind::Inside,
+        );
         let mut x = rect.left() + outer;
         let mut changed = false;
         for (index, item) in self.items.iter().enumerate() {
@@ -315,10 +327,16 @@ impl<'a> PillTabs<'a> {
 
             if selected {
                 ui.painter()
-                    .rect_filled(tab_rect, radius, palette.accent_tint);
+                    .rect_filled(tab_rect, radius, palette.bg_elevated);
+                ui.painter().rect_stroke(
+                    tab_rect,
+                    radius,
+                    Stroke::new(1.0, palette.border_strong),
+                    egui::StrokeKind::Inside,
+                );
             } else if tab_response.hovered() && enabled {
                 ui.painter()
-                    .rect_filled(tab_rect, radius, palette.fill_muted);
+                    .rect_filled(tab_rect, radius, palette.surface_inset);
             }
             if tab_response.has_focus() {
                 ui.painter().rect_stroke(
@@ -348,9 +366,14 @@ impl<'a> PillTabs<'a> {
                 );
                 cursor += icon_size + 6.0;
             }
+            let label_font = if selected {
+                theme.medium_font(spec::UI.size)
+            } else {
+                font.clone()
+            };
             let galley = ui
                 .painter()
-                .layout_no_wrap(item.label.to_owned(), font.clone(), color);
+                .layout_no_wrap(item.label.to_owned(), label_font, color);
             ui.painter().galley(
                 egui::Pos2::new(cursor, tab_rect.center().y - galley.size().y / 2.0),
                 galley.clone(),
@@ -364,11 +387,8 @@ impl<'a> PillTabs<'a> {
                     egui::Pos2::new(cursor, tab_rect.center().y - chip_h / 2.0),
                     Vec2::new(chip_w, chip_h),
                 );
-                ui.painter().rect_filled(
-                    chip,
-                    CornerRadius::same(theme.radius.pill),
-                    palette.surface_inset,
-                );
+                ui.painter()
+                    .rect_filled(chip, CornerRadius::same(2), palette.surface_inset);
                 let badge_galley = ui.painter().layout_no_wrap(
                     badge.clone(),
                     font.clone(),
@@ -432,7 +452,7 @@ impl<'a> SectionTabs<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let palette = theme.palette;
-        let height = 34.0;
+        let height = 32.0;
         let pad_x = 16.0;
         let gap = 2.0;
         let font = theme.font_id(TextRole::Body);

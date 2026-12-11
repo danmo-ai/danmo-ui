@@ -33,9 +33,13 @@
 {"role":"TextInput","label":"项目名称","value":"danmo-work","selected":false}
 {"role":"TextRun","label":"","value":"danmo-work","selected":false}
 {"role":"Button","label":"清除","value":"","selected":false}
+{"role":"Label","label":"","value":"例如 danmo-work","selected":false}
+{"role":"TextRun","label":"","value":"例如 danmo-work","selected":false}
 {"role":"Label","label":"","value":"模型 ID","selected":false}
 {"role":"TextRun","label":"","value":"模型 ID","selected":false}
 {"role":"TextInput","label":"模型 ID","value":"","selected":false}
+{"role":"Label","label":"","value":"provider/model","selected":false}
+{"role":"TextRun","label":"","value":"provider/model","selected":false}
 {"role":"Label","label":"","value":"网关地址","selected":false}
 {"role":"TextRun","label":"","value":"网关地址","selected":false}
 {"role":"TextInput","label":"网关地址","value":"gateway.internal","selected":false}
@@ -45,8 +49,10 @@
 {"role":"TextRun","label":"","value":"无法解析主机名，请检查网络或 Base URL","selected":false}
 {"role":"Label","label":"","value":"系统提示词","selected":false}
 {"role":"TextRun","label":"","value":"系统提示词","selected":false}
-{"role":"MultilineTextInput","label":"系统提示词","value":"你是一个严谨的短剧策划，先确认目标，再拆解分场。","selected":false}
+{"role":"TextInput","label":"系统提示词","value":"你是一个严谨的短剧策划，先确认目标，再拆解分场。","selected":false}
 {"role":"TextRun","label":"","value":"你是一个严谨的短剧策划，先确认目标，再拆解分场。","selected":false}
+{"role":"Label","label":"","value":"描述角色、边界与输出格式","selected":false}
+{"role":"TextRun","label":"","value":"描述角色、边界与输出格式","selected":false}
 {"role":"Label","label":"","value":"数值与单选","selected":false}
 {"role":"TextRun","label":"","value":"数值与单选","selected":false}
 {"role":"Label","label":"","value":"采样温度","selected":false}
@@ -61,7 +67,6 @@
 {"role":"TextRun","label":"","value":"120","selected":false}
 {"role":"Button","label":"增加","value":"","selected":false}
 {"role":"Label","label":"","value":"工具调度","selected":false}
-{"role":"TextRun","label":"","value":"工具调度","selected":false}
 {"role":"RadioButton","label":"串行","value":"","selected":false}
 {"role":"RadioButton","label":"并行","value":"","selected":false}
 {"role":"RadioButton","label":"自动","value":"","selected":false}

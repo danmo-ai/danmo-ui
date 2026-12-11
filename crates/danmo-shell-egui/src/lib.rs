@@ -3,7 +3,6 @@
 pub mod command_palette;
 pub mod inspector;
 pub mod prefs;
-pub mod tool_card;
 
 pub use command_palette::{CommandPalette, CommandPaletteState};
 pub use inspector::{
@@ -11,4 +10,3 @@ pub use inspector::{
     inspector_stack, Inspector,
 };
 pub use prefs::{pref_row, PrefForm, PrefFormState, PrefPane};
-pub use tool_card::{ToolCard, ToolCardResult, ToolStatus};

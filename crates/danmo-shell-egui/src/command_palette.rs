@@ -55,10 +55,22 @@ impl<'a> CommandPalette<'a> {
 
     /// Show the palette. Returns the command chosen this frame, if any.
     pub fn show(self, ctx: &egui::Context, registry: &CommandRegistry) -> Option<CommandId> {
+        let fade_id = Id::unique("danmo-command-palette-fade");
         if !self.state.open {
+            // Forget the last fade so the next opening starts from zero.
+            ctx.data_mut(|data| data.remove::<f32>(fade_id));
             return None;
         }
         let theme = theme(ctx);
+        // The palette and its scrim ease in together, like the dialogs.
+        let fade = if danmo_ui_egui::reduce_motion(ctx) {
+            1.0
+        } else {
+            if ctx.data(|data| data.get_temp::<f32>(fade_id)).is_none() {
+                ctx.data_mut(|data| data.insert_temp(fade_id, 0.0));
+            }
+            ctx.animate_value_with_time(fade_id, 1.0, 0.14)
+        };
 
         let mut step: i32 = 0;
         let mut activate = false;
@@ -105,7 +117,7 @@ impl<'a> CommandPalette<'a> {
         let frame = egui::Frame::new()
             .fill(theme.palette.bg_elevated)
             .stroke(Stroke::new(1.0, theme.palette.border))
-            .corner_radius(CornerRadius::same(theme.radius.card))
+            .corner_radius(CornerRadius::same(12))
             .inner_margin(egui::Margin::same(8))
             .shadow(egui::epaint::Shadow {
                 offset: [0, 18],
@@ -115,11 +127,12 @@ impl<'a> CommandPalette<'a> {
             });
         let mut modal = egui::Modal::new(Id::unique("danmo-command-palette"))
             .frame(frame)
-            .backdrop_color(theme.palette.scrim);
+            .backdrop_color(theme.palette.scrim.gamma_multiply(fade));
         modal.area = egui::Modal::default_area(Id::unique("danmo-command-palette-area"))
             .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 110.0));
 
         let modal = modal.show(ctx, |ui| {
+            ui.set_opacity(fade);
             ui.set_width(560.0);
             let search_id = ui.make_persistent_id("danmo-command-palette-search");
             let just_opened = self.state.just_opened;

@@ -123,7 +123,10 @@ impl WebViewPanel {
                         egui::TextEdit::singleline(&mut self.address)
                             .hint_text("输入网址")
                             .font(theme.font_id(TextRole::Body))
-                            .desired_width(f32::INFINITY)
+                            // Leave room for the trailing "打开" icon button; a
+                            // full-width field pushed it past the frame and made
+                            // resizable side panels grow every frame.
+                            .desired_width((ui.available_width() - 36.0).max(80.0))
                             .margin(egui::Margin::symmetric(8, 4)),
                     );
                     if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {

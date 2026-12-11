@@ -1,10 +1,125 @@
 //! Structural layout: cards, section headers, toolbars, dividers and empty states.
 
-use egui::{Color32, CornerRadius, Response, Sense, Stroke, Ui, Vec2};
+use egui::{Color32, CornerRadius, Rect, Response, Sense, Stroke, Ui, Vec2};
 
 use danmo_ui_core::{Icon, TextRole, Theme};
 
 use crate::{rich_text, theme, ThemeExt};
+
+/// Rounded workspace surface shared by AI productivity shells.
+///
+/// Product layouts choose their own columns and resizing; this type only owns
+/// the themed card chrome, spacing and optional floating elevation.
+#[derive(Clone, Copy, Debug)]
+pub struct WorkspacePane {
+    compact: bool,
+    floating: bool,
+    border: bool,
+    fill: Option<egui::Color32>,
+    inner_margin: egui::Margin,
+    outer_margin: egui::Margin,
+}
+
+impl WorkspacePane {
+    pub fn new() -> Self {
+        Self {
+            compact: false,
+            floating: false,
+            border: true,
+            fill: None,
+            inner_margin: egui::Margin::symmetric(10, 8),
+            outer_margin: egui::Margin::symmetric(8, 8),
+        }
+    }
+
+    /// Narrow rail chrome with a smaller footprint.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
+    /// Elevated surface for floating composers and other overlay controls.
+    pub fn floating(mut self, floating: bool) -> Self {
+        self.floating = floating;
+        self
+    }
+
+    pub fn border(mut self, border: bool) -> Self {
+        self.border = border;
+        self
+    }
+
+    /// Override the surface fill (e.g. the composer's `layer-01` / `bg-base`).
+    pub fn fill(mut self, fill: egui::Color32) -> Self {
+        self.fill = Some(fill);
+        self
+    }
+
+    pub fn padding(mut self, horizontal: i8, vertical: i8) -> Self {
+        self.inner_margin = egui::Margin::symmetric(horizontal, vertical);
+        self
+    }
+
+    pub fn margin(mut self, horizontal: i8, vertical: i8) -> Self {
+        self.outer_margin = egui::Margin::symmetric(horizontal, vertical);
+        self
+    }
+
+    pub fn frame(self, theme: &Theme) -> egui::Frame {
+        let mut frame = egui::Frame::new()
+            .fill(self.fill.unwrap_or(if self.floating {
+                theme.palette.bg_elevated
+            } else {
+                // The primary surface is Desktop's `background-bg-base` (white in
+                // light, #161616 in dark); `layer-01` is a *raised* layer, so using
+                // it here would paint every panel one notch grey.
+                theme.palette.bg_page
+            }))
+            .corner_radius(CornerRadius::same(if self.compact {
+                theme.radius.control
+            } else {
+                theme.radius.card
+            }))
+            .inner_margin(if self.compact {
+                egui::Margin::symmetric(4, 10)
+            } else {
+                self.inner_margin
+            })
+            .outer_margin(if self.compact {
+                egui::Margin::symmetric(4, 8)
+            } else {
+                self.outer_margin
+            });
+        if self.border {
+            // Elevated surfaces carry the reference's 0.5px outer ring rather
+            // than a plain hairline; flat cards keep the subtle border.
+            frame = frame.stroke(Stroke::new(
+                1.0,
+                if self.floating {
+                    theme.palette.elevation_ring
+                } else {
+                    theme.palette.border_subtle
+                },
+            ));
+        }
+        if self.floating {
+            // `--v2-elevation-floating`: far drop at y=8 / blur=16.
+            frame = frame.shadow(egui::Shadow {
+                offset: [0, 8],
+                blur: 16,
+                spread: 0,
+                color: theme.palette.shadow_far,
+            });
+        }
+        frame
+    }
+}
+
+impl Default for WorkspacePane {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// A titled surface grouping related content.
 pub struct Card<'a> {
@@ -259,6 +374,50 @@ impl<'a> EmptyState<'a> {
     }
 }
 
+/// A text field with trailing actions on one row.
+///
+/// The actions are laid out first, flush right, and the field gets exactly the
+/// width they leave. A field laid out first claims the whole row, which pushes
+/// the actions out of the panel and makes a resizable panel grow to fit them.
+///
+/// The field must not draw its own label: put the label above the row.
+pub fn field_row<R1, R2>(
+    ui: &mut Ui,
+    field: impl FnOnce(&mut Ui) -> R1,
+    actions: impl FnOnce(&mut Ui) -> R2,
+) -> (R1, R2) {
+    let row_height = ui.spacing().interact_size.y + 14.0;
+    let width = ui.available_width();
+    let spacing = ui.spacing().item_spacing.x;
+    let origin = ui.cursor().min;
+
+    // Children are placed by hand (no cursor advance between them) so the two
+    // halves share one row whatever the parent's layout is.
+    let mut actions_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(origin, Vec2::new(width, row_height)))
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    let actions_out = actions(&mut actions_ui);
+    let used = actions_ui.min_rect().width();
+
+    let field_width = (width - used - spacing).max(48.0);
+    let mut field_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(
+                origin,
+                Vec2::new(field_width, row_height),
+            ))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let field_out = field(&mut field_ui);
+
+    ui.allocate_rect(
+        Rect::from_min_size(origin, Vec2::new(width, row_height)),
+        Sense::hover(),
+    );
+    (field_out, actions_out)
+}
 /// A vertical list of label/value pairs, used by inspector panels.
 pub fn property_row(ui: &mut Ui, label: &str, value: &str) -> Response {
     let theme = ui.danmo_theme();
@@ -402,4 +561,22 @@ impl Stack {
             }),
         }
     }
+}
+
+/// Paint the reference's dark-mode lit top edge: a 0.5px copy of the box lifted
+/// half a point above it, so elevated surfaces catch a faint highlight.
+pub fn elevation_lit_top(ui: &egui::Ui, rect: egui::Rect, radius: u8, theme: &Theme) {
+    if !theme.mode.is_dark() {
+        return;
+    }
+    let lit = theme.palette.elevation_lit;
+    if lit.a() == 0 {
+        return;
+    }
+    let r = egui::Rect::from_min_max(
+        egui::pos2(rect.left(), rect.top() - 0.5),
+        egui::pos2(rect.right(), rect.top()),
+    );
+    ui.painter()
+        .rect_filled(r, egui::CornerRadius::same(radius), lit);
 }

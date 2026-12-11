@@ -1,6 +1,6 @@
 //! Spring animation helpers with Reduce Motion support.
 
-use egui::{Context, Id};
+use egui::{Color32, Context, Id, Pos2, Ui};
 
 use danmo_ui_core::motion::SpringSpec;
 use danmo_ui_core::SpringState;
@@ -72,6 +72,27 @@ pub fn spring_bool(ctx: &Context, id: Id, open: bool, spec: SpringSpec) -> f32 {
         ctx.request_repaint();
     }
     value
+}
+
+/// A status dot that breathes while something is live.
+///
+/// The halo swells and fades on a slow sine, so a running tool or a waiting
+/// request reads as alive without a spinner. Reduced motion pins it still.
+pub fn pulse_dot(ui: &mut Ui, center: Pos2, color: Color32, radius: f32) {
+    let phase = if reduce_motion(ui.ctx()) {
+        0.0
+    } else {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+        (ui.input(|input| input.time) as f32 * 2.6).sin() * 0.5 + 0.5
+    };
+    let painter = ui.painter();
+    painter.circle_filled(
+        center,
+        radius + 1.5 + 3.5 * phase,
+        danmo_ui_core::with_alpha(color, (60.0 * (1.0 - phase)) as u8),
+    );
+    painter.circle_filled(center, radius, color);
 }
 
 #[cfg(test)]

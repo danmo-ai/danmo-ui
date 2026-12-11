@@ -136,7 +136,7 @@ impl<'a> DateTimeField<'a> {
                     egui::Frame::popup(&ui.ctx().global_style())
                         .fill(theme.palette.bg_elevated)
                         .stroke(Stroke::new(1.0, theme.palette.border))
-                        .corner_radius(CornerRadius::same(theme.radius.card))
+                        .corner_radius(CornerRadius::same(8))
                         .inner_margin(egui::Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width(236.0);

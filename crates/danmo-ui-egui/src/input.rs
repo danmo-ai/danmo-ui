@@ -1,20 +1,142 @@
 //! Text inputs, checkboxes, switches and selects.
 
 use egui::{
-    Color32, CornerRadius, CursorIcon, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
-    WidgetInfo,
+    Color32, CursorIcon, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
 };
 
-use danmo_ui_core::{Icon, TextRole};
+use danmo_ui_core::{spec, Icon, TextRole};
 
-use crate::{rich_text, theme};
+use crate::theme;
 
-/// Label + framed text field + optional hint/error.
+/// A v2 form field: a 13/530 label, the control, and an 11/440 hint or
+/// error line, 8 pt apart (`field-v2.css`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Field<'a> {
+    label: Option<&'a str>,
+    hint: Option<&'a str>,
+    error: Option<&'a str>,
+    info: Option<&'a str>,
+    required: bool,
+}
+
+impl<'a> Field<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
+    /// A helper line shown when there is no error.
+    pub fn hint(mut self, hint: &'a str) -> Self {
+        self.hint = Some(hint);
+        self
+    }
+
+    /// Replaces the hint and marks the control invalid.
+    pub fn error(mut self, error: &'a str) -> Self {
+        self.error = Some(error);
+        self
+    }
+
+    /// An info glyph after the label, with a tooltip.
+    pub fn info(mut self, info: &'a str) -> Self {
+        self.info = Some(info);
+        self
+    }
+
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+        let theme = theme(ui.ctx());
+        field_chrome(
+            ui,
+            &theme,
+            self.label,
+            self.hint,
+            self.error,
+            self.info,
+            self.required,
+            content,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn field_chrome<R>(
+    ui: &mut Ui,
+    theme: &danmo_ui_core::Theme,
+    label: Option<&str>,
+    hint: Option<&str>,
+    error: Option<&str>,
+    info: Option<&str>,
+    required: bool,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    if label.is_none() && hint.is_none() && error.is_none() && info.is_none() && !required {
+        return content(ui);
+    }
+    let mut out = None;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if label.is_some() || info.is_some() || required {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if let Some(label) = label {
+                    ui.label(
+                        egui::RichText::new(label)
+                            .font(theme.medium_font(spec::UI.size))
+                            .color(theme.palette.label_primary),
+                    );
+                }
+                if required {
+                    ui.label(
+                        egui::RichText::new("*")
+                            .font(theme.medium_font(spec::UI.size))
+                            .color(theme.palette.danger),
+                    );
+                }
+                if let Some(info) = info {
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
+                    Icon::Info.paint(ui.painter(), rect.shrink(2.0), theme.palette.label_tertiary);
+                    crate::tooltip::Tooltip::new(info).show(&response);
+                }
+            });
+            ui.add_space(8.0);
+        }
+        out = Some(content(ui));
+        if let Some(error) = error {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(error)
+                    .font(egui::FontId::proportional(spec::UI_MICRO.size))
+                    .color(theme.palette.danger),
+            );
+        } else if let Some(hint) = hint {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(hint)
+                    .font(egui::FontId::proportional(spec::UI_MICRO.size))
+                    .color(theme.palette.label_secondary),
+            );
+        }
+    });
+    out.expect("field content")
+}
+
+/// A labelled text field, following `text-input-v2.css`.
 pub struct TextInput<'a> {
     value: &'a mut String,
     label: Option<&'a str>,
     hint: Option<&'a str>,
     error: Option<&'a str>,
+    info: Option<&'a str>,
     icon: Option<Icon>,
     mono: bool,
     width: Option<f32>,
@@ -22,6 +144,8 @@ pub struct TextInput<'a> {
     rows: usize,
     enabled: bool,
     clearable: bool,
+    large: bool,
+    required: bool,
     a11y_name: Option<&'a str>,
 }
 
@@ -32,13 +156,16 @@ impl<'a> TextInput<'a> {
             label: None,
             hint: None,
             error: None,
+            info: None,
             icon: None,
             mono: false,
             width: None,
             multiline: false,
-            rows: 4,
+            rows: 3,
             enabled: true,
             clearable: true,
+            large: false,
+            required: false,
             a11y_name: None,
         }
     }
@@ -58,6 +185,11 @@ impl<'a> TextInput<'a> {
         self
     }
 
+    pub fn info(mut self, info: &'a str) -> Self {
+        self.info = Some(info);
+        self
+    }
+
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
@@ -73,9 +205,11 @@ impl<'a> TextInput<'a> {
         self
     }
 
+    /// A multi-line field. `rows` is the minimum visible line count; the
+    /// field grows with its content up to 12 lines.
     pub fn multiline(mut self, rows: usize) -> Self {
         self.multiline = true;
-        self.rows = rows;
+        self.rows = rows.max(1);
         self
     }
 
@@ -84,197 +218,292 @@ impl<'a> TextInput<'a> {
         self
     }
 
-    /// Show a clear button while the field has text. On by default for single-line
-    /// fields; the button keeps focus in the field after emptying it.
+    /// Show a clear button while the field has text.
     pub fn clearable(mut self, clearable: bool) -> Self {
         self.clearable = clearable;
         self
     }
 
-    /// Accessible name for inputs that are labelled by a surrounding row.
+    /// The v2 large appearance (32 pt instead of 28).
+    pub fn large(mut self, large: bool) -> Self {
+        self.large = large;
+        self
+    }
+
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
     pub fn accessible_name(mut self, name: &'a str) -> Self {
         self.a11y_name = Some(name);
         self
     }
 
-    pub fn show(self, ui: &mut Ui) -> Response {
-        if let Some(width) = self.width {
-            ui.set_width(width);
-        }
+    pub fn show(mut self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
+        let label = self.label;
+        let hint = self.hint;
+        let error = self.error;
+        let info = self.info;
+        let required = self.required;
+        field_chrome(ui, &theme, label, hint, error, info, required, |ui| {
+            self.show_control(ui, &theme)
+        })
+    }
+
+    fn show_control(&mut self, ui: &mut Ui, theme: &danmo_ui_core::Theme) -> Response {
         let enabled = self.enabled && ui.is_enabled();
-        if let Some(label) = self.label {
-            ui.label(rich_text(
-                &theme,
-                TextRole::Caption,
-                theme.palette.label_secondary,
-                label,
-            ));
-            ui.add_space(4.0);
-        }
-
-        let border = if self.error.is_some() {
-            theme.palette.danger_border
+        let width = self.width.unwrap_or_else(|| ui.available_width());
+        let lines = self.value.lines().count().max(self.rows).clamp(1, 12);
+        let height = if self.multiline {
+            (16.0 + lines as f32 * 18.0).max(80.0)
+        } else if self.large {
+            spec::control::HEIGHT_LARGE
         } else {
-            theme.palette.border_subtle
+            spec::control::HEIGHT
         };
-        let frame = egui::Frame::new()
-            .fill(if enabled {
-                theme.palette.fill_secondary
-            } else {
-                theme.palette.surface_inset
-            })
-            .stroke(Stroke::new(1.0, border))
-            .corner_radius(CornerRadius::same(theme.radius.input))
-            .inner_margin(egui::Margin::symmetric(
-                10,
-                if self.multiline { 8 } else { 7 },
-            ));
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+        let invalid = self.error.is_some();
+        let radius = egui::CornerRadius::same(spec::control::RADIUS);
 
+        let left = rect.left()
+            + if self.icon.is_some() {
+                8.0 + spec::control::ICON + 6.0
+            } else {
+                8.0
+            };
+        let show_clear = self.clearable && !self.multiline && !self.value.is_empty();
+        let right = rect.right() - if show_clear { 28.0 } else { 8.0 };
+        let (top, bottom) = if self.multiline {
+            (rect.top() + 8.0, rect.bottom() - 8.0)
+        } else {
+            (rect.top() + 6.0, rect.bottom() - 6.0)
+        };
+        let text_rect = egui::Rect::from_min_max(
+            egui::Pos2::new(left, top),
+            egui::Pos2::new(right.max(left + 16.0), bottom),
+        );
+
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect).layout(
+            if self.multiline {
+                egui::Layout::top_down(egui::Align::Min)
+            } else {
+                egui::Layout::left_to_right(egui::Align::Center)
+            },
+        ));
         let font = if self.mono {
             theme.font_id(TextRole::Mono)
         } else {
-            theme.font_id(TextRole::Body)
+            egui::FontId::proportional(spec::UI.size)
         };
-
-        // Reserve the clear button's slot up front so the text area does not jump
-        // when the first character arrives. Multi-line fields keep the full width.
-        let clear_slot = if self.clearable && !self.multiline {
-            22.0
+        let text_color = if enabled {
+            theme.palette.label_primary
         } else {
-            0.0
+            theme.palette.label_disabled
         };
-        let mut cleared = false;
-
-        let frame_response = frame.show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            // Keep the leading icon and the trailing clear button in a
-            // predictable order even when the field sits in an RTL row. Use a
-            // row-sized region; `with_layout` would stretch to the full height.
-            let row = Vec2::new(ui.available_width(), ui.spacing().interact_size.y);
-            ui.allocate_ui_with_layout(
-                row,
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    if let Some(icon) = self.icon {
-                        let icon_rect = egui::Rect::from_center_size(
-                            egui::Pos2::new(ui.cursor().min.x + 8.0, ui.cursor().min.y + 9.0),
-                            Vec2::splat(14.0),
-                        );
-                        icon.paint(ui.painter(), icon_rect, theme.palette.label_tertiary);
-                        ui.add_space(20.0);
-                    }
-                    let edit_width = if clear_slot > 0.0 {
-                        (ui.available_width() - clear_slot).max(24.0)
-                    } else {
-                        f32::INFINITY
-                    };
-                    let mut edit = TextEdit::singleline(self.value)
-                        .frame(egui::Frame::NONE)
-                        .font(font.clone())
-                        .text_color(if enabled {
-                            theme.palette.label_primary
-                        } else {
-                            theme.palette.label_disabled
-                        })
-                        .desired_width(edit_width)
-                        .margin(Vec2::ZERO)
-                        .align(egui::Align2::LEFT_CENTER);
-                    if self.multiline {
-                        edit = TextEdit::multiline(self.value)
-                            .frame(egui::Frame::NONE)
-                            .font(font)
-                            .text_color(if enabled {
-                                theme.palette.label_primary
-                            } else {
-                                theme.palette.label_disabled
-                            })
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(self.rows)
-                            .margin(Vec2::ZERO);
-                    }
-                    if let Some(hint) = self.hint {
-                        edit = edit.hint_text(hint);
-                    }
-                    let edit_response = ui.add_enabled(enabled, edit);
-
-                    if clear_slot > 0.0 && enabled && !self.value.is_empty() {
-                        let (clear_rect, clear_response) =
-                            ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
-                        let hovered = clear_response.hovered();
-                        if hovered {
-                            ui.painter().rect_filled(
-                                clear_rect,
-                                CornerRadius::same(theme.radius.button),
-                                theme.palette.surface_inset_hover,
-                            );
-                        }
-                        Icon::Close.paint(
-                            ui.painter(),
-                            clear_rect.shrink(4.0),
-                            if hovered {
-                                theme.palette.label_primary
-                            } else {
-                                theme.palette.label_tertiary
-                            },
-                        );
-                        let clear_response = clear_response
-                            .on_hover_cursor(CursorIcon::PointingHand)
-                            .on_hover_text("清除");
-                        clear_response
-                            .widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, "清除"));
-                        if clear_response.clicked() {
-                            self.value.clear();
-                            cleared = true;
-                            edit_response.request_focus();
-                        }
-                    }
-                    edit_response
-                },
-            )
-            .inner
-        });
-
-        let mut response = frame_response.inner;
-        let rect = frame_response.response.rect;
-        let frame_hovered = frame_response.response.hovered();
+        let mut edit = if self.multiline {
+            TextEdit::multiline(self.value)
+                .frame(egui::Frame::NONE)
+                .margin(Vec2::ZERO)
+                .desired_rows(lines)
+                .desired_width(f32::INFINITY)
+        } else {
+            TextEdit::singleline(self.value)
+                .frame(egui::Frame::NONE)
+                .margin(Vec2::ZERO)
+                .desired_width(f32::INFINITY)
+        };
+        edit = edit.font(font).text_color(text_color);
+        if let Some(hint) = self.hint {
+            edit = edit.hint_text(hint);
+        }
+        let hovered = enabled && response.hovered();
         let painter = ui.painter();
-        if cleared {
+        if !enabled {
+            painter.add(
+                egui::epaint::Shadow {
+                    offset: [0, 1],
+                    blur: 2,
+                    spread: 0,
+                    color: theme.palette.shadow,
+                }
+                .as_shape(rect, radius),
+            );
+        }
+        let fill = if enabled {
+            theme.palette.bg_base
+        } else {
+            dim(theme.palette.bg_base)
+        };
+        painter.rect_filled(rect, radius, fill);
+        if hovered {
+            painter.rect_filled(rect, radius, theme.palette.surface_inset);
+        }
+        let lit = egui::Rect::from_min_max(
+            egui::pos2(rect.left(), rect.top()),
+            egui::pos2(rect.right(), rect.top() + 0.5),
+        );
+        painter.rect_filled(lit, radius, theme.palette.elevation_lit);
+
+        // Add the text after the shell so its glyphs are not covered by the
+        // fill (painting order is call order in egui).
+        let edit_response = child.add_enabled(enabled, edit);
+        let focused = enabled && (edit_response.has_focus() || response.has_focus());
+
+        if let Some(icon) = self.icon {
+            icon.paint(
+                painter,
+                egui::Rect::from_center_size(
+                    egui::Pos2::new(
+                        rect.left() + 8.0 + spec::control::ICON / 2.0,
+                        rect.center().y,
+                    ),
+                    Vec2::splat(spec::control::ICON),
+                ),
+                theme.palette.label_tertiary,
+            );
+        }
+
+        let mut cleared = false;
+        if show_clear {
+            let clear_rect = egui::Rect::from_center_size(
+                egui::Pos2::new(rect.right() - 5.0 - 10.0, rect.center().y),
+                Vec2::splat(20.0),
+            );
+            let clear = ui.interact(clear_rect, response.id.with("clear"), Sense::click());
+            clear.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, "清除"));
+            if clear.hovered() {
+                painter.rect_filled(
+                    clear_rect,
+                    egui::CornerRadius::same(4),
+                    theme.palette.surface_inset,
+                );
+            }
+            Icon::Close.paint(
+                painter,
+                clear_rect.shrink(5.0),
+                if clear.hovered() {
+                    theme.palette.label_primary
+                } else {
+                    theme.palette.label_tertiary
+                },
+            );
+            if clear.clicked() {
+                self.value.clear();
+                cleared = true;
+                edit_response.request_focus();
+            }
+            if clear.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
+        }
+
+        let stroke_color = if invalid {
+            theme.palette.danger
+        } else if focused {
+            theme.palette.focus_ring
+        } else {
+            theme.palette.elevation_ring
+        };
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(
+                1.0,
+                if enabled {
+                    stroke_color
+                } else {
+                    dim(stroke_color)
+                },
+            ),
+            StrokeKind::Inside,
+        );
+
+        let name = self
+            .a11y_name
+            .or(self.label)
+            .or(self.hint)
+            .unwrap_or("文本输入");
+        edit_response.widget_info(|| WidgetInfo::labeled(egui::Role::TextInput, enabled, name));
+
+        let mut response = response;
+        if enabled {
+            response = response.on_hover_cursor(CursorIcon::Text);
+        }
+        if cleared || edit_response.changed() {
             response.mark_changed();
         }
-        if response.has_focus() {
-            painter.rect_stroke(
-                rect.expand(1.5),
-                CornerRadius::same(theme.radius.input),
-                Stroke::new(1.5, theme.palette.focus_ring),
-                StrokeKind::Outside,
-            );
-        } else if frame_hovered || response.hovered() {
-            painter.rect_stroke(
-                rect,
-                CornerRadius::same(theme.radius.input),
-                Stroke::new(1.0, theme.palette.border_strong),
-                StrokeKind::Inside,
-            );
-        }
-
-        if let Some(name) = self.a11y_name.or(self.label).or(self.hint) {
-            response = response.accessible_name(name);
-        }
-
-        if let Some(error) = self.error {
-            ui.add_space(4.0);
-            let color = theme.palette.danger;
-            ui.label(egui::RichText::new(error).size(12.0).color(color));
+        if !enabled {
+            response = response.on_hover_text("");
         }
         response
     }
 }
 
-/// A checkbox with a label.
+/// A multi-line field. The auto-growing control behind `TextInput::multiline`.
+pub struct TextArea<'a> {
+    inner: TextInput<'a>,
+}
+
+impl<'a> TextArea<'a> {
+    pub fn new(value: &'a mut String) -> Self {
+        Self {
+            inner: TextInput::new(value).multiline(3),
+        }
+    }
+
+    pub fn rows(mut self, rows: usize) -> Self {
+        self.inner = self.inner.multiline(rows);
+        self
+    }
+
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.inner = self.inner.label(label);
+        self
+    }
+
+    pub fn hint(mut self, hint: &'a str) -> Self {
+        self.inner = self.inner.hint(hint);
+        self
+    }
+
+    pub fn error(mut self, error: &'a str) -> Self {
+        self.inner = self.inner.error(error);
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.inner = self.inner.width(width);
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.inner = self.inner.enabled(enabled);
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        self.inner.show(ui)
+    }
+}
+
+/// A disabled control is painted at 50% opacity (`button-v2` / `text-input-v2`).
+fn dim(color: Color32) -> Color32 {
+    Color32::from_rgba_unmultiplied(
+        color.r(),
+        color.g(),
+        color.b(),
+        (color.a() as f32 * 0.5).round() as u8,
+    )
+}
+
+/// A v2 checkbox: a 16 pt box, a 13/440 label and an optional
+/// 11/440 description (`checkbox-v2.css`).
 pub struct Checkbox<'a> {
     checked: &'a mut bool,
     label: &'a str,
+    description: Option<&'a str>,
     enabled: bool,
 }
 
@@ -283,8 +512,14 @@ impl<'a> Checkbox<'a> {
         Self {
             checked,
             label,
+            description: None,
             enabled: true,
         }
+    }
+
+    pub fn description(mut self, description: &'a str) -> Self {
+        self.description = Some(description);
+        self
     }
 
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -295,20 +530,37 @@ impl<'a> Checkbox<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let enabled = self.enabled && ui.is_enabled();
-        let font = theme.font_id(TextRole::Nav);
-        let galley = ui.painter().layout_no_wrap(
-            self.label.to_owned(),
-            font,
-            if enabled {
-                theme.palette.label_primary
-            } else {
-                theme.palette.label_disabled
-            },
-        );
+        let p = &theme.palette;
+        let label_font = egui::FontId::proportional(spec::UI.size);
+        let label_ink = if enabled {
+            p.label_primary
+        } else {
+            dim(p.label_primary)
+        };
+        let label = ui
+            .painter()
+            .layout_no_wrap(self.label.to_owned(), label_font, label_ink);
+        let description = self.description.map(|description| {
+            ui.painter().layout_no_wrap(
+                description.to_owned(),
+                egui::FontId::proportional(spec::UI_MICRO.size),
+                if enabled {
+                    p.label_secondary
+                } else {
+                    dim(p.label_secondary)
+                },
+            )
+        });
+        let text_w = label
+            .size()
+            .x
+            .max(description.as_ref().map_or(0.0, |g| g.size().x));
+        let label_h = label.size().y;
+        let text_h = label_h + description.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
         let box_size = 16.0;
         let gap = 8.0;
-        let width = box_size + gap + galley.size().x;
-        let height = 22.0_f32.max(galley.size().y);
+        let height = text_h.max(20.0);
+        let width = box_size + gap + text_w;
         let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         if response.clicked() && enabled {
             *self.checked = !*self.checked;
@@ -318,18 +570,14 @@ impl<'a> Checkbox<'a> {
             egui::Pos2::new(rect.left() + box_size / 2.0, rect.center().y),
             Vec2::splat(box_size),
         );
-        let radius = CornerRadius::same(4);
+        let radius = egui::CornerRadius::same(4);
         let painter = ui.painter();
         let hovered = enabled && response.hovered();
         if *self.checked {
             painter.rect_filled(
                 box_rect,
                 radius,
-                if enabled {
-                    theme.palette.accent
-                } else {
-                    theme.palette.fill_tertiary
-                },
+                if enabled { p.accent } else { dim(p.accent) },
             );
             Icon::Check.paint_with(
                 painter,
@@ -337,59 +585,76 @@ impl<'a> Checkbox<'a> {
                 Stroke::new(
                     2.0,
                     if enabled {
-                        theme.palette.label_on_accent
+                        p.label_on_accent
                     } else {
-                        theme.palette.label_disabled
+                        dim(p.label_on_accent)
                     },
                 ),
             );
         } else {
-            painter.rect_filled(box_rect, radius, theme.palette.fill_secondary);
+            painter.rect_filled(
+                box_rect,
+                radius,
+                if enabled { p.bg_base } else { dim(p.bg_base) },
+            );
             painter.rect_stroke(
                 box_rect,
                 radius,
                 Stroke::new(
                     1.0,
-                    if hovered {
-                        theme.palette.border_strong
+                    if enabled {
+                        p.border_strong
                     } else {
-                        theme.palette.border
+                        dim(p.border_strong)
                     },
                 ),
                 StrokeKind::Inside,
             );
         }
+        if hovered && !*self.checked {
+            painter.rect_filled(box_rect, radius, p.surface_inset);
+        }
         if response.has_focus() {
             painter.rect_stroke(
-                box_rect.expand(2.0),
+                box_rect.expand(1.0),
                 radius,
-                Stroke::new(1.5, theme.palette.focus_ring),
+                Stroke::new(spec::control::FOCUS_WIDTH, p.focus_ring),
                 StrokeKind::Outside,
             );
         }
+        let top = rect.center().y - text_h / 2.0;
         painter.galley(
-            egui::Pos2::new(
-                box_rect.right() + gap,
-                rect.center().y - galley.size().y / 2.0,
-            ),
-            galley,
-            theme.palette.label_primary,
+            egui::Pos2::new(box_rect.right() + gap, top),
+            label,
+            label_ink,
         );
+        if let Some(description) = description {
+            painter.galley(
+                egui::Pos2::new(box_rect.right() + gap, top + label_h + 4.0),
+                description,
+                if enabled {
+                    p.label_secondary
+                } else {
+                    dim(p.label_secondary)
+                },
+            );
+        }
         if enabled {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
         }
         let checked = *self.checked;
-        response.widget_info(|| {
-            WidgetInfo::selected(egui::Role::CheckBox, enabled, checked, self.label)
-        });
+        let name = self.label;
+        response.widget_info(|| WidgetInfo::selected(egui::Role::CheckBox, enabled, checked, name));
         response
     }
 }
 
-/// An iOS-style switch.
+/// A v2 switch: a 24×16 track with a 12 pt thumb, a 13/530 label and an
+/// optional 11/440 description (`switch-v2.css`).
 pub struct Switch<'a> {
     on: &'a mut bool,
     label: &'a str,
+    description: Option<&'a str>,
     enabled: bool,
 }
 
@@ -398,8 +663,14 @@ impl<'a> Switch<'a> {
         Self {
             on,
             label,
+            description: None,
             enabled: true,
         }
+    }
+
+    pub fn description(mut self, description: &'a str) -> Self {
+        self.description = Some(description);
+        self
     }
 
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -410,23 +681,39 @@ impl<'a> Switch<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let enabled = self.enabled && ui.is_enabled();
-        let font = theme.font_id(TextRole::Nav);
-        let galley = ui.painter().layout_no_wrap(
+        let p = &theme.palette;
+        let label_ink = if enabled {
+            p.label_primary
+        } else {
+            dim(p.label_primary)
+        };
+        let label = ui.painter().layout_no_wrap(
             self.label.to_owned(),
-            font,
-            if enabled {
-                theme.palette.label_primary
-            } else {
-                theme.palette.label_disabled
-            },
+            theme.medium_font(spec::UI_COMPACT.size),
+            label_ink,
         );
-        let track = Vec2::new(34.0, 20.0);
-        let gap = 9.0;
-        let height = 24.0_f32.max(galley.size().y);
-        let (rect, mut response) = ui.allocate_exact_size(
-            Vec2::new(track.x + gap + galley.size().x, height),
-            Sense::click(),
-        );
+        let description = self.description.map(|description| {
+            ui.painter().layout_no_wrap(
+                description.to_owned(),
+                egui::FontId::proportional(spec::UI_MICRO.size),
+                if enabled {
+                    p.label_secondary
+                } else {
+                    dim(p.label_secondary)
+                },
+            )
+        });
+        let text_w = label
+            .size()
+            .x
+            .max(description.as_ref().map_or(0.0, |g| g.size().x));
+        let label_h = label.size().y;
+        let text_h = label_h + description.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
+        let track = Vec2::new(24.0, 16.0);
+        let gap = 8.0;
+        let height = text_h.max(20.0);
+        let (rect, mut response) =
+            ui.allocate_exact_size(Vec2::new(track.x + gap + text_w, height), Sense::click());
         if response.clicked() && enabled {
             *self.on = !*self.on;
             response.mark_changed();
@@ -435,55 +722,85 @@ impl<'a> Switch<'a> {
             egui::Pos2::new(rect.left() + track.x / 2.0, rect.center().y),
             track,
         );
-        let t = ui
-            .ctx()
-            .animate_bool_with_time(response.id, *self.on, theme.motion.fast);
-        let radius = CornerRadius::same(theme.radius.pill);
+        let t = ui.ctx().animate_bool_with_time(response.id, *self.on, 0.09);
+        let radius = egui::CornerRadius::same(4);
         let painter = ui.painter();
-        let off = Color32::from_rgba_unmultiplied(
-            theme.palette.label_primary.r(),
-            theme.palette.label_primary.g(),
-            theme.palette.label_primary.b(),
-            40,
-        );
-        let fill = crate::core::mix(off, theme.palette.accent, t);
-        painter.rect_filled(
+        let hovered = enabled && response.hovered();
+        let off = if enabled {
+            p.fill_tertiary
+        } else {
+            dim(p.fill_tertiary)
+        };
+        painter.rect_filled(track_rect, radius, off);
+        if hovered {
+            painter.rect_filled(track_rect, radius, p.surface_inset);
+        }
+        if t > 0.0 {
+            let on = crate::core::mix(p.fill_tertiary, p.accent, if enabled { t } else { 0.5 });
+            painter.rect_filled(track_rect, radius, on);
+        }
+        painter.rect_stroke(
             track_rect,
             radius,
+            Stroke::new(
+                1.0,
+                if enabled {
+                    p.elevation_ring
+                } else {
+                    dim(p.elevation_ring)
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        let knob = 12.0;
+        let travel = track_rect.width() - knob - 4.0;
+        let knob_rect = egui::Rect::from_min_size(
+            egui::Pos2::new(
+                track_rect.left() + 2.0 + travel * t,
+                track_rect.center().y - knob / 2.0,
+            ),
+            Vec2::splat(knob),
+        );
+        painter.rect_filled(
+            knob_rect,
+            egui::CornerRadius::same(2),
             if enabled {
-                fill
+                p.switch_thumb
             } else {
-                theme.palette.fill_tertiary
+                dim(p.switch_thumb)
             },
         );
-        let knob_radius = 8.0;
-        let travel = track_rect.width() - 2.0 * (knob_radius + 2.0);
-        let knob_x = track_rect.left() + 2.0 + knob_radius + travel * t;
-        painter.circle_filled(
-            egui::Pos2::new(knob_x, track_rect.center().y),
-            knob_radius,
-            if enabled {
-                Color32::WHITE
-            } else {
-                theme.palette.label_disabled
-            },
+        painter.rect_stroke(
+            knob_rect,
+            egui::CornerRadius::same(2),
+            Stroke::new(1.0, p.elevation_ring),
+            StrokeKind::Inside,
         );
         if response.has_focus() {
             painter.rect_stroke(
-                track_rect.expand(2.0),
+                track_rect.expand(1.0),
                 radius,
-                Stroke::new(1.5, theme.palette.focus_ring),
+                Stroke::new(spec::control::FOCUS_WIDTH, p.focus_ring),
                 StrokeKind::Outside,
             );
         }
+        let top = rect.center().y - text_h / 2.0;
         painter.galley(
-            egui::Pos2::new(
-                track_rect.right() + gap,
-                rect.center().y - galley.size().y / 2.0,
-            ),
-            galley,
-            theme.palette.label_primary,
+            egui::Pos2::new(track_rect.right() + gap, top),
+            label,
+            label_ink,
         );
+        if let Some(description) = description {
+            painter.galley(
+                egui::Pos2::new(track_rect.right() + gap, top + label_h + 4.0),
+                description,
+                if enabled {
+                    p.label_secondary
+                } else {
+                    dim(p.label_secondary)
+                },
+            );
+        }
         if enabled {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
         }
@@ -498,13 +815,160 @@ impl<'a> Switch<'a> {
     }
 }
 
-/// A labelled dropdown. Selecting an option marks the response changed.
+/// An inline editor, following rune's inline input: a 28 pt shell with an
+/// optional prefix block and a bare 13/440 field.
+pub struct InlineInput<'a> {
+    id_salt: &'a str,
+    value: &'a mut String,
+    prefix: Option<&'a str>,
+    width: Option<f32>,
+    enabled: bool,
+}
+
+impl<'a> InlineInput<'a> {
+    pub fn new(id_salt: &'a str, value: &'a mut String) -> Self {
+        Self {
+            id_salt,
+            value,
+            prefix: None,
+            width: None,
+            enabled: true,
+        }
+    }
+
+    pub fn prefix(mut self, prefix: &'a str) -> Self {
+        self.prefix = Some(prefix);
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = theme(ui.ctx());
+        let p = &theme.palette;
+        let enabled = self.enabled && ui.is_enabled();
+        let width = self.width.unwrap_or(280.0);
+        let height = 28.0;
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+        let font = egui::FontId::proportional(spec::UI.size);
+        let prefix_w = self.prefix.map_or(0.0, |prefix| {
+            let g = ui
+                .painter()
+                .layout_no_wrap(prefix.to_owned(), font.clone(), p.label_secondary);
+            (g.size().x + 16.0).max(40.0)
+        });
+        let field_left = rect.left() + prefix_w + if self.prefix.is_some() { 1.0 } else { 0.0 };
+        let text_rect = egui::Rect::from_min_max(
+            egui::Pos2::new(field_left + 8.0, rect.top() + 6.0),
+            egui::Pos2::new(rect.right() - 8.0, rect.bottom() - 6.0),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(text_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        let mut edit = TextEdit::singleline(self.value)
+            .id_salt(self.id_salt)
+            .frame(egui::Frame::NONE)
+            .margin(Vec2::ZERO)
+            .desired_width(f32::INFINITY)
+            .font(font.clone())
+            .text_color(if enabled {
+                p.label_primary
+            } else {
+                p.label_disabled
+            });
+        edit = edit.hint_text("");
+        let hovered = enabled && response.hovered();
+        let painter = ui.painter();
+        let radius = egui::CornerRadius::same(spec::control::RADIUS);
+        painter.add(
+            egui::epaint::Shadow {
+                offset: [0, 1],
+                blur: 2,
+                spread: 0,
+                color: p.shadow,
+            }
+            .as_shape(rect, radius),
+        );
+        painter.rect_filled(rect, radius, p.bg_base);
+        if hovered {
+            painter.rect_filled(rect, radius, p.surface_inset);
+        }
+        let lit = egui::Rect::from_min_max(
+            egui::pos2(rect.left(), rect.top()),
+            egui::pos2(rect.right(), rect.top() + 0.5),
+        );
+        painter.rect_filled(lit, radius, p.elevation_lit);
+        let edit_response = child.add_enabled(enabled, edit);
+        let focused = enabled && edit_response.has_focus();
+        if let Some(prefix) = self.prefix {
+            let prefix_rect = egui::Rect::from_min_max(
+                rect.min,
+                egui::pos2(rect.left() + prefix_w, rect.bottom()),
+            );
+            painter.rect_filled(prefix_rect, radius, p.bg_base);
+            let g = painter.layout_no_wrap(prefix.to_owned(), font, p.label_secondary);
+            painter.galley(
+                egui::Pos2::new(
+                    prefix_rect.left() + 8.0,
+                    prefix_rect.center().y - g.size().y / 2.0,
+                ),
+                g,
+                p.label_secondary,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(rect.left() + prefix_w, rect.top()),
+                    egui::pos2(rect.left() + prefix_w + 1.0, rect.bottom()),
+                ),
+                egui::CornerRadius::ZERO,
+                p.border_subtle,
+            );
+        }
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(
+                1.0,
+                if focused {
+                    p.focus_ring
+                } else {
+                    p.elevation_ring
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        edit_response
+            .widget_info(|| WidgetInfo::labeled(egui::Role::TextInput, enabled, "行内输入"));
+        let mut response = response;
+        if enabled {
+            response = response.on_hover_cursor(CursorIcon::Text);
+        }
+        if edit_response.changed() {
+            response.mark_changed();
+        }
+        response
+    }
+}
+
+/// A labelled dropdown, following opencode-rune's select list and trigger
+/// math (\`popup/menu.rs\`, \`composer/mod.rs\`).
 pub struct Select<'a, T> {
     value: &'a mut T,
     options: &'a [(T, &'a str)],
     label: Option<&'a str>,
     width: f32,
     id_salt: &'a str,
+    ghost: bool,
 }
 
 impl<'a, T: Clone + PartialEq> Select<'a, T> {
@@ -513,8 +977,9 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             value,
             options,
             label: None,
-            width: 220.0,
+            width: 280.0,
             id_salt,
+            ghost: false,
         }
     }
 
@@ -528,17 +993,23 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
         self
     }
 
-    pub fn show(self, ui: &mut Ui) -> Response {
+    /// Borderless, low-chrome trigger for dense toolbars / composer trays,
+    /// matching Rune's 28 pt ghost pill.
+    pub fn ghost(mut self, ghost: bool) -> Self {
+        self.ghost = ghost;
+        self
+    }
+
+    pub fn show(mut self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
-        if let Some(label) = self.label {
-            ui.label(rich_text(
-                &theme,
-                TextRole::Caption,
-                theme.palette.label_secondary,
-                label,
-            ));
-            ui.add_space(4.0);
-        }
+        let label = self.label;
+        field_chrome(ui, &theme, label, None, None, None, false, |ui| {
+            self.show_control(ui, &theme)
+        })
+    }
+
+    fn show_control(&mut self, ui: &mut Ui, theme: &danmo_ui_core::Theme) -> Response {
+        let p = &theme.palette;
         let current = self
             .options
             .iter()
@@ -546,30 +1017,180 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             .map(|(_, label)| *label)
             .unwrap_or("—");
         let mut changed = false;
-        let response = egui::ComboBox::from_id_salt(self.id_salt)
-            .width(self.width)
-            .selected_text(rich_text(
-                &theme,
-                TextRole::Body,
-                theme.palette.label_primary,
-                current,
-            ))
-            .show_ui(ui, |ui| {
-                for (value, label) in self.options {
-                    if ui
-                        .selectable_label(
-                            value == self.value,
-                            rich_text(&theme, TextRole::Body, theme.palette.label_primary, *label),
-                        )
-                        .clicked()
-                    {
-                        *self.value = value.clone();
-                        changed = true;
-                    }
+        let inline = self.ghost;
+        // Rune's composer ghost: 28 tall, 6 corners, 11 / 7 in, 4 gap, 16 chevron.
+        // The boxed form control uses the same shell as its 28 pt TextInput.
+        let (height, radius, pad_l, pad_r, gap, chevron) = if inline {
+            (28.0, 6, 11.0, 7.0, 4.0, 16.0)
+        } else {
+            (28.0, 6, 8.0, 6.0, 4.0, 20.0)
+        };
+        let font = egui::FontId::proportional(spec::UI.size);
+        let text_color = if inline {
+            p.label_secondary
+        } else {
+            p.label_primary
+        };
+        let galley = ui
+            .painter()
+            .layout_no_wrap(current.to_owned(), font, text_color);
+        let natural = pad_l + galley.size().x + gap + chevron + pad_r;
+        let width = if inline {
+            natural
+        } else {
+            self.width.max(natural)
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+        let popup_id = ui.make_persistent_id((self.id_salt, "select-popup"));
+        let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+        let hovered = response.hovered();
+        let painter = ui.painter();
+        let corners = egui::CornerRadius::same(radius);
+        if inline {
+            let fill = if open {
+                p.surface_inset_hover
+            } else if hovered {
+                p.surface_inset
+            } else {
+                Color32::TRANSPARENT
+            };
+            painter.rect_filled(rect, corners, fill);
+        } else {
+            painter.add(
+                egui::epaint::Shadow {
+                    offset: [0, 1],
+                    blur: 2,
+                    spread: 0,
+                    color: p.shadow,
                 }
-            })
-            .response;
+                .as_shape(rect, corners),
+            );
+            painter.rect_filled(rect, corners, p.bg_base);
+            if hovered {
+                painter.rect_filled(rect, corners, p.surface_inset);
+            }
+            let lit = egui::Rect::from_min_max(
+                egui::pos2(rect.left(), rect.top()),
+                egui::pos2(rect.right(), rect.top() + 0.5),
+            );
+            painter.rect_filled(lit, corners, p.elevation_lit);
+            painter.rect_stroke(
+                rect,
+                corners,
+                Stroke::new(1.0, p.elevation_ring),
+                StrokeKind::Inside,
+            );
+        }
+        if response.has_focus() && !open {
+            painter.rect_stroke(
+                rect,
+                corners,
+                Stroke::new(if inline { 1.5 } else { 1.0 }, p.focus_ring),
+                StrokeKind::Inside,
+            );
+        }
+        painter.galley(
+            egui::Pos2::new(rect.left() + pad_l, rect.center().y - galley.size().y / 2.0),
+            galley,
+            text_color,
+        );
+        let chevron_rect = egui::Rect::from_center_size(
+            egui::Pos2::new(rect.right() - pad_r - chevron / 2.0, rect.center().y),
+            Vec2::splat(chevron),
+        );
+        Icon::ChevronDown.paint(
+            painter,
+            chevron_rect.shrink(if inline { 1.0 } else { 2.0 }),
+            if open {
+                p.label_primary
+            } else {
+                p.label_secondary
+            },
+        );
+
+        // Rune's select content: layer-01, radius 8 (4 inset + 4 row), 4 in,
+        // rows 2 apart, 28 tall, at most 192 tall, right-aligned to the trigger.
+        let frame = egui::Frame::new()
+            .fill(p.bg_base)
+            .stroke(Stroke::new(1.0, p.elevation_ring))
+            .corner_radius(egui::CornerRadius::same(8))
+            .inner_margin(egui::Margin::same(4))
+            .shadow(egui::epaint::Shadow {
+                offset: [0, 8],
+                blur: 16,
+                spread: 0,
+                color: p.shadow_far,
+            });
+        egui::Popup::menu(&response)
+            .id(popup_id)
+            .width(width.max(160.0))
+            .gap(2.0)
+            .align(egui::RectAlign::BOTTOM_END)
+            .frame(frame)
+            .show(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                egui::ScrollArea::vertical()
+                    .max_height(192.0)
+                    .show(ui, |ui| {
+                        for (value, label) in self.options {
+                            let row_w = ui.available_width();
+                            let (row_rect, row) =
+                                ui.allocate_exact_size(Vec2::new(row_w, 28.0), Sense::click());
+                            if row.hovered() {
+                                ui.painter().rect_filled(
+                                    row_rect,
+                                    egui::CornerRadius::same(4),
+                                    p.row_active,
+                                );
+                            }
+                            let selected = value == self.value;
+                            let row_galley = ui.painter().layout_no_wrap(
+                                (*label).to_owned(),
+                                egui::FontId::proportional(spec::UI.size),
+                                p.label_primary,
+                            );
+                            ui.painter().galley(
+                                egui::Pos2::new(
+                                    row_rect.left() + 12.0,
+                                    row_rect.center().y - row_galley.size().y / 2.0,
+                                ),
+                                row_galley,
+                                p.label_primary,
+                            );
+                            if selected {
+                                Icon::Check.paint(
+                                    ui.painter(),
+                                    egui::Rect::from_center_size(
+                                        egui::Pos2::new(
+                                            row_rect.right() - 6.0 - 8.0,
+                                            row_rect.center().y,
+                                        ),
+                                        Vec2::splat(16.0),
+                                    ),
+                                    p.label_primary,
+                                );
+                            }
+                            row.widget_info(|| {
+                                WidgetInfo::selected(egui::Role::Button, true, selected, *label)
+                            });
+                            if row.clicked() {
+                                if !selected {
+                                    *self.value = value.clone();
+                                    changed = true;
+                                }
+                                ui.close();
+                            }
+                        }
+                    });
+            });
+
         let mut response = response;
+        response.widget_info(|| {
+            let mut info = WidgetInfo::new(egui::Role::ComboBox);
+            info.enabled = true;
+            info.current_text_value = Some(current.to_owned());
+            info
+        });
         response = response.accessible_name(self.label.unwrap_or(current));
         if changed {
             response.mark_changed();
