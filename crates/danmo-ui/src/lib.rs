@@ -10,7 +10,7 @@ pub use danmo_document_core::{
     DocumentView, EngineSnapshot, ExportFormat, ExportProgress, ExportRequest, HostFocus, HostIme,
     ImportRequest, LoadProgress, LoadState, SavePolicy, Viewport, Zoom,
 };
-pub use danmo_image::{ImageError, ImageView};
+pub use danmo_image::{FrameView, ImageError, ImageView};
 pub use danmo_markdown::{MarkdownOptions, MarkdownView, TocEntry};
 pub use danmo_pdf::{PdfDocument, PdfError, PdfFit, PdfView};
 pub use danmo_sheet::{CellValue, SheetView, Workbook};
@@ -34,8 +34,8 @@ pub use danmo_ui_egui::{
     DrawerSide, EmptyState, Field, IconButton, InlineInput, InputNumber, LineChart, ListRow,
     MenuButton, Notice, PillTabs, PillTabsSize, Progress, RadioGroup, RangeSlider, RangeValue, Row,
     SectionTabs, Segmented, Select, Skeleton, Slider, Sparkline, Spinner, SplitPane, Stack,
-    StackDirection, StatusDot, Switch, TabItem, Table, TableColumn, Tabs, TextArea, TextInput,
-    ThemeExt, ToastHost, Tone, Tooltip, TreeItem, TreeState, WorkspacePane,
+    StackDirection, StatusChip, StatusDot, Switch, TabItem, Table, TableColumn, Tabs, TextArea,
+    TextInput, ThemeExt, ToastHost, Tone, Tooltip, TreeItem, TreeState, WorkspacePane,
 };
 
 /// Charts backed by `egui_plot`, themed with Danmo tokens.
@@ -57,9 +57,10 @@ pub mod prelude {
         Keybinding, Language, LineChart, ListRow, MarkdownView, MenuButton, Notice, PdfView,
         PillTabs, PillTabsSize, PrefForm, PrefFormState, PrefPane, Progress, RadioGroup,
         RangeSlider, RangeValue, Row, SectionTabs, Segmented, Select, SheetView, Skeleton, Slider,
-        SlidesView, Sparkline, SplitPane, Stack, StackDirection, Switch, TabItem, Table,
-        TableColumn, Tabs, TextArea, TextInput, TextRole, Theme, ThemeExt, ThemeInfo, ThemeMode,
-        ThemeSwatch, ToastHost, Tone, Tooltip, TreeItem, TreeState, WordView, WorkspacePane,
+        SlidesView, Sparkline, SplitPane, Stack, StackDirection, StatusChip, Switch, TabItem,
+        Table, TableColumn, Tabs, TextArea, TextInput, TextRole, Theme, ThemeExt, ThemeInfo,
+        ThemeMode, ThemeSwatch, ToastHost, Tone, Tooltip, TreeItem, TreeState, WordView,
+        WorkspacePane,
     };
 }
 

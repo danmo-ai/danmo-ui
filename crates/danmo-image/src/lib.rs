@@ -249,6 +249,102 @@ fn human_bytes(bytes: usize) -> String {
     }
 }
 
+/// Live pixel-stream stage (screencast frames): one reused texture, fitted
+/// paint. Decoding errors keep the previous frame; the host owns transport,
+/// status chrome and session semantics.
+pub struct FrameView {
+    texture: Option<TextureHandle>,
+    natural: Vec2,
+    frames: u64,
+    errors: u64,
+}
+
+impl Default for FrameView {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FrameView {
+    pub fn new() -> Self {
+        Self {
+            texture: None,
+            natural: Vec2::ZERO,
+            frames: 0,
+            errors: 0,
+        }
+    }
+
+    pub fn has_frame(&self) -> bool {
+        self.texture.is_some()
+    }
+
+    pub fn frame_count(&self) -> u64 {
+        self.frames
+    }
+
+    pub fn error_count(&self) -> u64 {
+        self.errors
+    }
+
+    /// Decode and upload one frame, reusing the texture when dimensions match.
+    pub fn update(&mut self, ctx: &Context, bytes: &[u8]) -> Result<(), ImageError> {
+        let decoded = match image::load_from_memory(bytes) {
+            Ok(decoded) => decoded,
+            Err(error) => {
+                self.errors += 1;
+                return Err(ImageError(format!("无法解码帧：{error}")));
+            }
+        };
+        let rgba = decoded.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        if width == 0 || height == 0 {
+            self.errors += 1;
+            return Err(ImageError("帧尺寸无效".to_owned()));
+        }
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [width as usize, height as usize],
+            rgba.as_raw(),
+        );
+        match &mut self.texture {
+            Some(texture) if texture.resolution() == image.resolution() => {
+                texture.set(image, Default::default());
+            }
+            _ => {
+                self.texture =
+                    Some(ctx.load_texture("danmo-image-frame", image, Default::default()));
+            }
+        }
+        self.natural = Vec2::new(width as f32, height as f32);
+        self.frames += 1;
+        Ok(())
+    }
+
+    /// Fit the current frame into the available rect; returns the painted rect.
+    pub fn show(&mut self, ui: &mut Ui) -> Option<Rect> {
+        let texture = self.texture.as_ref()?;
+        let avail = ui.available_size();
+        if self.natural.x <= 0.0 || self.natural.y <= 0.0 || avail.x <= 0.0 || avail.y <= 0.0 {
+            return None;
+        }
+        let scale = (avail.x / self.natural.x).min(avail.y / self.natural.y);
+        let size = self.natural * scale;
+        let rect = Rect::from_center_size(ui.available_rect_before_wrap().center(), size);
+        // Occupy layout so hosts (windows/panels) size to the frame.
+        let response = ui.allocate_rect(rect, Sense::hover());
+        ui.painter().image(
+            texture.id(),
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        response.widget_info(|| {
+            WidgetInfo::labeled(egui::Role::Image, true, format!("实时帧 {}", self.frames))
+        });
+        Some(rect)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
