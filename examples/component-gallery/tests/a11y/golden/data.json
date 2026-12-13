@@ -30,6 +30,9 @@
 {"role":"TextRun","label":"","value":"虚拟表格","selected":false}
 {"role":"Label","label":"","value":"2000 行；仅渲染可见窗口，行点击选中","selected":false}
 {"role":"TextRun","label":"","value":"2000 行；仅渲染可见窗口，行点击选中","selected":false}
+{"role":"ColumnHeader","label":"步骤","value":"","selected":false}
+{"role":"ColumnHeader","label":"类型","value":"","selected":false}
+{"role":"ColumnHeader","label":"耗时","value":"","selected":false}
 {"role":"ListItem","label":"第 1 行","value":"","selected":false}
 {"role":"Label","label":"","value":"#0001","selected":false}
 {"role":"TextRun","label":"","value":"#0001","selected":false}

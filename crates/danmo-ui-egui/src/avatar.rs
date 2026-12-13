@@ -50,6 +50,7 @@ pub struct Avatar<'a> {
     image: Option<&'a egui::TextureHandle>,
     color: Option<usize>,
     unread: bool,
+    decorative: bool,
 }
 
 impl<'a> Avatar<'a> {
@@ -61,6 +62,7 @@ impl<'a> Avatar<'a> {
             image: None,
             color: None,
             unread: false,
+            decorative: false,
         }
     }
 
@@ -87,6 +89,12 @@ impl<'a> Avatar<'a> {
 
     pub fn unread(mut self, unread: bool) -> Self {
         self.unread = unread;
+        self
+    }
+
+    /// Decorative avatars sit beside an accessible title and add no label.
+    pub fn decorative(mut self, decorative: bool) -> Self {
+        self.decorative = decorative;
         self
     }
 
@@ -144,7 +152,8 @@ impl<'a> Avatar<'a> {
             let center = egui::Pos2::new(rect.right() - 1.0, rect.top() + 1.0);
             painter.circle_filled(center, 3.0, p.accent);
         }
-        response.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, self.name));
+        let label = if self.decorative { "" } else { self.name };
+        response.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, label));
         response
     }
 }

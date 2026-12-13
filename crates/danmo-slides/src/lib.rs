@@ -945,6 +945,24 @@ impl SlidesView {
         self
     }
 
+    /// Read-only deck chrome: slide navigation, thumbnails and text copy stay
+    /// available, while shape/story editing and slide reordering are disabled.
+    pub fn read_only(mut self) -> Self {
+        self.meta.save_policy = SavePolicy::ReadOnly;
+        self.meta.capabilities.edit = false;
+        self.meta.capabilities.save = false;
+        self.meta.capabilities.save_copy = false;
+        self.editing = None;
+        self.selected = None;
+        self.thumb_drag = None;
+        self.transform = None;
+        self
+    }
+
+    fn editable(&self) -> bool {
+        self.meta.capabilities.edit && self.meta.save_policy.allows_write_back()
+    }
+
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, SlidesError> {
         Ok(Self::new(Presentation::from_bytes(bytes)?))
     }
@@ -1014,7 +1032,9 @@ impl SlidesView {
                 });
             });
 
-        self.show_tools(ui);
+        if self.editable() {
+            self.show_tools(ui);
+        }
 
         if let Some(error) = self.error.clone() {
             egui::Frame::new()
@@ -1058,9 +1078,13 @@ impl SlidesView {
                         for index in 0..count {
                             let (rect, response) = ui.allocate_exact_size(
                                 Vec2::new(ui.available_width(), 92.0),
-                                Sense::click_and_drag(),
+                                if self.editable() {
+                                    Sense::click_and_drag()
+                                } else {
+                                    Sense::click()
+                                },
                             );
-                            if response.drag_started() {
+                            if self.editable() && response.drag_started() {
                                 self.thumb_drag = Some(index);
                             }
                             if ui.rect_contains_pointer(rect) {
@@ -1124,7 +1148,7 @@ impl SlidesView {
                                 )
                             });
                         }
-                        if let Some(from) = self.thumb_drag {
+                        if let Some(from) = self.thumb_drag.filter(|_| self.editable()) {
                             let released = ui.input(|input| input.pointer.any_released());
                             if let (true, Some(to)) = (released, hovered_target) {
                                 if from != to {
@@ -1162,8 +1186,14 @@ impl SlidesView {
                 let height = width / self.aspect.max(0.2);
                 ui.horizontal_top(|ui| {
                     ui.add_space(((ui.available_width() - width) / 2.0).max(4.0));
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
+                    let (rect, response) = ui.allocate_exact_size(
+                        Vec2::new(width, height),
+                        if self.editable() {
+                            Sense::click_and_drag()
+                        } else {
+                            Sense::click()
+                        },
+                    );
                     let (slide_w, slide_h) = self.presentation.slide_size();
                     let to_slide = |pos: egui::Pos2| {
                         (
@@ -1354,7 +1384,7 @@ impl SlidesView {
             self.editing = None;
         }
         if let Some((story_id, text)) = open_story {
-            self.editing = Some(SlideEditing {
+            self.editing = self.editable().then_some(SlideEditing {
                 slide: current,
                 story_id,
                 buffer: text.clone(),
@@ -1385,7 +1415,7 @@ impl SlidesView {
                             .shape_at(current, rect_px.0 + 2.0, rect_px.1 + 2.0)
                             .and_then(|(_, story)| story)
                         {
-                            self.editing = Some(SlideEditing {
+                            self.editing = self.editable().then_some(SlideEditing {
                                 slide: current,
                                 story_id,
                                 buffer: text.clone(),
@@ -1400,7 +1430,9 @@ impl SlidesView {
             }
         }
 
-        self.show_editor(ui);
+        if self.editable() {
+            self.show_editor(ui);
+        }
     }
 
     /// Apply the drag in progress through the engine.
@@ -2292,5 +2324,10 @@ mod tests {
         let view = SlidesView::from_bytes(SAMPLE.to_vec()).expect("view");
         assert_eq!(view.meta().save_policy, SavePolicy::Editable);
         assert_eq!(view.presentation().slide_count(), 2);
+        let read_only = SlidesView::from_bytes(SAMPLE.to_vec())
+            .expect("view")
+            .read_only();
+        assert_eq!(read_only.meta().save_policy, SavePolicy::ReadOnly);
+        assert!(!read_only.meta().capabilities.edit);
     }
 }

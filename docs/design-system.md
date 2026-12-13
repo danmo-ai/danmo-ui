@@ -181,8 +181,10 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 - Markdown：正文 14/22.4；标题使用 600 字重；代码块 Mono 14/21。
 - Code / Diff：行高与 UI 一致（默认 21）；语法色只从 `SyntaxPalette`；diff 增删用 `diff_add/diff_del`。
+- Image：默认适应窗口；支持 10%–800% 缩放、拖拽平移、双击切换适应/原始；元信息使用 Caption，stage 使用 `surface_inset`。
 - PDF / Word / Sheet / Slides：只读优先；页面 chrome、缩放、工具栏沿用同一套控件尺寸与字体。
 - 文档表面不感知产品会话；编辑写回通过 host 的 `SavePolicy`。
+- WebView：地址栏使用共享 TextInput；导航/停止/安全提示/复制/外部打开属于通用 chrome。元素批注通过页面高亮选择 + IPC 回传 selector/文本/位置，批注编辑与列表在面板内，不感知产品会话。
 
 ## 6. 可访问性与 CJK
 

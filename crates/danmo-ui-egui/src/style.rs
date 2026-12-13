@@ -68,6 +68,10 @@ pub fn make_style(theme: &Theme) -> Style {
     visuals.widgets.inactive = inactive;
     visuals.widgets.hovered = hovered;
     visuals.widgets.active = active;
+    // Panel resize uses the resize cursor as its affordance; a full-height
+    // highlight line reads as a stray separator across the workspace.
+    visuals.widgets.hovered.fg_stroke = Stroke::NONE;
+    visuals.widgets.active.fg_stroke = Stroke::NONE;
     visuals.widgets.open = open;
     visuals.selection = Selection {
         bg_fill: p.accent_tint_strong,

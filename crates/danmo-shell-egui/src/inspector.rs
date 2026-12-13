@@ -55,9 +55,22 @@ pub fn inspector_section<R>(
     title: &str,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    inspector_section_default(ui, id_salt, title, true, content)
+}
+
+/// Section with an explicit initial expansion; later toggles persist per id.
+pub fn inspector_section_default<R>(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    default_open: bool,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
     let theme = ui.danmo_theme();
     let id = ui.make_persistent_id(("danmo-inspector-section", id_salt));
-    let mut open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(true);
+    let mut open = ui
+        .data(|data| data.get_temp::<bool>(id))
+        .unwrap_or(default_open);
 
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());

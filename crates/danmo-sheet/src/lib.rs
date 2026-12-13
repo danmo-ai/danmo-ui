@@ -760,6 +760,21 @@ impl SheetView {
         }
     }
 
+    /// Read-only workbook chrome: sheet tabs, selection and copy remain,
+    /// while formatting, formula editing and cell mutation are disabled.
+    pub fn read_only(mut self) -> Self {
+        self.meta.save_policy = SavePolicy::ReadOnly;
+        self.meta.capabilities.edit = false;
+        self.meta.capabilities.save = false;
+        self.meta.capabilities.save_copy = false;
+        self.editing = None;
+        self
+    }
+
+    fn editable(&self) -> bool {
+        self.meta.capabilities.edit && self.meta.save_policy.allows_write_back()
+    }
+
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, SheetError> {
         Ok(Self::new(Workbook::from_bytes(bytes)?))
     }
@@ -885,8 +900,10 @@ impl SheetView {
                 });
             });
 
-        self.show_ribbon(ui);
-        self.show_formula_bar(ui);
+        if self.editable() {
+            self.show_ribbon(ui);
+            self.show_formula_bar(ui);
+        }
 
         if let Some(error) = self.error.clone() {
             egui::Frame::new()
@@ -926,14 +943,14 @@ impl SheetView {
                 _ => None,
             })
         });
-        if undo {
+        if undo && self.editable() {
             self.undo();
         }
-        if redo {
+        if redo && self.editable() {
             self.redo();
         }
         let sheet = self.active_sheet;
-        if clear {
+        if clear && self.editable() {
             let (top, left, bottom, right) = self.selection();
             if let Err(error) = self.workbook.clear_cells(sheet, top, left, bottom, right) {
                 self.error = Some(error.to_string());
@@ -945,7 +962,7 @@ impl SheetView {
                 ui.ctx().copy_text(text);
             }
         }
-        if let Some(text) = pasted {
+        if let Some(text) = pasted.filter(|_| self.editable()) {
             let (top, left) = (self.selection().0, self.selection().1);
             if let Err(error) = self.workbook.paste_tsv(sheet, top, left, &text) {
                 self.error = Some(error.to_string());
@@ -1239,7 +1256,7 @@ impl SheetView {
                         if let Some(editing) = &mut self.editing {
                             editing.buffer = input.clone();
                         } else {
-                            self.editing = Some(Editing {
+                            self.editing = self.editable().then_some(Editing {
                                 row: self.selected.0,
                                 col: self.selected.1,
                                 buffer: input.clone(),
@@ -1742,7 +1759,7 @@ impl SheetView {
 
     fn begin_edit(&mut self, row: u32, col: u32) {
         let input = self.workbook.cell_input(self.active_sheet, row, col);
-        self.editing = Some(Editing {
+        self.editing = self.editable().then_some(Editing {
             row,
             col,
             buffer: input,
@@ -1973,5 +1990,10 @@ mod tests {
         let view = SheetView::from_bytes(SAMPLE.to_vec()).expect("view");
         assert_eq!(view.meta().save_policy, SavePolicy::Editable);
         assert!(view.meta().can_write_back());
+        let read_only = SheetView::from_bytes(SAMPLE.to_vec())
+            .expect("view")
+            .read_only();
+        assert_eq!(read_only.meta().save_policy, SavePolicy::ReadOnly);
+        assert!(!read_only.meta().capabilities.edit);
     }
 }

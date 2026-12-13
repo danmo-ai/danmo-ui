@@ -4,6 +4,7 @@ use egui::{CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo
 
 use danmo_ui_core::{Icon, TextRole};
 
+use crate::avatar::{Avatar, AvatarKind, AvatarSize};
 use crate::feedback::{tone_colors, Tone};
 use crate::theme;
 
@@ -11,6 +12,7 @@ pub struct ListRow<'a> {
     title: &'a str,
     subtitle: Option<&'a str>,
     icon: Option<Icon>,
+    avatar: Option<&'a str>,
     dot: Option<Tone>,
     trailing: Option<&'a str>,
     badge: Option<(&'a str, Tone)>,
@@ -26,6 +28,7 @@ impl<'a> ListRow<'a> {
             title,
             subtitle: None,
             icon: None,
+            avatar: None,
             dot: None,
             trailing: None,
             badge: None,
@@ -43,6 +46,12 @@ impl<'a> ListRow<'a> {
 
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A letter avatar before the title, for people / project / provider rows.
+    pub fn avatar(mut self, name: &'a str) -> Self {
+        self.avatar = Some(name);
         self
     }
 
@@ -92,6 +101,21 @@ impl<'a> ListRow<'a> {
         let hovered = enabled && response.hovered();
         crate::layout::row_background(ui, rect, self.selected && enabled, hovered, &theme);
         let mut x = rect.left() + 8.0 + self.indent;
+        if let Some(name) = self.avatar {
+            let tile = egui::Rect::from_center_size(
+                egui::Pos2::new(x + 14.0, rect.center().y),
+                egui::Vec2::splat(28.0),
+            );
+            let mut avatar_ui = ui.new_child(egui::UiBuilder::new().max_rect(tile).layout(
+                egui::Layout::centered_and_justified(egui::Direction::TopDown),
+            ));
+            Avatar::new(name)
+                .kind(AvatarKind::Org)
+                .size(AvatarSize::Large)
+                .decorative(true)
+                .show(&mut avatar_ui);
+            x += 36.0;
+        }
         if let Some(tone) = self.dot {
             let (_, _, color) = tone_colors(&theme, tone);
             let center = egui::Pos2::new(x + 3.0, rect.center().y);
@@ -163,10 +187,12 @@ impl<'a> ListRow<'a> {
                 title,
                 title_color,
             );
-            let subtitle = ui.painter().layout_no_wrap(
-                subtitle.to_owned(),
-                theme.font_id(TextRole::Caption),
+            let subtitle = truncate_galley(
+                painter,
+                subtitle,
+                &theme.font_id(TextRole::Caption),
                 theme.palette.label_tertiary,
+                title_max,
             );
             painter.galley(
                 egui::Pos2::new(x, rect.center().y + 8.0 - subtitle.size().y / 2.0),
@@ -185,13 +211,13 @@ impl<'a> ListRow<'a> {
         if let Some((galley, chip_w, tone)) = badge_galley {
             let (bg, border, fg) = tone_colors(&theme, tone);
             let chip = egui::Rect::from_min_size(
-                egui::Pos2::new(right - chip_w, rect.center().y - 9.0),
-                Vec2::new(chip_w, 18.0),
+                egui::Pos2::new(right - chip_w, rect.center().y - 8.0),
+                Vec2::new(chip_w, 16.0),
             );
-            painter.rect_filled(chip, egui::CornerRadius::same(9), bg);
+            painter.rect_filled(chip, egui::CornerRadius::same(2), bg);
             painter.rect_stroke(
                 chip,
-                egui::CornerRadius::same(9),
+                egui::CornerRadius::same(2),
                 Stroke::new(1.0, border),
                 StrokeKind::Inside,
             );
@@ -229,7 +255,7 @@ impl<'a> ListRow<'a> {
 /// Lay out `text` on one line, ellipsizing to fit `max_width` so it never
 /// overlaps a trailing timestamp / badge. Uses per-glyph advances (cheap) rather
 /// than re-laying-out the whole string per character.
-fn truncate_galley(
+pub(crate) fn truncate_galley(
     painter: &egui::Painter,
     text: &str,
     font: &egui::FontId,

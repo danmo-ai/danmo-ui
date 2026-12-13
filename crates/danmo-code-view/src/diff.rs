@@ -181,6 +181,46 @@ impl DiffView {
     }
 
     /// Switch view mode, re-materializing search hits for it.
+    /// Build a review view from a unified git patch. Missing inter-hunk context
+    /// is represented by empty equal lines so hunk alignment and add/del stats
+    /// stay useful even though the full file texts are not available.
+    pub fn from_patch(patch: &str, language: Language) -> Self {
+        let mut old = String::new();
+        let mut new = String::new();
+        let mut old_line = 0usize;
+        for line in patch.lines() {
+            if line.starts_with("@@") {
+                if let Some((old_start, _new_start)) = parse_hunk_header(line) {
+                    while old_line + 1 < old_start {
+                        old.push('\n');
+                        new.push('\n');
+                        old_line += 1;
+                    }
+                    old_line = old_start.saturating_sub(1);
+                }
+                continue;
+            }
+            if line.starts_with("+++") || line.starts_with("---") || line.starts_with("diff ") {
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix('+') {
+                new.push_str(rest);
+                new.push('\n');
+            } else if let Some(rest) = line.strip_prefix('-') {
+                old.push_str(rest);
+                old.push('\n');
+                old_line += 1;
+            } else if let Some(rest) = line.strip_prefix(' ') {
+                old.push_str(rest);
+                old.push('\n');
+                new.push_str(rest);
+                new.push('\n');
+                old_line += 1;
+            }
+        }
+        Self::new(old, new, language)
+    }
+
     pub fn set_mode(&mut self, mode: DiffMode) {
         if self.mode != mode {
             self.mode = mode;
@@ -776,6 +816,13 @@ impl DiffView {
                 let first = (viewport.min.y / row_h).floor().max(0.0) as usize;
                 let last = ((viewport.max.y / row_h).ceil() as usize).min(visible.len());
                 let painter = ui.painter().with_clip_rect(ui.clip_rect());
+                let accessible = (first..last)
+                    .filter_map(|position| self.row_copy_text(&visible, position))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, accessible.clone())
+                });
 
                 if response.clicked() || response.drag_started() {
                     if let Some(pos) = response.interact_pointer_pos() {
@@ -1132,6 +1179,16 @@ fn paint_gutter(
     }
 }
 
+fn parse_hunk_header(line: &str) -> Option<(usize, usize)> {
+    let body = line.trim_start_matches('@').trim();
+    let mut parts = body.split_whitespace();
+    let old = parts.next()?.strip_prefix('-')?;
+    let new = parts.next()?.strip_prefix('+')?;
+    let old_start = old.split(',').next()?.parse().ok()?;
+    let new_start = new.split(',').next()?.parse().ok()?;
+    Some((old_start, new_start))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_split_side(
     _ui: &Ui,
@@ -1351,6 +1408,14 @@ mod tests {
     fn identical_sources_have_no_changes() {
         let diff = DiffView::new("same\n", "same\n", Language::Plain);
         assert!(diff.is_empty());
+    }
+
+    #[test]
+    fn from_patch_keeps_add_del_stats() {
+        let patch = "@@ -1,2 +1,3 @@\n context\n-old\n+new\n+extra\n";
+        let view = DiffView::from_patch(patch, Language::Plain);
+        assert_eq!(view.stats().additions, 2);
+        assert_eq!(view.stats().deletions, 1);
     }
 
     #[test]

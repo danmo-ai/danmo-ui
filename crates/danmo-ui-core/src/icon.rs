@@ -26,7 +26,9 @@ pub enum Icon {
     Folder,
     File,
     FileText,
+    Image,
     Code,
+    Edit,
     Terminal,
     GitBranch,
     Play,
@@ -37,6 +39,7 @@ pub enum Icon {
     Users,
     Refresh,
     Copy,
+    Download,
     Trash,
     Info,
     Alert,
@@ -46,6 +49,7 @@ pub enum Icon {
     List,
     Grid,
     ExternalLink,
+    Lock,
     Keyboard,
     MoreHorizontal,
     Command,
@@ -197,10 +201,32 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke) {
             line((0.36, 0.62), (0.66, 0.62));
             line((0.36, 0.76), (0.54, 0.76));
         }
+        Icon::Image => {
+            boxed((0.12, 0.18), (0.88, 0.82), 0.08);
+            dot(0.34, 0.36, 0.05);
+            poly(&[
+                (0.18, 0.72),
+                (0.4, 0.52),
+                (0.55, 0.65),
+                (0.68, 0.55),
+                (0.84, 0.72),
+            ]);
+        }
         Icon::Code => {
             poly(&[(0.34, 0.3), (0.14, 0.5), (0.34, 0.7)]);
             poly(&[(0.66, 0.3), (0.86, 0.5), (0.66, 0.7)]);
             line((0.56, 0.2), (0.44, 0.8));
+        }
+        Icon::Edit => {
+            poly(&[
+                (0.18, 0.82),
+                (0.22, 0.68),
+                (0.68, 0.22),
+                (0.78, 0.32),
+                (0.32, 0.78),
+                (0.18, 0.82),
+            ]);
+            line((0.6, 0.3), (0.7, 0.4));
         }
         Icon::Terminal => {
             boxed((0.12, 0.2), (0.88, 0.82), 0.1);
@@ -229,11 +255,8 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke) {
             );
         }
         Icon::Send => {
-            painter.add(Shape::convex_polygon(
-                vec![p(0.12, 0.5), p(0.88, 0.16), p(0.56, 0.5), p(0.88, 0.84)],
-                stroke.color,
-                Stroke::NONE,
-            ));
+            closed(&[(0.1, 0.5), (0.9, 0.15), (0.65, 0.85), (0.45, 0.6)]);
+            line((0.45, 0.6), (0.9, 0.15));
         }
         Icon::Sparkles => {
             painter.add(Shape::convex_polygon(
@@ -280,15 +303,23 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke) {
             poly(&[(0.71, 0.665), (0.83, 0.7), (0.875, 0.79), (0.875, 0.875)]);
         }
         Icon::Refresh => {
-            let points: Vec<Pos2> = (0..24)
-                .map(|i| {
-                    let t = i as f32 / 23.0;
-                    let angle = -2.4 + t * 4.6;
-                    p(0.5 + 0.32 * angle.cos(), 0.5 + 0.32 * angle.sin())
-                })
-                .collect();
-            painter.add(Shape::line(points, stroke));
-            poly(&[(0.68, 0.13), (0.83, 0.26), (0.68, 0.32)]);
+            // Standard refresh-cw: two opposing arcs with corner arrowheads.
+            let arc = |a0: f32, a1: f32| {
+                let points: Vec<Pos2> = (0..=20)
+                    .map(|i| {
+                        let angle = a0 + (a1 - a0) * (i as f32 / 20.0);
+                        p(0.5 + 0.375 * angle.cos(), 0.5 + 0.375 * angle.sin())
+                    })
+                    .collect();
+                painter.add(Shape::line(points, stroke));
+            };
+            let pi = std::f32::consts::PI;
+            arc(pi, 1.78 * pi);
+            line((0.789, 0.26), (0.875, 0.333));
+            poly(&[(0.875, 0.125), (0.875, 0.333), (0.667, 0.333)]);
+            arc(0.0, 0.78 * pi);
+            line((0.211, 0.74), (0.125, 0.667));
+            poly(&[(0.333, 0.667), (0.125, 0.667), (0.125, 0.875)]);
         }
         Icon::Copy => {
             boxed((0.32, 0.14), (0.86, 0.68), 0.1);
@@ -298,6 +329,18 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke) {
                 (0.14, 0.86),
                 (0.14, 0.34),
                 (0.32, 0.34),
+            ]);
+        }
+        Icon::Download => {
+            line((0.5, 0.12), (0.5, 0.62));
+            poly(&[(0.3, 0.42), (0.5, 0.62), (0.7, 0.42)]);
+            poly(&[
+                (0.14, 0.6),
+                (0.14, 0.78),
+                (0.14, 0.86),
+                (0.86, 0.86),
+                (0.86, 0.78),
+                (0.86, 0.6),
             ]);
         }
         Icon::Trash => {
@@ -364,6 +407,18 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke) {
                 (0.16, 0.3),
                 (0.44, 0.3),
             ]);
+        }
+        Icon::Lock => {
+            boxed((0.22, 0.46), (0.78, 0.86), 0.08);
+            poly(&[
+                (0.34, 0.46),
+                (0.34, 0.32),
+                (0.34, 0.18),
+                (0.66, 0.18),
+                (0.66, 0.32),
+                (0.66, 0.46),
+            ]);
+            dot(0.5, 0.66, 0.045);
         }
         Icon::Keyboard => {
             boxed((0.1, 0.28), (0.9, 0.72), 0.12);

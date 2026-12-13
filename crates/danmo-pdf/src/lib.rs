@@ -438,7 +438,7 @@ impl PdfView {
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let theme = theme(ui.ctx());
         let total = self.page_count().max(1);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if IconButton::new(Icon::ChevronLeft, "上一页")
                 .enabled(self.current_page > 0)
                 .show(ui)
@@ -532,7 +532,7 @@ impl PdfView {
                 }
                 let mut query = self.search.clone();
                 let response = TextInput::new(&mut query)
-                    .hint("搜索 PDF 文本…")
+                    .placeholder("搜索 PDF 文本…")
                     .icon(Icon::Search)
                     .width(150.0)
                     .show(ui);

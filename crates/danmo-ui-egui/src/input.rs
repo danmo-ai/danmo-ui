@@ -147,6 +147,8 @@ pub struct TextInput<'a> {
     large: bool,
     required: bool,
     a11y_name: Option<&'a str>,
+    placeholder: Option<&'a str>,
+    id_salt: Option<&'a str>,
 }
 
 impl<'a> TextInput<'a> {
@@ -167,6 +169,8 @@ impl<'a> TextInput<'a> {
             large: false,
             required: false,
             a11y_name: None,
+            placeholder: None,
+            id_salt: None,
         }
     }
 
@@ -237,6 +241,18 @@ impl<'a> TextInput<'a> {
 
     pub fn accessible_name(mut self, name: &'a str) -> Self {
         self.a11y_name = Some(name);
+        self
+    }
+
+    /// In-field placeholder text; unlike `hint`, it adds no external caption.
+    pub fn placeholder(mut self, placeholder: &'a str) -> Self {
+        self.placeholder = Some(placeholder);
+        self
+    }
+
+    /// Stable id for focus tracking / keyboard navigation.
+    pub fn id_salt(mut self, id_salt: &'a str) -> Self {
+        self.id_salt = Some(id_salt);
         self
     }
 
@@ -315,8 +331,11 @@ impl<'a> TextInput<'a> {
                 .desired_width(f32::INFINITY)
         };
         edit = edit.font(font).text_color(text_color);
-        if let Some(hint) = self.hint {
-            edit = edit.hint_text(hint);
+        if let Some(id_salt) = self.id_salt {
+            edit = edit.id_salt(id_salt);
+        }
+        if let Some(placeholder) = self.placeholder.or(self.hint) {
+            edit = edit.hint_text(placeholder);
         }
         let hovered = enabled && response.hovered();
         let painter = ui.painter();
@@ -424,14 +443,15 @@ impl<'a> TextInput<'a> {
             .a11y_name
             .or(self.label)
             .or(self.hint)
+            .or(self.placeholder)
             .unwrap_or("文本输入");
         edit_response.widget_info(|| WidgetInfo::labeled(egui::Role::TextInput, enabled, name));
 
-        let mut response = response;
+        let mut response = edit_response;
         if enabled {
             response = response.on_hover_cursor(CursorIcon::Text);
         }
-        if cleared || edit_response.changed() {
+        if cleared || response.changed() {
             response.mark_changed();
         }
         if !enabled {
@@ -1042,6 +1062,12 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
         };
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         let popup_id = ui.make_persistent_id((self.id_salt, "select-popup"));
+        // Spec §2.6: every interactive control carries an accessible name; the
+        // closed trigger reads its label, falling back to the selected value.
+        let accessible_name = self.label.unwrap_or(current).to_owned();
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::ComboBox, true, accessible_name.clone())
+        });
         let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
         let hovered = response.hovered();
         let painter = ui.painter();
@@ -1121,9 +1147,23 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                 spread: 0,
                 color: p.shadow_far,
             });
+        let option_font = egui::FontId::proportional(spec::UI.size);
+        let longest = self
+            .options
+            .iter()
+            .map(|(_, label)| {
+                ui.painter()
+                    .layout_no_wrap((*label).to_owned(), option_font.clone(), p.label_primary)
+                    .size()
+                    .x
+            })
+            .fold(0.0_f32, f32::max);
+        let popup_width = (longest + 12.0 + 24.0 + 14.0)
+            .clamp(160.0, 360.0)
+            .max(width);
         egui::Popup::menu(&response)
             .id(popup_id)
-            .width(width.max(160.0))
+            .width(popup_width)
             .gap(2.0)
             .align(egui::RectAlign::BOTTOM_END)
             .frame(frame)
@@ -1133,7 +1173,8 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                     .max_height(192.0)
                     .show(ui, |ui| {
                         for (value, label) in self.options {
-                            let row_w = ui.available_width();
+                            // Floating scrollbar overlays the right edge; keep rows clear.
+                            let row_w = (ui.available_width() - 8.0).max(48.0);
                             let (row_rect, row) =
                                 ui.allocate_exact_size(Vec2::new(row_w, 28.0), Sense::click());
                             if row.hovered() {
@@ -1144,10 +1185,12 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                                 );
                             }
                             let selected = value == self.value;
-                            let row_galley = ui.painter().layout_no_wrap(
-                                (*label).to_owned(),
-                                egui::FontId::proportional(spec::UI.size),
+                            let row_galley = crate::list::truncate_galley(
+                                ui.painter(),
+                                label,
+                                &option_font,
                                 p.label_primary,
+                                (row_w - 12.0 - 24.0).max(24.0),
                             );
                             ui.painter().galley(
                                 egui::Pos2::new(

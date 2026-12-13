@@ -18,6 +18,7 @@ danmo-document-core = { path = "crates/danmo-document-core", version = "0.17.0" 
 danmo-markdown = { path = "crates/danmo-markdown", version = "0.17.0" }
 danmo-code-view = { path = "crates/danmo-code-view", version = "0.17.0" }
 danmo-pdf = { path = "crates/danmo-pdf", version = "0.17.0" }
+danmo-image = { path = "crates/danmo-image", version = "0.17.0" }
 danmo-word = { path = "crates/danmo-word", version = "0.17.0" }
 danmo-sheet = { path = "crates/danmo-sheet", version = "0.17.0" }
 danmo-slides = { path = "crates/danmo-slides", version = "0.17.0" }

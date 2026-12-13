@@ -1,0 +1,301 @@
+//! Image document surface.
+//!
+//! Decoding happens once on open. The view owns a texture and provides a
+//! fitted stage, explicit zoom, pointer-wheel zoom and drag panning; product
+//! file APIs, paths and persistence deliberately stay with the host.
+
+use egui::{
+    Color32, Context, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2, WidgetInfo,
+};
+
+use danmo_document_core::{DocumentKind, DocumentMeta, DocumentView};
+use danmo_ui_core::{Icon, TextRole};
+use danmo_ui_egui::{theme, Button, ControlSize, IconButton};
+
+#[derive(Debug)]
+pub struct ImageError(pub String);
+
+impl std::fmt::Display for ImageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ImageError {}
+
+pub struct ImageView {
+    texture: TextureHandle,
+    natural: Vec2,
+    bytes: usize,
+    meta: DocumentMeta,
+    fit_window: bool,
+    zoom: f32,
+    pan: Vec2,
+}
+
+impl ImageView {
+    pub fn from_bytes(ctx: &Context, bytes: Vec<u8>) -> Result<Self, ImageError> {
+        let byte_len = bytes.len();
+        let decoded = image::load_from_memory(&bytes)
+            .map_err(|error| ImageError(format!("无法解码图像：{error}")))?;
+        let rgba = decoded.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        if width == 0 || height == 0 {
+            return Err(ImageError("图像尺寸无效".to_owned()));
+        }
+        let natural = Vec2::new(width as f32, height as f32);
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [width as usize, height as usize],
+            rgba.as_raw(),
+        );
+        let texture = ctx.load_texture("danmo-image-document", image, Default::default());
+        let meta = DocumentMeta::new(
+            "image",
+            "Image",
+            DocumentKind::Image {
+                mime: "image/*".to_owned(),
+            },
+        );
+        Ok(Self {
+            texture,
+            natural,
+            bytes: byte_len,
+            meta,
+            fit_window: true,
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+        })
+    }
+
+    pub fn natural_size(&self) -> Vec2 {
+        self.natural
+    }
+
+    pub fn byte_len(&self) -> usize {
+        self.bytes
+    }
+
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = zoom.clamp(0.1, 8.0);
+        if !self.fit_window {
+            self.clamp_pan_to_natural();
+        }
+    }
+
+    pub fn fit_window(&self) -> bool {
+        self.fit_window
+    }
+
+    pub fn fit_to_window(&mut self) {
+        self.fit_window = true;
+        self.zoom = 1.0;
+        self.pan = Vec2::ZERO;
+    }
+
+    pub fn actual_size(&mut self) {
+        self.fit_window = false;
+        self.zoom = 1.0;
+        self.pan = Vec2::ZERO;
+    }
+
+    fn scale(&self, stage: Rect) -> f32 {
+        let fit = (stage.width() / self.natural.x)
+            .min(stage.height() / self.natural.y)
+            .max(0.001);
+        if self.fit_window {
+            fit * self.zoom
+        } else {
+            self.zoom
+        }
+    }
+
+    fn clamp_pan_to_natural(&mut self) {
+        let max = self.natural * 4.0;
+        self.pan = self.pan.clamp(-max, max);
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let theme = theme(ui.ctx());
+        ui.horizontal(|ui| {
+            if IconButton::new(Icon::Minus, "缩小").show(ui).clicked() {
+                self.set_zoom(self.zoom / 1.2);
+            }
+            ui.label(
+                RichText::new(format!("{:.0}%", self.zoom * 100.0))
+                    .font(theme.font_id(TextRole::MonoSmall))
+                    .color(theme.palette.label_secondary),
+            );
+            if IconButton::new(Icon::Plus, "放大").show(ui).clicked() {
+                self.set_zoom(self.zoom * 1.2);
+            }
+            if Button::new(if self.fit_window { "原始" } else { "适应" })
+                .size(ControlSize::Small)
+                .show(ui)
+                .clicked()
+            {
+                if self.fit_window {
+                    self.actual_size();
+                } else {
+                    self.fit_to_window();
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "{} × {} · {}",
+                        self.natural.x.round(),
+                        self.natural.y.round(),
+                        human_bytes(self.bytes)
+                    ))
+                    .font(theme.font_id(TextRole::Caption))
+                    .color(theme.palette.label_tertiary),
+                );
+            });
+        });
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let theme = theme(ui.ctx());
+        self.toolbar(ui);
+        ui.add_space(6.0);
+        let available = ui.available_size().max(Vec2::new(120.0, 120.0));
+        let (rect, response) = ui.allocate_exact_size(available, Sense::click_and_drag());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(
+            rect,
+            egui::CornerRadius::same(theme.radius.control),
+            theme.palette.surface_inset,
+        );
+        painter.rect_stroke(
+            rect,
+            egui::CornerRadius::same(theme.radius.control),
+            Stroke::new(1.0, theme.palette.border_hairline),
+            egui::StrokeKind::Inside,
+        );
+
+        if response.hovered() {
+            let delta = ui.input(|input| input.smooth_scroll_delta().y);
+            if delta != 0.0 {
+                self.set_zoom(self.zoom * (delta * 0.002).exp());
+            }
+        }
+        if response.double_clicked() {
+            if self.fit_window {
+                self.actual_size();
+            } else {
+                self.fit_to_window();
+            }
+        }
+        if response.dragged() {
+            self.pan += response.drag_delta();
+            self.clamp_pan_to_natural();
+        }
+
+        let scale = self.scale(rect);
+        self.clamp_pan(rect);
+        let size = self.natural * scale;
+        let center = rect.center() + self.pan;
+        let image_rect = Rect::from_center_size(center, size);
+        painter.image(
+            self.texture.id(),
+            image_rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        if size.x > rect.width() || size.y > rect.height() {
+            response.clone().on_hover_cursor(egui::CursorIcon::Grab);
+        }
+        response.widget_info(|| {
+            WidgetInfo::labeled(
+                egui::Role::Label,
+                true,
+                format!(
+                    "图像查看器，{} × {}，滚轮缩放，拖拽平移",
+                    self.natural.x.round(),
+                    self.natural.y.round()
+                ),
+            )
+        });
+    }
+
+    fn clamp_pan(&mut self, rect: Rect) {
+        let size = self.natural * self.scale(rect);
+        let overflow = ((size - rect.size()) / 2.0 + Vec2::splat(24.0)).max(Vec2::ZERO);
+        self.pan = self.pan.clamp(-overflow, overflow);
+    }
+}
+
+impl DocumentView for ImageView {
+    fn meta(&self) -> &DocumentMeta {
+        &self.meta
+    }
+
+    fn show(&mut self, ui: &mut Ui) {
+        ImageView::show(self, ui);
+    }
+}
+
+fn human_bytes(bytes: usize) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_png() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let encoder = image::codecs::png::PngEncoder::new(&mut bytes);
+        image::ImageEncoder::write_image(
+            encoder,
+            &[255, 0, 0, 255, 0, 255, 0, 255],
+            2,
+            1,
+            image::ColorType::Rgba8.into(),
+        )
+        .expect("encode sample");
+        bytes
+    }
+
+    #[test]
+    fn decodes_and_clamps_zoom() {
+        let ctx = Context::default();
+        let mut view = ImageView::from_bytes(&ctx, sample_png()).expect("decode");
+        assert_eq!(view.natural_size(), Vec2::new(2.0, 1.0));
+        assert_eq!(view.byte_len(), sample_png().len());
+        view.set_zoom(100.0);
+        assert_eq!(view.zoom(), 8.0);
+        view.set_zoom(0.0);
+        assert_eq!(view.zoom(), 0.1);
+        view.actual_size();
+        assert!(!view.fit_window());
+        view.fit_to_window();
+        assert!(view.fit_window());
+    }
+
+    #[test]
+    fn rejects_invalid_bytes() {
+        let ctx = Context::default();
+        assert!(ImageView::from_bytes(&ctx, b"not an image".to_vec()).is_err());
+    }
+
+    #[test]
+    fn pan_stays_bounded() {
+        let ctx = Context::default();
+        let mut view = ImageView::from_bytes(&ctx, sample_png()).expect("decode");
+        view.pan = Vec2::new(100_000.0, -100_000.0);
+        view.clamp_pan(Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 100.0)));
+        assert!(view.pan.x.abs() < 100_000.0);
+        assert!(view.pan.y.abs() < 100_000.0);
+    }
+}

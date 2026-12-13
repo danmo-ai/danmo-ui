@@ -1194,6 +1194,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "danmo-image"
+version = "0.17.0"
+dependencies = [
+ "danmo-document-core",
+ "danmo-ui-core",
+ "danmo-ui-egui",
+ "egui",
+ "egui_kittest",
+ "image",
+]
+
+[[package]]
 name = "danmo-markdown"
 version = "0.17.0"
 dependencies = [
@@ -1274,6 +1286,7 @@ version = "0.17.0"
 dependencies = [
  "danmo-code-view",
  "danmo-document-core",
+ "danmo-image",
  "danmo-markdown",
  "danmo-pdf",
  "danmo-sheet",
@@ -1311,6 +1324,7 @@ dependencies = [
  "danmo-ui-core",
  "danmo-ui-egui",
  "egui",
+ "serde_json",
  "wry",
 ]
 

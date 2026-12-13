@@ -1308,6 +1308,8 @@ impl RenderState {
     ) -> (egui::text::LayoutJob, usize, bool) {
         let theme = self.theme;
         let mut job = egui::text::LayoutJob::default();
+        // Long unbroken Latin tokens / URLs must wrap too, not only CJK/spaces.
+        job.wrap.break_anywhere = true;
         job.wrap.max_width = self.width;
         let block_start = self.hits;
         let mut hits = 0;

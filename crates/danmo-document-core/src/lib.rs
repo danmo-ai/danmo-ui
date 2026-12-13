@@ -74,7 +74,7 @@ impl DocumentKind {
             Self::Word => Icon::FileText,
             Self::Sheet => Icon::Grid,
             Self::Slides => Icon::PanelRight,
-            Self::Image { .. } => Icon::File,
+            Self::Image { .. } => Icon::Image,
             Self::Other => Icon::File,
         }
     }
@@ -115,6 +115,12 @@ impl DocumentKind {
             },
             "sh" | "bash" | "zsh" => Self::Code {
                 language: "Shell".into(),
+            },
+            "html" | "htm" => Self::Code {
+                language: "HTML".into(),
+            },
+            "css" => Self::Code {
+                language: "CSS".into(),
             },
             "pdf" => Self::Pdf,
             "docx" | "doc" => Self::Word,
@@ -666,6 +672,12 @@ mod tests {
             }
         );
         assert_eq!(DocumentKind::from_path("deck.pptx"), DocumentKind::Slides);
+        assert_eq!(
+            DocumentKind::from_path("index.html"),
+            DocumentKind::Code {
+                language: "HTML".into()
+            }
+        );
         assert_eq!(DocumentKind::from_path("unknown.bin"), DocumentKind::Other);
     }
 

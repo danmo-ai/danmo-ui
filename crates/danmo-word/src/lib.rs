@@ -554,6 +554,22 @@ impl WordView {
         }
     }
 
+    /// Read-only document chrome: pagination, zoom and copy stay available,
+    /// while selection/editing and the formatting ribbon are disabled.
+    pub fn read_only(mut self) -> Self {
+        self.meta.save_policy = SavePolicy::ReadOnly;
+        self.meta.capabilities.edit = false;
+        self.meta.capabilities.save = false;
+        self.meta.capabilities.save_copy = false;
+        self.selected_paragraph = None;
+        self.editing = None;
+        self
+    }
+
+    fn editable(&self) -> bool {
+        self.meta.capabilities.edit && self.meta.save_policy.allows_write_back()
+    }
+
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, WordError> {
         Ok(Self::new(WordDocument::from_bytes(bytes)?))
     }
@@ -575,7 +591,9 @@ impl WordView {
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
-        self.handle_shortcuts(ui);
+        if self.editable() {
+            self.handle_shortcuts(ui);
+        }
         self.rendered_this_frame = false;
         let theme = theme(ui.ctx());
         egui::Frame::new()
@@ -598,10 +616,15 @@ impl WordView {
                     ui.separator();
                     ui.label(
                         RichText::new(format!(
-                            "{} 页 · {} 个段落 · {} 个表格 · 可编辑",
+                            "{} 页 · {} 个段落 · {} 个表格 · {}",
                             self.document.page_count(),
                             self.document.block_count(),
-                            self.document.table_count()
+                            self.document.table_count(),
+                            if self.editable() {
+                                "可编辑"
+                            } else {
+                                "只读"
+                            }
                         ))
                         .size(11.5)
                         .color(theme.palette.label_tertiary),
@@ -626,7 +649,9 @@ impl WordView {
             CornerRadius::ZERO,
             theme.palette.border_hairline,
         );
-        self.show_ribbon(ui);
+        if self.editable() {
+            self.show_ribbon(ui);
+        }
 
         if let Some(error) = &self.render_error {
             egui::Frame::new()
@@ -689,7 +714,7 @@ impl WordView {
                                 );
                             }
                         }
-                        if response.clicked() {
+                        if self.editable() && response.clicked() {
                             if let Some(pos) = response.interact_pointer_pos() {
                                 let (page_w, page_h) = self.document.page_size(page);
                                 let x = (pos.x - rect.left()) / rect.width() * page_w;
@@ -712,7 +737,9 @@ impl WordView {
                 ui.add_space(32.0);
             });
 
-        self.show_editor(ui);
+        if self.editable() {
+            self.show_editor(ui);
+        }
 
         if awaiting_render || self.rendered_this_frame {
             ui.ctx().request_repaint();
@@ -1156,5 +1183,10 @@ mod tests {
         assert_eq!(view.meta().kind, DocumentKind::Word);
         assert_eq!(view.meta().save_policy, SavePolicy::Editable);
         assert_eq!(view.page_count(), 1);
+        let read_only = WordView::from_bytes(SAMPLE.to_vec())
+            .expect("view")
+            .read_only();
+        assert_eq!(read_only.meta().save_policy, SavePolicy::ReadOnly);
+        assert!(!read_only.meta().capabilities.edit);
     }
 }

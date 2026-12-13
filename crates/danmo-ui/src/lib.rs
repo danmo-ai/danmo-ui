@@ -10,13 +10,14 @@ pub use danmo_document_core::{
     DocumentView, EngineSnapshot, ExportFormat, ExportProgress, ExportRequest, HostFocus, HostIme,
     ImportRequest, LoadProgress, LoadState, SavePolicy, Viewport, Zoom,
 };
+pub use danmo_image::{ImageError, ImageView};
 pub use danmo_markdown::{MarkdownOptions, MarkdownView, TocEntry};
 pub use danmo_pdf::{PdfDocument, PdfError, PdfFit, PdfView};
 pub use danmo_sheet::{CellValue, SheetView, Workbook};
 pub use danmo_shell_egui::{
     inspector_callout, inspector_empty, inspector_kv, inspector_list, inspector_section,
-    inspector_stack, CommandPalette, CommandPaletteState, Inspector, PrefForm, PrefFormState,
-    PrefPane,
+    inspector_section_default, inspector_stack, CommandPalette, CommandPaletteState, Inspector,
+    PrefForm, PrefFormState, PrefPane,
 };
 pub use danmo_slides::{Presentation, SlidesView};
 pub use danmo_ui_core::motion;
@@ -27,14 +28,14 @@ pub use danmo_ui_core::{
 pub use danmo_ui_egui::{
     apply_theme, context_menu, field_row, install, menu_button, menu_group_label, menu_item,
     menu_item_checked, menu_item_danger, menu_item_radio, menu_separator, pulse_dot, theme,
-    virtual_list, ActionCard, AppBar, Badge, BarChart, Button, ButtonVariant, Card, ChartPoint,
-    Checkbox, CheckboxGroup, ColSpan, Collapse, ColorPicker, ControlSize, CountBadge,
-    DateTimeField, DateTimeKind, Dialog, DialogSize, Divider, Drawer, DrawerSide, EmptyState,
-    Field, IconButton, InlineInput, InputNumber, LineChart, ListRow, MenuButton, Notice, PillTabs,
-    PillTabsSize, Progress, RadioGroup, RangeSlider, RangeValue, Row, SectionTabs, Segmented,
-    Select, Skeleton, Slider, Sparkline, Spinner, SplitPane, Stack, StackDirection, StatusDot,
-    Switch, TabItem, Table, TableColumn, Tabs, TextArea, TextInput, ThemeExt, ToastHost, Tone,
-    Tooltip, TreeItem, TreeState, WorkspacePane,
+    virtual_list, ActionCard, AppBar, Avatar, AvatarKind, AvatarSize, Badge, BarChart, Button,
+    ButtonVariant, Card, ChartPoint, Checkbox, CheckboxGroup, ColSpan, Collapse, ColorPicker,
+    ControlSize, CountBadge, DateTimeField, DateTimeKind, Dialog, DialogSize, Divider, Drawer,
+    DrawerSide, EmptyState, Field, IconButton, InlineInput, InputNumber, LineChart, ListRow,
+    MenuButton, Notice, PillTabs, PillTabsSize, Progress, RadioGroup, RangeSlider, RangeValue, Row,
+    SectionTabs, Segmented, Select, Skeleton, Slider, Sparkline, Spinner, SplitPane, Stack,
+    StackDirection, StatusDot, Switch, TabItem, Table, TableColumn, Tabs, TextArea, TextInput,
+    ThemeExt, ToastHost, Tone, Tooltip, TreeItem, TreeState, WorkspacePane,
 };
 
 /// Charts backed by `egui_plot`, themed with Danmo tokens.
@@ -45,19 +46,20 @@ pub use danmo_word::{WordBlock, WordDocument, WordView};
 pub mod prelude {
     pub use crate::{
         all_themes, apply_theme, field_row, inspector_callout, inspector_empty, inspector_kv,
-        inspector_list, inspector_section, inspector_stack, install, menu_button, menu_group_label,
-        menu_item, menu_item_checked, menu_item_danger, menu_item_radio, menu_separator, theme,
-        virtual_list, ActionCard, AppBar, Badge, BarChart, Button, ButtonVariant, Card, ChartPoint,
-        Checkbox, CheckboxGroup, CodeView, ColSpan, Collapse, ColorPicker, Command, CommandId,
+        inspector_list, inspector_section, inspector_section_default, inspector_stack, install,
+        menu_button, menu_group_label, menu_item, menu_item_checked, menu_item_danger,
+        menu_item_radio, menu_separator, theme, virtual_list, ActionCard, AppBar, Avatar,
+        AvatarKind, AvatarSize, Badge, BarChart, Button, ButtonVariant, Card, ChartPoint, Checkbox,
+        CheckboxGroup, CodeView, ColSpan, Collapse, ColorPicker, Command, CommandId,
         CommandPalette, CommandPaletteState, CommandRegistry, ControlSize, CountBadge,
         DateTimeField, DateTimeKind, DiffMode, DiffStats, DiffView, Divider, Drawer, DrawerSide,
-        EmptyState, Icon, IconButton, InlineInput, InputNumber, Inspector, Keybinding, Language,
-        LineChart, ListRow, MarkdownView, MenuButton, Notice, PdfView, PillTabs, PillTabsSize,
-        PrefForm, PrefFormState, PrefPane, Progress, RadioGroup, RangeSlider, RangeValue, Row,
-        SectionTabs, Segmented, Select, SheetView, Skeleton, Slider, SlidesView, Sparkline,
-        SplitPane, Stack, StackDirection, Switch, TabItem, Table, TableColumn, Tabs, TextArea,
-        TextInput, TextRole, Theme, ThemeExt, ThemeInfo, ThemeMode, ThemeSwatch, ToastHost, Tone,
-        Tooltip, TreeItem, TreeState, WordView, WorkspacePane,
+        EmptyState, Field, Icon, IconButton, ImageView, InlineInput, InputNumber, Inspector,
+        Keybinding, Language, LineChart, ListRow, MarkdownView, MenuButton, Notice, PdfView,
+        PillTabs, PillTabsSize, PrefForm, PrefFormState, PrefPane, Progress, RadioGroup,
+        RangeSlider, RangeValue, Row, SectionTabs, Segmented, Select, SheetView, Skeleton, Slider,
+        SlidesView, Sparkline, SplitPane, Stack, StackDirection, Switch, TabItem, Table,
+        TableColumn, Tabs, TextArea, TextInput, TextRole, Theme, ThemeExt, ThemeInfo, ThemeMode,
+        ThemeSwatch, ToastHost, Tone, Tooltip, TreeItem, TreeState, WordView, WorkspacePane,
     };
 }
 
@@ -65,6 +67,7 @@ pub mod prelude {
 /// crate directly.
 pub use danmo_code_view as code_view;
 pub use danmo_document_core as document;
+pub use danmo_image as image;
 pub use danmo_markdown as markdown;
 pub use danmo_pdf as pdf;
 pub use danmo_sheet as sheet;

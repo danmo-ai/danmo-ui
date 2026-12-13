@@ -26,6 +26,11 @@ pub const CJK_FONT_ENV: &str = "DANMO_UI_CJK_FONT";
 const INTER_440: &[u8] = include_bytes!("../assets/fonts/Inter-440.ttf");
 const INTER_530: &[u8] = include_bytes!("../assets/fonts/Inter-530.ttf");
 const INTER_600: &[u8] = include_bytes!("../assets/fonts/Inter-600.ttf");
+/// Monochrome emoji subset (Noto Emoji, SIL OFL; full emoji blocks, ~845KB).
+/// egui's rasterizer cannot read
+/// colour emoji fonts (sbix/CBDT/COLR), so a glyf-based face is the only way
+/// ✅ / 🚀 render instead of tofu on every platform, wasm included.
+const EMOJI_SUBSET: &[u8] = include_bytes!("../assets/fonts/NotoEmoji-Subset.ttf");
 
 const INTER_KEY: &str = "danmo-inter";
 const INTER_MEDIUM_KEY: &str = "danmo-inter-medium";
@@ -33,6 +38,7 @@ const INTER_HEADING_KEY: &str = "danmo-inter-heading";
 const CJK_KEY: &str = "danmo-cjk";
 const CJK_HEADING_KEY: &str = "danmo-cjk-heading";
 const SYMBOLS_KEY: &str = "danmo-symbols";
+const EMOJI_KEY: &str = "danmo-emoji";
 
 struct CjkFonts {
     path: PathBuf,
@@ -179,6 +185,13 @@ fn add_latin(fonts: &mut FontDefinitions) {
         INTER_MEDIUM_KEY.to_owned(),
         Arc::new(FontData::from_static(INTER_530)),
     );
+    fonts.font_data.insert(
+        EMOJI_KEY.to_owned(),
+        Arc::new(FontData::from_static(EMOJI_SUBSET)),
+    );
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        push_font(fonts, family, EMOJI_KEY);
+    }
 }
 
 fn rebuild_heading_family(
@@ -218,6 +231,7 @@ fn rebuild_medium_chain(fonts: &mut FontDefinitions, body: Option<&str>, symbols
             chain.push(fallback.to_owned());
         }
     }
+    chain.push(EMOJI_KEY.to_owned());
     fonts
         .families
         .insert(FontFamily::Name(MEDIUM_FAMILY.into()), chain);
@@ -246,6 +260,7 @@ fn rebuild_heading_chain(
             chain.push(fallback.to_owned());
         }
     }
+    chain.push(EMOJI_KEY.to_owned());
     fonts
         .families
         .insert(FontFamily::Name(HEADING_FAMILY.into()), chain);
@@ -510,6 +525,41 @@ fn find_file(dir: &std::path::Path, name: &str, depth: usize, found: &mut Vec<Pa
             find_file(&path, name, depth - 1, found);
         } else if path.file_name().and_then(|n| n.to_str()) == Some(name) {
             found.push(path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emoji_glyphs_resolve_in_every_chain() {
+        let ctx = egui::Context::default();
+        install_system_cjk_fonts(&ctx);
+        for family in [
+            FontFamily::Proportional,
+            FontFamily::Monospace,
+            FontFamily::Name(danmo_ui_core::theme::MEDIUM_FAMILY.into()),
+            FontFamily::Name(danmo_ui_core::theme::HEADING_FAMILY.into()),
+        ] {
+            let font = egui::FontId::new(13.0, family.clone());
+            ctx.fonts_mut(|fonts| {
+                for ch in [
+                    '\u{2705}',
+                    '\u{274C}',
+                    '\u{1F680}',
+                    '\u{1F4A1}',
+                    '\u{26A0}',
+                    '\u{1F536}',
+                    '\u{1F916}',
+                    '\u{1F7E2}',
+                    '\u{1F1E8}',
+                    '\u{2764}',
+                ] {
+                    assert!(fonts.has_glyph(&font, ch), "{family:?} missing {ch}");
+                }
+            });
         }
     }
 }

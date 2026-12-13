@@ -176,3 +176,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Noto Emoji (monochrome subset)
+
+- File: `crates/danmo-ui-egui/assets/fonts/NotoEmoji-Subset.ttf`
+- Source: https://github.com/googlefonts/noto-emoji (Noto Emoji Regular, instanced at wght=400 and subset to symbols/dingbats plus common pictographs)
+- License: SIL Open Font License 1.1 — full text in `crates/danmo-ui-egui/assets/fonts/NotoEmoji-LICENSE.txt`
+- Purpose: egui's rasterizer cannot read colour emoji fonts; this glyf-based monochrome face is the last fallback in every font chain so emoji render instead of tofu.
