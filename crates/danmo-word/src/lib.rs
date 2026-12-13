@@ -90,6 +90,16 @@ fn runs_text(runs: &[WordRun]) -> String {
     runs.iter().map(|run| run.text.as_str()).collect()
 }
 
+/// A paragraph as the edit API indexes it: `index` is what
+/// `set_paragraph_text`, `format_paragraph` and friends take.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WordParagraphInfo {
+    pub index: usize,
+    pub text: String,
+    pub style: Option<String>,
+    pub level: Option<u8>,
+}
+
 /// A laid-out document: the engine's display list plus the text view of the body.
 pub struct WordDocument {
     blocks: Vec<WordBlock>,
@@ -175,6 +185,25 @@ impl WordDocument {
             .paragraphs()
             .get(index)
             .map(|paragraph| betteroffice_docx::get_paragraph_text(paragraph))
+    }
+
+    /// Every paragraph the edit API can address, in index order, with the
+    /// style and heading level the model carries.
+    pub fn paragraph_entries(&self) -> Vec<WordParagraphInfo> {
+        self.text
+            .paragraphs()
+            .into_iter()
+            .enumerate()
+            .map(|(index, paragraph)| WordParagraphInfo {
+                index,
+                text: betteroffice_docx::get_paragraph_text(paragraph),
+                style: paragraph
+                    .formatting
+                    .as_ref()
+                    .and_then(|formatting| formatting.style_id.clone()),
+                level: paragraph_level(paragraph),
+            })
+            .collect()
     }
 
     /// Bold, italic and alignment for one paragraph, written through the model.

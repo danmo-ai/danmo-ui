@@ -43,6 +43,7 @@ betteroffice-fonts = { version = "0.6", features = ["manager", "fonts-latin", "f
 betteroffice-xlsx = "0.6"
 betteroffice-pptx = "0.6"
 serde_json = "1"
+csv = "1"
 tree-sitter = "0.27"
 tree-sitter-rust = "0.24"
 tree-sitter-go = "0.25"

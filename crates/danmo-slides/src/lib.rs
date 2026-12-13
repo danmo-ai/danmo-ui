@@ -87,6 +87,16 @@ pub struct StoryFace {
     pub alignment: Option<String>,
 }
 
+/// A shape as an outline lists it: identity, preset geometry, rect in CSS
+/// pixels and its first text story, when it has one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapeSummary {
+    pub id: String,
+    pub geometry: String,
+    pub rect: (f32, f32, f32, f32),
+    pub story: Option<(String, String)>,
+}
+
 /// A rectangle in CSS pixels as the engine's EMU.
 fn shape_rect(rect: (f32, f32, f32, f32)) -> ShapeRect {
     let emu = |px: f32| (f64::from(px) * EMU_PER_PX).round() as i64;
@@ -288,6 +298,34 @@ impl Presentation {
             shape.width as f32 / EMU_PER_PX as f32,
             shape.height as f32 / EMU_PER_PX as f32,
         ))
+    }
+
+    /// Every shape on a slide in paint order, with its first text story.
+    pub fn shape_summaries(&self, slide: usize) -> Vec<ShapeSummary> {
+        let Some(snapshot) = self.snapshot.as_ref() else {
+            return Vec::new();
+        };
+        let Some(slide) = snapshot.slides.get(slide) else {
+            return Vec::new();
+        };
+        slide
+            .shapes
+            .iter()
+            .map(|shape| ShapeSummary {
+                id: shape.id.clone(),
+                geometry: shape.geometry.clone(),
+                rect: (
+                    shape.x as f32 / EMU_PER_PX as f32,
+                    shape.y as f32 / EMU_PER_PX as f32,
+                    shape.width as f32 / EMU_PER_PX as f32,
+                    shape.height as f32 / EMU_PER_PX as f32,
+                ),
+                story: shape
+                    .text_stories
+                    .first()
+                    .map(|story| (story.id.clone(), story.plain_text())),
+            })
+            .collect()
     }
 
     /// Add a preset shape (rect, ellipse, roundRect, line…) over a rect in CSS pixels.

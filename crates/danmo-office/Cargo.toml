@@ -1,0 +1,19 @@
+[package]
+name = "danmo-office"
+description = "Headless BetterOffice document understanding and editing for Danmo hosts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+danmo-document-core.workspace = true
+danmo-word.workspace = true
+danmo-sheet.workspace = true
+danmo-slides.workspace = true
+danmo-pdf.workspace = true
+betteroffice-xlsx.workspace = true
+betteroffice-pptx.workspace = true
+csv.workspace = true
+image.workspace = true

@@ -75,9 +75,10 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 | `danmo-code-view` | 虚拟化代码查看、tree-sitter 语法着色、统一 / 分栏 Diff |
 | `danmo-pdf` | 纯 Rust PDF 渲染、缩略图、缩放、文本层搜索与几何选区 |
 | `danmo-webview` | 嵌入式 wry 子 WebView（地址栏、前进后退刷新），由 egui `EmbeddedView` 矩形驱动 |
-| `danmo-word` | docx 只读 Surface（BetterOffice 分页预览、缩放、文本复制） |
-| `danmo-sheet` | xlsx 只读虚拟网格与工作表（BetterOffice 公式重算） |
-| `danmo-slides` | pptx 只读幻灯片阅读画布（BetterOffice 栅格化） |
+| `danmo-word` | docx Surface（BetterOffice 分页预览、段落编辑、缩放、文本复制） |
+| `danmo-sheet` | xlsx 虚拟网格与工作表（BetterOffice 公式重算、单元格 / 结构编辑） |
+| `danmo-slides` | pptx 幻灯片画布（BetterOffice 栅格化、幻灯片 / 形状 / 文本编辑） |
+| `danmo-office` | 无头文档理解 / 编辑封装层（统一打开 / 读取 / 保存、按页 PNG 导出、CSV 双向转换），供宿主封装内置工具，见 [docs/office.md](docs/office.md) |
 | `danmo-ui` | Facade 与 prelude |
 | `component-gallery` | 组件画廊（示例应用） |
 | `document-workbench` | 文档工作台（示例应用） |

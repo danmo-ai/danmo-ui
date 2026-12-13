@@ -131,6 +131,14 @@ impl Sheet {
         self.rows.values().map(|row| row.len()).sum()
     }
 
+    /// Every non-empty cell's address, in row-major order.
+    pub fn used_cell_addresses(&self) -> Vec<(u32, u32)> {
+        self.rows
+            .iter()
+            .flat_map(|(row, cells)| cells.keys().map(move |col| (*row, *col)))
+            .collect()
+    }
+
     /// The merged span containing the cell, when it is one.
     pub fn merge_at(&self, row: u32, col: u32) -> Option<(u32, u32, u32, u32)> {
         self.merges
@@ -408,6 +416,28 @@ impl Workbook {
             .set_range_number_format(
                 SheetId(sheet as u32),
                 range,
+                format,
+                CalculationOptions::default(),
+            )
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    /// Apply a number format to a whole rectangle.
+    pub fn set_number_format_range(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+        format: NumberFormatMutation,
+    ) -> Result<(), SheetError> {
+        self.engine
+            .set_range_number_format(
+                SheetId(sheet as u32),
+                Self::range(top, left, bottom, right),
                 format,
                 CalculationOptions::default(),
             )

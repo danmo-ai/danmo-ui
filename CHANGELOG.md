@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 新增 `danmo-office` 无头封装层：Word / Sheet / Slides / PDF 统一打开、info、纯文本、保存与按页 PNG 渲染导出；结构化读取（段落索引表、单元格区域、幻灯片形状大纲、PDF 文本与搜索）；CSV 读写、工作表整表 / 区域导出 CSV（表格理解走 CSV，不做渲染）、CSV / 行数据新建工作簿（公式重算、类型推断）；编辑复用 surface 引擎方法并 re-export 格式类型。PDF 只读、表格无无头渲染、Word / Slides 暂无从零创建，均如实拒绝
+- Word 新增 `paragraph_entries`（段落索引 + 样式 + 标题级别）；Slides 新增 `shape_summaries`（形状 id / geometry / rect / story）；Sheet 新增 `used_cell_addresses` 与 `set_number_format_range`
+
 - 设计规范：新增 `docs/design-system.md`，以 Rust 参考实现为唯一视觉基准，统一颜色、排版、间距、圆角、surface / elevation、动效、焦点、CJK 与组件准入规则
 - 字体：新增 `Inter-530.ttf` 与 `MEDIUM_FAMILY`，排版统一为 Inter 440 / 530 / 600；`Caption` 11/16/530、`Nav` 13/20/530、`Body` 13/20/440、`Prose` 14/22.4/440、`Title` 17/24/600、`Mono` 14/21/440
 - 组件：Button / Select / Field / TextInput / TextArea / InlineInput / Checkbox / Radio / Switch / Menu / ContextMenu / Dialog / Tooltip / Toast / Tabs / Badge / Keycap / Avatar / DiffChanges / ProgressCircle / TextShimmer 按 rune 规范重写或校正
