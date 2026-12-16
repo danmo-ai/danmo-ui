@@ -178,20 +178,17 @@ impl TreeState {
 
         let hovered = response.hovered();
         let is_selected = selected.as_deref() == Some(item.id.as_str());
-        crate::layout::row_background(ui, rect, is_selected, hovered, &theme);
+        crate::layout::row_background(ui, response.id, rect, is_selected, hovered, &theme);
 
         let painter = ui.painter();
         let mut x = rect.left() + 8.0 + depth as f32 * self.indent;
         if has_children {
-            let icon = if expanded {
-                Icon::ChevronDown
-            } else {
-                Icon::ChevronRight
-            };
-            icon.paint(
+            let turn = crate::motion::toggle(ui.ctx(), response.id.with("chevron"), expanded, 0.14);
+            Icon::ChevronRight.paint_rotated(
                 painter,
                 egui::Rect::from_center_size(chevron_rect.center(), Vec2::splat(12.0)),
                 theme.palette.label_tertiary,
+                turn * std::f32::consts::FRAC_PI_2,
             );
         }
         x += 20.0;

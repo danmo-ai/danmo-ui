@@ -74,19 +74,35 @@ impl Icon {
     /// Paint the icon centred in `rect`, using a 1.5px stroke scaled to the box.
     pub fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
         let width = (rect.width().min(rect.height()) / 16.0 * 1.5).clamp(1.0, 2.5);
-        painter_icon(self, painter, rect, Stroke::new(width, color));
+        painter_icon(self, painter, rect, Stroke::new(width, color), 0.0);
     }
 
     /// Paint with an explicit stroke.
     pub fn paint_with(self, painter: &Painter, rect: Rect, stroke: Stroke) {
-        painter_icon(self, painter, rect, stroke);
+        painter_icon(self, painter, rect, stroke, 0.0);
+    }
+
+    /// Paint the icon rotated clockwise by `radians` around its centre.
+    ///
+    /// Line, polyline and dot geometry rotates cleanly (chevrons, arrows,
+    /// checks); box-based icons do not rotate their rects.
+    pub fn paint_rotated(self, painter: &Painter, rect: Rect, color: Color32, radians: f32) {
+        let width = (rect.width().min(rect.height()) / 16.0 * 1.5).clamp(1.0, 2.5);
+        painter_icon(self, painter, rect, Stroke::new(width, color), radians);
     }
 }
 
-fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke) {
+fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke, rotation: f32) {
     let size = rect.width().min(rect.height());
     let origin = rect.center() - Vec2::splat(size / 2.0);
-    let p = |x: f32, y: f32| origin + Vec2::new(x * size, y * size);
+    let rot = egui::emath::Rot2::from_angle(rotation);
+    let p = |x: f32, y: f32| {
+        if rotation == 0.0 {
+            origin + Vec2::new(x * size, y * size)
+        } else {
+            rect.center() + rot * Vec2::new((x - 0.5) * size, (y - 0.5) * size)
+        }
+    };
     let line = |a: (f32, f32), b: (f32, f32)| {
         painter.line_segment([p(a.0, a.1), p(b.0, b.1)], stroke);
     };

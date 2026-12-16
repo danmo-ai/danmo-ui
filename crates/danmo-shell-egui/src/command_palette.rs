@@ -3,7 +3,7 @@
 use egui::{CornerRadius, Id, Key, Modifiers, Stroke, Ui, Vec2};
 
 use danmo_ui_core::{CommandId, CommandRegistry, Icon, Keybinding, TextRole};
-use danmo_ui_egui::{rich_text, theme};
+use danmo_ui_egui::{motion, rich_text, theme};
 
 #[derive(Clone, Debug, Default)]
 pub struct CommandPaletteState {
@@ -58,19 +58,12 @@ impl<'a> CommandPalette<'a> {
         let fade_id = Id::unique("danmo-command-palette-fade");
         if !self.state.open {
             // Forget the last fade so the next opening starts from zero.
-            ctx.data_mut(|data| data.remove::<f32>(fade_id));
+            motion::forget(ctx, fade_id);
             return None;
         }
         let theme = theme(ctx);
         // The palette and its scrim ease in together, like the dialogs.
-        let fade = if danmo_ui_egui::reduce_motion(ctx) {
-            1.0
-        } else {
-            if ctx.data(|data| data.get_temp::<f32>(fade_id)).is_none() {
-                ctx.data_mut(|data| data.insert_temp(fade_id, 0.0));
-            }
-            ctx.animate_value_with_time(fade_id, 1.0, 0.14)
-        };
+        let fade = motion::appear(ctx, fade_id, 0.14);
 
         let mut step: i32 = 0;
         let mut activate = false;
@@ -180,16 +173,21 @@ impl<'a> CommandPalette<'a> {
                 ui.add_space(18.0);
             } else {
                 for (index, command) in results.iter().enumerate() {
-                    let selected = index == self.state.selected;
                     let (rect, response) = ui.allocate_exact_size(
                         Vec2::new(ui.available_width(), 34.0),
                         egui::Sense::click(),
                     );
-                    if selected {
+                    if response.hovered() {
+                        self.state.selected = index;
+                    }
+                    let selected = index == self.state.selected;
+                    let selected_t =
+                        motion::toggle(ui.ctx(), response.id.with("selected"), selected, 0.12);
+                    if selected_t > 0.0 {
                         ui.painter().rect_filled(
                             rect,
                             CornerRadius::same(theme.radius.button),
-                            theme.palette.accent_tint,
+                            theme.palette.accent_tint.gamma_multiply(selected_t),
                         );
                     } else if response.hovered() {
                         ui.painter().rect_filled(
@@ -197,7 +195,6 @@ impl<'a> CommandPalette<'a> {
                             CornerRadius::same(theme.radius.button),
                             theme.palette.surface_inset_hover,
                         );
-                        self.state.selected = index;
                     }
                     let mut x = rect.left() + 10.0;
                     Icon::Command.paint(

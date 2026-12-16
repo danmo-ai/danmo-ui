@@ -97,9 +97,11 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ### 3.6 动效
 
-- 悬停/按下：90–120ms；弹层进出：120ms；折叠：180ms。
-- 只动 opacity、位移和颜色；不做弹跳。
-- 尊重 Reduce Motion：关闭位移/缩放，保留瞬时状态切换。
+- 悬停：100ms cubic-out 渐入/渐出；按下：80ms；弹层入场：140–160ms；折叠/展开：180ms；指示器滑动：`motion::SNAPPY` 临界阻尼弹簧。
+- 悬停与按下 overlay 交叉淡入（按下覆盖悬停），不同时叠加；只动 opacity、位移和颜色；不做弹跳。
+- 折叠箭头、Select 下拉箭头、树/表格排序箭头随状态旋转；Tabs 下划线、PillTabs/SectionTabs 选中块、Segmented 滑块随选中项平滑滑动。
+- Loader/Spinner 以 900ms 周期旋转 1/3 弧（20% 轨道、圆头端点），30fps 采样；Skeleton 以 2s 周期在 1.0→0.5→1.0 间呼吸，30fps 采样；Progress/ProgressCircle 数值变化用 `motion::SMOOTH` 过渡。
+- 尊重 Reduce Motion：所有缓动、弹簧、旋转和脉冲立即落到目标态，且不再请求重绘。
 
 ## 4. 控件规范
 
@@ -111,7 +113,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 | Normal | 28 | 11 | 6 |
 | Large | 32 | 15 | 6 |
 
-- 悬停：overlay 4–6%；按下：overlay 8–10%；选中：accent。
+- 悬停：overlay 4–6%；按下：overlay 8–10%；选中：accent。悬停/按下按 3.6 节缓动交叉淡入。
 - 禁用：整体 50% 透明，保留布局尺寸。
 - 焦点：按钮 2px 外环、offset 2.5；输入类 1px 内环；菜单行 2px 内环。
 
@@ -119,7 +121,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 - 变体：contrast（主）、neutral（次）、ghost、ghost-muted、danger、link。
 - 字体 13/530；图标 16；图标与文字 gap 6。
-- contrast 才有 lit top 与对比阴影；neutral/danger 用 `bg_base` + ring + 近阴影。
+- contrast 才有 lit top 与对比阴影；neutral/danger 用 `bg_base` + ring + 近阴影（0 1 2）；ghost/link 无阴影。
 - 禁止用品牌蓝做大面积主按钮；蓝色用于选中/强调。
 
 ### 4.3 输入类
@@ -130,7 +132,8 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - `InlineInput`：28 高，可选前缀块 + 0.5 分隔线，值 13/440。
 - `Checkbox`：16×16、圆角 4、0.5 ring；标签 13/440；描述 11/440。
 - `Radio`：16 圆、0.5 ring、选中 6px 圆点；标签 13/440。
-- `Switch`：24×16、圆角 4、12px 滑块；标签 13/530、行高 16；描述 11/440。
+- `Switch`：24×16、圆角 4、12px 滑块；标签 13/530、行高 16；描述 11/440。轨道/滑块带 0.5px lit top 与滑块近阴影；悬停/按下时滑块向中间拉宽 1–2px、圆角 2→3，开关动画 160ms cubic-out。
+- `Checkbox`/`Radio`：选中态 140ms 淡入（填充、边框、勾/圆点同步）；`Slider`/`RangeSlider` 滑块带近阴影，悬停/拖动时半径增加 0.5px，按下滑块强调色加深。
 - 输入类禁止使用 14 pt、禁止用 1px 实线代替 ring + elevation。
 
 ### 4.4 Select / Menu
@@ -139,19 +142,20 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - ghost 触发器：28 高 / 6 圆角 / 左 11 / 右 7 / gap 4 / 13/440。
 - 选择器弹层：半径 8、4 inset、行 28 / 4 圆角 / 行距 2、左 12 / 右 6、最大 192、右对齐。
 - Menu 表面：半径 6、2 inset、行 28 / 4 圆角 / 左 12 / 右 6 / gap 8；行文字 13/440；勾选列 16；分组和快捷键 11/530。
-- 菜单项、选择项必须有可见的悬停/焦点高亮；Escape 关闭并把焦点还给触发器。
+- 菜单项、选择项必须有可见的悬停/焦点高亮（100ms 淡入）；Select 触发器箭头随展开旋转 180°；弹层展开时 140ms 淡入。Escape 关闭并把焦点还给触发器。
 
 ### 4.5 Tabs
 
 - 高度 32；左右内边距 8；文字 13/440；选中 13/530。
-- 下划线 1px；图标 16；计数徽标 11/530。
+- 下划线 1px（选中指示 2px，底部 2px 内缩 10）；图标 16；计数徽标 11/530。
+- 下划线、PillTabs / SectionTabs 选中块与 Segmented 滑块使用 `motion::SNAPPY` 弹簧滑动；悬停块 100ms 淡入。
 - PillTabs 使用同一类型与高度，不单独发明字号。
 
 ### 4.6 Dialog
 
 - 预设宽度：Normal 480 / Large 680 / XLarge 880；圆角 12；内边距 16。
 - 标题 15/530；正文 13/440；关闭按钮 20×20 / 圆角 4。
-- 背景 scrim；Escape 关闭；点击遮罩关闭由调用方声明。
+- 背景 scrim 与对话框 160ms cubic-out 同步淡入；Escape 关闭；点击遮罩关闭由调用方声明。
 
 ### 4.7 Toast
 
@@ -159,11 +163,13 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 卡片：`bg_base` + ring + floating shadow；圆角 6；内边距 12。
 - 标题 13/530；描述 11/440 muted；动作按钮 small。
 - 图标随语气（success / warning / danger / accent）；不要只靠颜色。
+- 入场/退场 180ms cubic-out 淡入淡出；悬停暂停计时。
 
 ### 4.8 Tooltip
 
 - 11/530；行高 16；内边距 4×6；圆角 6；floating 表面；延迟 350ms。
-- 快捷键提示用 11/530 tertiary；不显示长段落。
+- 快捷键提示用 11/530 tertiary；不显示长段落。出现后 100ms 淡入。
+- 原生子视图（WebView）永远画在 egui 之上：贴在它上方的 chrome 用 `Tooltip::above()` / `IconButton::tooltip_above()`，让提示朝上弹出，否则会被页面盖住。
 
 ### 4.9 其他通用件
 
@@ -171,8 +177,10 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **Keycap**：最小 14×14、圆角 2、11/530 uppercase；多个键 gap 2。
 - **Avatar**：16/20/28；人像圆形，项目 4/6 圆角；首字母 11/530；未读点 6。
 - **DiffChanges**：`+N` success、`−N` danger，11/440，gap 8。
-- **ProgressCircle**：track `fill_quaternary`，progress `label_secondary`；默认 14 直径。
-- **TextShimmer**：13/530，透明度 0.45–1.0 呼吸；流式结束立即停止。
+- **ProgressCircle**：track `fill_quaternary`，progress `label_secondary`；默认 14 直径；进度值弹簧过渡。
+- **TextShimmer**：13/530，透明度 0.45–1.0 平滑呼吸，30fps；Reduce Motion 固定为 0.85；流式结束立即停止。
+- **Spinner / Loader**：900ms 一圈、1/3 弧、20% 轨道、圆头端点，30fps；Reduce Motion 停在起始姿态。
+- **Skeleton**：2s 周期 1.0→0.5→1.0 呼吸，30fps；Reduce Motion 保持 1.0。
 - **Collapse**：表头 30 高、左右 12、13/440、右侧 14px chevron；内容 12 内边距。
 - **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中 `row_active` 或 accent tint；不画重边框。
 - **Scrollbar**：4px thumb / 8px gutter；Native egui 静止 4、悬停 6（`bar_width` 同时是命中区）；悬停只换 thumb 色为 `scrollbar_thumb_hover`，不画轨道背景。
@@ -184,7 +192,8 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - Image：默认适应窗口；支持 10%–800% 缩放、拖拽平移、双击切换适应/原始；元信息使用 Caption，stage 使用 `surface_inset`。
 - PDF / Word / Sheet / Slides：只读优先；页面 chrome、缩放、工具栏沿用同一套控件尺寸与字体。
 - 文档表面不感知产品会话；编辑写回通过 host 的 `SavePolicy`。
-- WebView：地址栏使用共享 TextInput；导航/停止/安全提示/复制/外部打开属于通用 chrome。元素批注通过页面高亮选择 + IPC 回传 selector/文本/位置，批注编辑与列表在面板内，不感知产品会话。
+- WebView：地址栏使用共享 TextInput，站点图标（HTTPS/HTTP/本地）在输入框内，提示朝上；导航/停止/复制/外部打开属于通用 chrome。
+- 元素批注：选择模式在页面内画暗底 + 聚光灯 + 元素标签 + 顶部提示条；选中后页面保持压暗并高亮，IPC 回传 selector/文本/位置。面板内的批注卡片（元素徽标 + 快捷意图 + 多行输入 + 快捷键）与批注列表（序号、备注、悬停即时页面高亮、删除）属于通用 chrome；「填入输入框」交回 host，不感知产品会话。
 
 ## 6. 可访问性与 CJK
 

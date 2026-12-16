@@ -109,6 +109,126 @@ impl<'a> BarChart<'a> {
     }
 }
 
+/// One labelled point with several stacked segments (oldest at the bottom).
+#[derive(Clone, Debug)]
+pub struct StackedPoint {
+    pub label: String,
+    pub values: Vec<f64>,
+}
+
+impl StackedPoint {
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            values: Vec::new(),
+        }
+    }
+
+    pub fn push(mut self, value: impl Into<f64>) -> Self {
+        self.values.push(value.into());
+        self
+    }
+}
+
+/// Vertical bars split into stacked segments, one colour per series.
+pub struct StackedBarChart<'a> {
+    id_salt: &'a str,
+    name: &'a str,
+    points: &'a [StackedPoint],
+    series: &'a [(&'a str, Tone)],
+    height: f32,
+    axes: bool,
+    interactive: bool,
+}
+
+impl<'a> StackedBarChart<'a> {
+    pub fn new(
+        id_salt: &'a str,
+        points: &'a [StackedPoint],
+        series: &'a [(&'a str, Tone)],
+    ) -> Self {
+        Self {
+            id_salt,
+            name: "series",
+            points,
+            series,
+            height: 160.0,
+            axes: true,
+            interactive: false,
+        }
+    }
+
+    pub fn name(mut self, name: &'a str) -> Self {
+        self.name = name;
+        self
+    }
+
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+
+    pub fn axes(mut self, axes: bool) -> Self {
+        self.axes = axes;
+        self
+    }
+
+    /// Allow drag / zoom / scroll (off by default so charts behave like widgets).
+    pub fn interactive(mut self, interactive: bool) -> Self {
+        self.interactive = interactive;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = theme(ui.ctx());
+        let colors: Vec<egui::Color32> = self
+            .series
+            .iter()
+            .map(|(_, tone)| tone_colors(&theme, *tone).2)
+            .collect();
+        let mut bars: Vec<Bar> = Vec::new();
+        for (index, point) in self.points.iter().enumerate() {
+            let mut base = 0.0;
+            for (series_index, (series_name, _)) in self.series.iter().enumerate() {
+                let value = point.values.get(series_index).copied().unwrap_or(0.0);
+                if value <= 0.0 {
+                    continue;
+                }
+                let color = colors
+                    .get(series_index)
+                    .copied()
+                    .unwrap_or(theme.palette.accent);
+                bars.push(
+                    Bar::new(index as f64 + 0.5, value)
+                        .width(0.72)
+                        .base_offset(base)
+                        .name(format!("{} · {series_name}", point.label))
+                        .fill(color),
+                );
+                base += value;
+            }
+        }
+        let labels: Vec<String> = self
+            .points
+            .iter()
+            .map(|point| point.label.clone())
+            .collect();
+        let name = self.name.to_owned();
+        plot_base(ui, self.id_salt, self.height, self.axes, self.interactive)
+            .x_axis_formatter(move |mark, _| {
+                let index = mark.value.floor() as usize;
+                labels.get(index).cloned().unwrap_or_default()
+            })
+            .y_axis_formatter(|mark, _| compact(mark.value))
+            .show(ui, |plot_ui| {
+                plot_ui.bar_chart(PlotBars::new(name, bars).element_formatter(Box::new(
+                    |bar, _| format!("{} · {}", bar.name, compact(bar.value)),
+                )));
+            })
+            .response
+    }
+}
+
 /// A line (optionally filled) through the points.
 pub struct LineChart<'a> {
     id_salt: &'a str,
@@ -315,6 +435,27 @@ mod tests {
         });
         harness.run_steps(3);
         let image = harness.render().expect("chart renders");
+        assert!(image.width() > 0);
+    }
+
+    #[test]
+    fn stacked_chart_renders() {
+        let points = vec![
+            StackedPoint::new("12/01").push(120_000.0).push(4_000.0),
+            StackedPoint::new("12/02").push(640_000.0).push(12_000.0),
+        ];
+        let mut harness = Harness::builder().with_size([480.0, 320.0]).build_ui(|ui| {
+            crate::install(ui.ctx());
+            StackedBarChart::new(
+                "chart-stacked",
+                &points,
+                &[("in", Tone::Accent), ("out", Tone::Neutral)],
+            )
+            .height(120.0)
+            .show(ui);
+        });
+        harness.run_steps(3);
+        let image = harness.render().expect("stacked chart renders");
         assert!(image.width() > 0);
     }
 

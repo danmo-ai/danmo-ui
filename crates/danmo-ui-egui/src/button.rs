@@ -6,7 +6,7 @@ use egui::{
 
 use danmo_ui_core::{spec, Icon, Keybinding, TestId, Theme};
 
-use crate::theme;
+use crate::{motion, paint, theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -171,8 +171,8 @@ impl<'a> Button<'a> {
         let font = theme.ui_font();
 
         // Colors are resolved after allocation; lay text out with the final ink.
-        let paint = button_paint(&theme, self.variant, self.selected, false, false);
-        let text_color = if enabled { paint.text } else { dim(paint.text) };
+        let base = button_base(&theme, self.variant, self.selected);
+        let text_color = if enabled { base.text } else { dim(base.text) };
 
         let galley = if self.label.is_empty() {
             None
@@ -224,40 +224,29 @@ impl<'a> Button<'a> {
 
         let hovered = enabled && enabled_response.hovered();
         let pressed = enabled && enabled_response.is_pointer_button_down_on();
-        let paint = button_paint(&theme, self.variant, self.selected, hovered, pressed);
+        let hover_t = if enabled {
+            motion::hover(ui.ctx(), enabled_response.id.with("hover"), hovered)
+        } else {
+            0.0
+        };
+        let press_t = if enabled {
+            motion::press(ui.ctx(), enabled_response.id.with("press"), pressed)
+        } else {
+            0.0
+        };
         let radius = CornerRadius::same(radius);
-
-        let painter = ui.painter();
-        painter.rect_filled(
+        paint_surface(
+            ui.painter(),
             rect,
             radius,
-            if enabled { paint.fill } else { dim(paint.fill) },
+            &theme,
+            self.variant,
+            self.selected,
+            enabled,
+            hover_t,
+            press_t,
         );
-        if let Some(overlay) = paint.overlay {
-            // Overlay layers composite over the neutral/contrast base, as the
-            // CSS draws two stacked gradients.
-            painter.rect_filled(rect, radius, if enabled { overlay } else { dim(overlay) });
-        }
-        if let Some(stroke) = paint.stroke {
-            painter.rect_stroke(
-                rect,
-                radius,
-                if enabled {
-                    stroke
-                } else {
-                    Stroke::new(stroke.width, dim(stroke.color))
-                },
-                StrokeKind::Inside,
-            );
-        }
-        if paint.lit_top && enabled {
-            // Dark contrast buttons catch a 0.5 pt lit top edge.
-            let lit = egui::Rect::from_min_max(
-                egui::pos2(rect.left(), rect.top()),
-                egui::pos2(rect.right(), rect.top() + 0.5),
-            );
-            painter.rect_filled(lit, radius, theme.palette.elevation_lit);
-        }
+        let painter = ui.painter();
         if enabled_response.has_focus() {
             painter.rect_stroke(
                 rect.expand(spec::control::FOCUS_OFFSET),
@@ -378,6 +367,7 @@ pub struct IconButton<'a> {
     enabled: bool,
     selected: bool,
     tooltip: Option<&'a str>,
+    tooltip_above: bool,
     shortcut: Option<Keybinding>,
 }
 
@@ -391,8 +381,17 @@ impl<'a> IconButton<'a> {
             enabled: true,
             selected: false,
             tooltip: None,
+            tooltip_above: false,
             shortcut: None,
         }
+    }
+
+    /// Point the hover text above the button. Chrome that sits directly over a
+    /// native child view (a web page) needs this: the child view paints above
+    /// egui, so a tooltip below the control would be hidden behind the page.
+    pub fn tooltip_above(mut self) -> Self {
+        self.tooltip_above = true;
+        self
     }
 
     /// Hover text when the accessible name is not what a pointer user should
@@ -436,36 +435,29 @@ impl<'a> IconButton<'a> {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
         let hovered = enabled && response.hovered();
         let pressed = enabled && response.is_pointer_button_down_on();
-        let paint = button_paint(&theme, self.variant, self.selected, hovered, pressed);
+        let hover_t = if enabled {
+            motion::hover(ui.ctx(), response.id.with("hover"), hovered)
+        } else {
+            0.0
+        };
+        let press_t = if enabled {
+            motion::press(ui.ctx(), response.id.with("press"), pressed)
+        } else {
+            0.0
+        };
         let radius = CornerRadius::same(radius);
-        let painter = ui.painter();
-        painter.rect_filled(
+        paint_surface(
+            ui.painter(),
             rect,
             radius,
-            if enabled { paint.fill } else { dim(paint.fill) },
+            &theme,
+            self.variant,
+            self.selected,
+            enabled,
+            hover_t,
+            press_t,
         );
-        if let Some(overlay) = paint.overlay {
-            painter.rect_filled(rect, radius, if enabled { overlay } else { dim(overlay) });
-        }
-        if let Some(stroke) = paint.stroke {
-            painter.rect_stroke(
-                rect,
-                radius,
-                if enabled {
-                    stroke
-                } else {
-                    Stroke::new(stroke.width, dim(stroke.color))
-                },
-                StrokeKind::Inside,
-            );
-        }
-        if paint.lit_top && enabled {
-            let lit = egui::Rect::from_min_max(
-                egui::pos2(rect.left(), rect.top()),
-                egui::pos2(rect.right(), rect.top() + 0.5),
-            );
-            painter.rect_filled(lit, radius, theme.palette.elevation_lit);
-        }
+        let painter = ui.painter();
         if response.has_focus() {
             painter.rect_stroke(
                 rect.expand(spec::control::FOCUS_OFFSET),
@@ -474,10 +466,11 @@ impl<'a> IconButton<'a> {
                 StrokeKind::Outside,
             );
         }
+        let ink = button_base(&theme, self.variant, self.selected).text;
         self.icon.paint(
-            painter,
+            ui.painter(),
             egui::Rect::from_center_size(rect.center(), Vec2::splat(icon_size)),
-            if enabled { paint.text } else { dim(paint.text) },
+            if enabled { ink } else { dim(ink) },
         );
 
         let mut response = response;
@@ -486,6 +479,9 @@ impl<'a> IconButton<'a> {
         }
         if enabled {
             let mut tooltip = crate::tooltip::Tooltip::new(self.tooltip.unwrap_or(self.label));
+            if self.tooltip_above {
+                tooltip = tooltip.above();
+            }
             if let Some(shortcut) = self.shortcut {
                 tooltip = tooltip.shortcut(shortcut);
             }
@@ -496,68 +492,39 @@ impl<'a> IconButton<'a> {
     }
 }
 
-/// How a button paints in its current state, following button-v2.
-struct ButtonPaint {
+/// Static surface of a button variant, before hover/press overlays.
+struct ButtonBase {
     fill: Color32,
-    /// An overlay layer painted on the fill (the CSS stacks two gradients).
-    overlay: Option<Color32>,
     stroke: Option<Stroke>,
     text: Color32,
     /// Dark contrast buttons catch a lit top edge.
     lit_top: bool,
+    /// Raised surfaces catch a near drop shadow.
+    shadow: bool,
 }
 
 /// button-v2 variants, in this workspace's names: Primary is the `contrast`
 /// fill, Secondary the `neutral` surface, Ghost the `ghost-muted` control,
 /// Danger the neutral surface with danger ink.
-fn button_paint(
-    theme: &Theme,
-    variant: ButtonVariant,
-    selected: bool,
-    hovered: bool,
-    pressed: bool,
-) -> ButtonPaint {
+fn button_base(theme: &Theme, variant: ButtonVariant, selected: bool) -> ButtonBase {
     let p = &theme.palette;
     match variant {
-        ButtonVariant::Primary => ButtonPaint {
+        ButtonVariant::Primary => ButtonBase {
             fill: p.contrast,
-            overlay: if pressed {
-                Some(p.overlay_contrast_pressed)
-            } else if hovered {
-                Some(p.overlay_contrast_hover)
-            } else {
-                None
-            },
             stroke: Some(Stroke::new(1.0, p.elevation_ring)),
             text: p.label_contrast,
             lit_top: true,
+            shadow: true,
         },
-        ButtonVariant::Secondary => ButtonPaint {
+        ButtonVariant::Secondary => ButtonBase {
             fill: p.fill_secondary,
-            overlay: if selected {
-                Some(p.accent_tint)
-            } else if pressed {
-                Some(p.surface_inset_hover)
-            } else if hovered {
-                Some(p.surface_inset)
-            } else {
-                None
-            },
             stroke: Some(Stroke::new(1.0, p.elevation_ring)),
             text: p.label_primary,
             lit_top: false,
+            shadow: true,
         },
-        ButtonVariant::Ghost => ButtonPaint {
+        ButtonVariant::Ghost => ButtonBase {
             fill: Color32::TRANSPARENT,
-            overlay: if selected {
-                Some(p.accent_tint)
-            } else if pressed {
-                Some(p.surface_inset_hover)
-            } else if hovered {
-                Some(p.surface_inset)
-            } else {
-                None
-            },
             stroke: None,
             text: if selected {
                 p.accent
@@ -565,40 +532,104 @@ fn button_paint(
                 p.label_secondary
             },
             lit_top: false,
+            shadow: false,
         },
-        ButtonVariant::Danger => ButtonPaint {
+        ButtonVariant::Danger => ButtonBase {
             fill: p.fill_secondary,
-            overlay: if pressed {
-                Some(p.surface_inset_hover)
-            } else if hovered {
-                Some(p.surface_inset)
-            } else {
-                None
-            },
             stroke: Some(Stroke::new(1.0, p.elevation_ring)),
             text: p.danger,
             lit_top: false,
+            shadow: true,
         },
-        ButtonVariant::Link => ButtonPaint {
+        ButtonVariant::Link => ButtonBase {
             fill: Color32::TRANSPARENT,
-            overlay: if pressed || hovered {
-                Some(p.surface_inset)
-            } else {
-                None
-            },
             stroke: None,
             text: p.accent,
             lit_top: false,
+            shadow: false,
         },
+    }
+}
+
+/// Hover and press overlays for a variant (selected tint is drawn separately).
+fn button_overlay(theme: &Theme, variant: ButtonVariant, pressed: bool) -> Color32 {
+    let p = &theme.palette;
+    match variant {
+        ButtonVariant::Primary => {
+            if pressed {
+                p.overlay_contrast_pressed
+            } else {
+                p.overlay_contrast_hover
+            }
+        }
+        ButtonVariant::Secondary | ButtonVariant::Ghost | ButtonVariant::Danger => {
+            if pressed {
+                p.surface_inset_hover
+            } else {
+                p.surface_inset
+            }
+        }
+        ButtonVariant::Link => p.surface_inset,
+    }
+}
+
+/// Paint the button surface with eased hover/press overlays and elevation.
+#[allow(clippy::too_many_arguments)]
+fn paint_surface(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    radius: CornerRadius,
+    theme: &Theme,
+    variant: ButtonVariant,
+    selected: bool,
+    enabled: bool,
+    hover_t: f32,
+    press_t: f32,
+) {
+    let base = button_base(theme, variant, selected);
+    let palette = &theme.palette;
+    let dim_fill = |color: Color32| if enabled { color } else { dim(color) };
+    if base.shadow && enabled {
+        paint::near_shadow(painter, rect, radius, theme);
+    }
+    painter.rect_filled(rect, radius, dim_fill(base.fill));
+    if selected && matches!(variant, ButtonVariant::Secondary | ButtonVariant::Ghost) {
+        painter.rect_filled(rect, radius, dim_fill(palette.accent_tint));
+    }
+    // Hover washes in, press deepens it; the two cross-fade instead of
+    // stacking so the pressed intensity matches the reference.
+    if enabled && hover_t > 0.0 {
+        let hover = button_overlay(theme, variant, false);
+        let alpha = hover_t * (1.0 - press_t);
+        if alpha > 0.0 {
+            painter.rect_filled(rect, radius, paint::fade(hover, alpha));
+        }
+    }
+    if enabled && press_t > 0.0 {
+        let pressed = button_overlay(theme, variant, true);
+        painter.rect_filled(rect, radius, paint::fade(pressed, press_t));
+    }
+    if let Some(stroke) = base.stroke {
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(
+                stroke.width,
+                if enabled {
+                    stroke.color
+                } else {
+                    dim(stroke.color)
+                },
+            ),
+            StrokeKind::Inside,
+        );
+    }
+    if base.lit_top && enabled {
+        paint::lit_top(painter, rect, radius, palette.elevation_lit);
     }
 }
 
 /// A disabled control is the whole button at 50% opacity (button-v2).
 fn dim(color: Color32) -> Color32 {
-    Color32::from_rgba_unmultiplied(
-        color.r(),
-        color.g(),
-        color.b(),
-        (color.a() as f32 * 0.5).round() as u8,
-    )
+    color.gamma_multiply(0.5)
 }

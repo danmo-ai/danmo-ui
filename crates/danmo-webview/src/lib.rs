@@ -14,10 +14,10 @@ use egui::{CornerRadius, RichText, Ui};
 /// The page the platform view last reported as loaded.
 type LoadedUrl = Arc<Mutex<Option<String>>>;
 
-use danmo_ui_core::Icon;
+use danmo_ui_core::{spec, Icon};
 use danmo_ui_egui::{
-    menu_item, theme, Badge, Button, ControlSize, EmptyState, IconButton, MenuButton, Notice,
-    TextInput, Tone,
+    menu_item, theme, Badge, Button, ButtonVariant, Card, ControlSize, EmptyState, IconButton,
+    Keycaps, MenuButton, Notice, TextInput, Tone, Tooltip,
 };
 
 /// A web view with an address bar, shown in the rect the panel reserves.
@@ -42,6 +42,15 @@ pub struct WebViewPanel {
     annotations: Vec<Annotation>,
     annotation_draft: String,
     next_annotation_id: usize,
+    /// The draft field asks for keyboard focus on the next pass.
+    focus_draft: bool,
+    /// The annotation currently ringed in the page, so scripts only run on change.
+    shown_annotation: Option<usize>,
+    /// Text the person handed to the composer from the annotation list.
+    pending_send: Option<String>,
+    /// Accent for the in-page picker, refreshed from the theme every pass.
+    accent: String,
+    dark: bool,
 }
 
 enum Page {
@@ -69,6 +78,11 @@ pub struct Annotation {
 }
 
 const ANNOTATE_JS: &str = include_str!("annotate.js");
+
+/// A theme colour as `#rrggbb`, for scripts injected into the page.
+fn hex(color: egui::Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+}
 
 fn parse_pick_message(message: &str) -> Option<ElementPick> {
     let value: serde_json::Value = serde_json::from_str(message).ok()?;
@@ -106,6 +120,11 @@ impl WebViewPanel {
             annotations: Vec::new(),
             annotation_draft: String::new(),
             next_annotation_id: 1,
+            focus_draft: false,
+            shown_annotation: None,
+            pending_send: None,
+            accent: String::new(),
+            dark: true,
         }
     }
 
@@ -139,6 +158,14 @@ impl WebViewPanel {
 
     pub fn remove_annotation(&mut self, id: usize) {
         self.annotations.retain(|annotation| annotation.id != id);
+        if self.shown_annotation == Some(id) {
+            self.shown_annotation = None;
+            if let Some(view) = &self.view {
+                let _ = view.evaluate_script(
+                    "window.__danmoClearHighlight && window.__danmoClearHighlight();",
+                );
+            }
+        }
     }
 
     pub fn is_picking(&self) -> bool {
@@ -149,13 +176,32 @@ impl WebViewPanel {
         self.picking = picking;
         if !picking {
             self.picked = None;
+            self.focus_draft = false;
         }
+        self.shown_annotation = None;
         if let Some(view) = &self.view {
-            let _ = view.evaluate_script(&format!(
-                "{ANNOTATE_JS};window.__danmoAnnotate({});",
-                if picking { "true" } else { "false" }
-            ));
+            let _ = view.evaluate_script(&self.annotate_script(picking));
         }
+    }
+
+    /// Take the prompt the annotation list handed to the host composer, if any.
+    pub fn take_send_request(&mut self) -> Option<String> {
+        self.pending_send.take()
+    }
+
+    /// The in-page picker entry point: inject the script, then turn it on/off
+    /// with the theme accent so the spotlight matches the app chrome.
+    fn annotate_script(&self, on: bool) -> String {
+        let accent = if self.accent.is_empty() {
+            "#3b82f6"
+        } else {
+            self.accent.as_str()
+        };
+        format!(
+            "{ANNOTATE_JS}\nwindow.__danmoAnnotate({}, {{accent: \"{accent}\", dark: {}}});",
+            if on { "true" } else { "false" },
+            self.dark
+        )
     }
 
     fn drain_ipc(&mut self, ctx: &egui::Context) {
@@ -169,6 +215,7 @@ impl WebViewPanel {
                 self.picked = Some(pick);
                 self.picking = false;
                 self.annotation_draft.clear();
+                self.focus_draft = true;
                 ctx.request_repaint();
             } else if message.contains("\"cancel\"") {
                 self.set_picking(false);
@@ -177,68 +224,169 @@ impl WebViewPanel {
         }
     }
 
+    /// Per-annotation quick intents: the modification the person most often
+    /// wants, one click away from an empty draft.
+    const ANNOTATION_INTENTS: &'static [(&'static str, &'static str)] = &[
+        ("改文案", "修改可见文案"),
+        ("加间距", "加大间距 / 内边距"),
+        ("改颜色", "颜色调整为与周围一致"),
+        ("对齐", "与相邻元素对齐并统一尺寸"),
+    ];
+
     fn annotation_editor(&mut self, ui: &mut Ui) {
         let Some(pick) = self.picked.clone() else {
             return;
         };
         let theme = theme(ui.ctx());
+        let caption = theme.font_id(danmo_ui_core::TextRole::Caption);
         let mut save = false;
         let mut cancel = false;
-        egui::Frame::new()
-            .fill(theme.palette.bg_base)
-            .stroke(egui::Stroke::new(1.0, theme.palette.accent_tint_strong))
-            .corner_radius(egui::CornerRadius::same(theme.radius.card))
-            .inner_margin(egui::Margin::symmetric(10, 8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    Badge::new("元素批注")
-                        .tone(Tone::Accent)
-                        .bordered(false)
-                        .show(ui);
-                    ui.label(
-                        RichText::new(pick.label.as_str())
-                            .font(theme.font_id(danmo_ui_core::TextRole::Caption))
-                            .color(theme.palette.label_secondary),
-                    );
-                });
+        let mut intent: Option<&'static str> = None;
+        Card::new().padding(12.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+
+            ui.horizontal(|ui| {
+                let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
+                ui.painter()
+                    .circle_filled(dot.center(), 3.0, theme.palette.accent);
                 ui.label(
-                    RichText::new(pick.selector.as_str())
-                        .font(theme.font_id(danmo_ui_core::TextRole::MonoSmall))
-                        .color(theme.palette.label_tertiary),
+                    RichText::new("元素批注")
+                        .font(theme.font_id(danmo_ui_core::TextRole::Nav))
+                        .color(theme.palette.label_primary),
                 );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if IconButton::new(Icon::Close, "取消批注")
+                        .size(ControlSize::Small)
+                        .tooltip_above()
+                        .show(ui)
+                        .clicked()
+                    {
+                        cancel = true;
+                    }
+                });
+            });
+
+            ui.horizontal(|ui| {
+                Badge::new(pick.label.as_str())
+                    .tone(Tone::Accent)
+                    .bordered(false)
+                    .show(ui);
                 if !pick.text.is_empty() {
+                    let quote = format!("\u{201c}{}\u{201d}", pick.text);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(pick.text.as_str())
-                                .font(theme.font_id(danmo_ui_core::TextRole::Caption))
+                            RichText::new(quote)
+                                .font(caption.clone())
                                 .color(theme.palette.label_secondary),
                         )
                         .truncate(),
                     );
                 }
-                ui.add_space(6.0);
-                TextInput::new(&mut self.annotation_draft)
-                    .multiline(3)
-                    .placeholder("写下批注…")
-                    .accessible_name("批注内容")
-                    .show(ui);
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if Button::primary("保存批注")
-                            .enabled(!self.annotation_draft.trim().is_empty())
-                            .show(ui)
-                            .clicked()
-                        {
-                            save = true;
-                        }
-                        if Button::new("取消").show(ui).clicked() {
-                            cancel = true;
-                        }
-                    });
+            });
+
+            let selector_text = if pick.selector.is_empty() {
+                pick.label.as_str()
+            } else {
+                pick.selector.as_str()
+            };
+            let selector = ui.add(
+                egui::Label::new(
+                    RichText::new(selector_text)
+                        .font(theme.font_id(danmo_ui_core::TextRole::MonoSmall))
+                        .color(theme.palette.label_tertiary),
+                )
+                .truncate(),
+            );
+            Tooltip::new(selector_text).above().show(&selector);
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (label, phrase) in Self::ANNOTATION_INTENTS {
+                    if Button::new(label)
+                        .variant(ButtonVariant::Secondary)
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        intent = Some(phrase);
+                    }
+                }
+            });
+
+            let draft = TextInput::new(&mut self.annotation_draft)
+                .multiline(3)
+                .placeholder("写下想怎么改…")
+                .accessible_name("批注内容")
+                .id_salt("danmo-webview-annotation-draft")
+                .show(ui);
+            if self.focus_draft {
+                draft.request_focus();
+                self.focus_draft = false;
+            }
+
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let modifier = if cfg!(target_os = "macos") {
+                    "⌘"
+                } else {
+                    "CTRL"
+                };
+                Keycaps::new(&[modifier, "↵"]).show(ui);
+                ui.label(
+                    RichText::new("保存")
+                        .font(caption.clone())
+                        .color(theme.palette.label_tertiary),
+                );
+                ui.add_space(2.0);
+                Keycaps::new(&["ESC"]).show(ui);
+                ui.label(
+                    RichText::new("取消")
+                        .font(caption)
+                        .color(theme.palette.label_tertiary),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if Button::primary("保存批注")
+                        .enabled(!self.annotation_draft.trim().is_empty())
+                        .show(ui)
+                        .clicked()
+                    {
+                        save = true;
+                    }
+                    if Button::new("取消")
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
+                    {
+                        cancel = true;
+                    }
                 });
             });
+        });
+
+        if let Some(phrase) = intent {
+            let draft = self.annotation_draft.trim_end().to_owned();
+            self.annotation_draft = if draft.is_empty() {
+                format!("{phrase}：")
+            } else {
+                format!("{draft}；{phrase}：")
+            };
+            self.focus_draft = true;
+        }
+
+        let (command, submit, escape) = ui.input(|input| {
+            (
+                input.modifiers.command,
+                input.key_pressed(egui::Key::Enter),
+                input.key_pressed(egui::Key::Escape),
+            )
+        });
+        if escape {
+            cancel = true;
+        } else if command && submit && !self.annotation_draft.trim().is_empty() {
+            save = true;
+        }
+
         if save {
             self.annotations.push(Annotation {
                 id: self.next_annotation_id,
@@ -253,7 +401,7 @@ impl WebViewPanel {
             self.annotation_draft.clear();
             self.set_picking(false);
         }
-        ui.add_space(6.0);
+        ui.add_space(8.0);
     }
 
     fn annotation_list(&mut self, ui: &mut Ui) {
@@ -261,60 +409,148 @@ impl WebViewPanel {
             return;
         }
         let theme = theme(ui.ctx());
+        let caption = theme.font_id(danmo_ui_core::TextRole::Caption);
         let mut remove = None;
+        let mut send = false;
+        let mut hovered: Option<usize> = None;
+
         ui.horizontal(|ui| {
             Badge::new(format!("{} 条批注", self.annotations.len()))
                 .tone(Tone::Accent)
                 .bordered(false)
                 .show(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Button::new("填入输入框")
+                    .variant(ButtonVariant::Ghost)
+                    .size(ControlSize::Small)
+                    .show(ui)
+                    .clicked()
+                {
+                    send = true;
+                }
+            });
         });
+        ui.add_space(4.0);
+
+        let list_height = (ui.available_height() * 0.34).clamp(58.0, 156.0);
         egui::ScrollArea::vertical()
             .id_salt("danmo-webview-annotations")
-            .max_height(132.0)
+            .max_height(list_height)
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                for annotation in &self.annotations {
-                    egui::Frame::new()
-                        .fill(theme.palette.surface_inset)
-                        .corner_radius(egui::CornerRadius::same(theme.radius.button))
-                        .inner_margin(egui::Margin::symmetric(8, 6))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(annotation.pick.label.as_str())
-                                        .font(theme.font_id(danmo_ui_core::TextRole::Caption))
-                                        .color(theme.palette.label_secondary),
-                                );
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if IconButton::new(Icon::Trash, "删除批注")
-                                            .size(ControlSize::Small)
-                                            .show(ui)
-                                            .clicked()
-                                        {
-                                            remove = Some(annotation.id);
-                                        }
-                                    },
-                                );
-                            });
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(annotation.note.as_str())
-                                        .font(theme.font_id(danmo_ui_core::TextRole::Body))
-                                        .color(theme.palette.label_primary),
-                                )
-                                .wrap(),
-                            );
+                for (index, annotation) in self.annotations.iter().enumerate() {
+                    let width = ui.available_width();
+                    let (rect, row) =
+                        ui.allocate_exact_size(egui::Vec2::new(width, 54.0), egui::Sense::hover());
+                    if row.hovered() {
+                        hovered = Some(annotation.id);
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    ui.painter().rect_filled(
+                        rect,
+                        egui::CornerRadius::same(theme.radius.button),
+                        if row.hovered() {
+                            theme.palette.surface_inset
+                        } else {
+                            theme.palette.bg_elevated
+                        },
+                    );
+                    let mut content = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(rect.shrink2(egui::vec2(8.0, 6.0)))
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    content.spacing_mut().item_spacing.y = 2.0;
+                    content.horizontal(|ui| {
+                        Badge::new(format!("{}", index + 1)).show(ui);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(annotation.pick.label.as_str())
+                                    .font(caption.clone())
+                                    .color(theme.palette.label_secondary),
+                            )
+                            .truncate(),
+                        );
+                        let delete_label = format!("删除第 {} 条批注", index + 1);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if IconButton::new(Icon::Trash, delete_label.as_str())
+                                .size(ControlSize::Small)
+                                .tooltip_above()
+                                .show(ui)
+                                .clicked()
+                            {
+                                remove = Some(annotation.id);
+                            }
                         });
+                    });
+                    content.add(
+                        egui::Label::new(
+                            RichText::new(annotation.note.as_str())
+                                .font(theme.font_id(danmo_ui_core::TextRole::Body))
+                                .color(theme.palette.label_primary),
+                        )
+                        .truncate(),
+                    );
                     ui.add_space(4.0);
                 }
             });
+        ui.add_space(4.0);
+
         if let Some(id) = remove {
             self.remove_annotation(id);
         }
-        ui.add_space(6.0);
+        if send {
+            self.pending_send = Some(self.annotation_prompt());
+        }
+        self.highlight_annotation(hovered);
+    }
+
+    /// Ring the annotation's element in the page while its row is hovered.
+    fn highlight_annotation(&mut self, mut hovered: Option<usize>) {
+        if self.picking || self.picked.is_some() {
+            hovered = None;
+        }
+        if hovered == self.shown_annotation {
+            return;
+        }
+        self.shown_annotation = hovered;
+        let Some(view) = &self.view else {
+            return;
+        };
+        let script = hovered
+            .and_then(|id| self.annotations.iter().find(|item| item.id == id))
+            .and_then(|annotation| serde_json::to_string(&annotation.pick.selector).ok())
+            .map(|selector| {
+                format!("window.__danmoHighlight && window.__danmoHighlight({selector}, false);")
+            })
+            .unwrap_or_else(|| {
+                "window.__danmoClearHighlight && window.__danmoClearHighlight();".to_owned()
+            });
+        let _ = view.evaluate_script(&script);
+    }
+
+    /// The annotation list as a prompt for the host composer.
+    fn annotation_prompt(&self) -> String {
+        let mut lines = vec!["请按以下元素批注修改页面：".to_owned()];
+        let mut page = "";
+        for (index, annotation) in self.annotations.iter().enumerate() {
+            if annotation.url != page {
+                page = annotation.url.as_str();
+                lines.push(format!("页面: {page}"));
+            }
+            let target = if annotation.pick.selector.is_empty() {
+                annotation.pick.label.as_str()
+            } else {
+                annotation.pick.selector.as_str()
+            };
+            lines.push(format!(
+                "{}. `{target}` ({}) — {}",
+                index + 1,
+                annotation.pick.label,
+                annotation.note
+            ));
+        }
+        lines.join("\n")
     }
 
     /// Why the platform view could not be created, if it failed.
@@ -325,6 +561,8 @@ impl WebViewPanel {
     /// Show the address bar and reserve the rest of `ui` for the web view.
     pub fn show(&mut self, ui: &mut Ui) {
         let theme = theme(ui.ctx());
+        self.accent = hex(theme.palette.accent);
+        self.dark = theme.mode.is_dark();
         let mut go = false;
         let mut stop = false;
         let mut copy = false;
@@ -337,6 +575,7 @@ impl WebViewPanel {
                 ui.horizontal(|ui| {
                     let has_view = self.view.is_some();
                     if IconButton::new(Icon::ChevronLeft, "后退")
+                        .tooltip_above()
                         .enabled(has_view && self.history.len() > 1)
                         .show(ui)
                         .clicked()
@@ -344,6 +583,7 @@ impl WebViewPanel {
                         self.back();
                     }
                     if IconButton::new(Icon::ChevronRight, "前进")
+                        .tooltip_above()
                         .enabled(has_view && !self.forward.is_empty())
                         .show(ui)
                         .clicked()
@@ -351,10 +591,15 @@ impl WebViewPanel {
                         self.forward();
                     }
                     if self.loading {
-                        if IconButton::new(Icon::Stop, "停止加载").show(ui).clicked() {
+                        if IconButton::new(Icon::Stop, "停止加载")
+                            .tooltip_above()
+                            .show(ui)
+                            .clicked()
+                        {
                             stop = true;
                         }
                     } else if IconButton::new(Icon::Refresh, "刷新")
+                        .tooltip_above()
                         .enabled(has_view)
                         .show(ui)
                         .clicked()
@@ -365,6 +610,7 @@ impl WebViewPanel {
                         }
                     }
                     if IconButton::new(Icon::Pointer, "批注元素")
+                        .tooltip_above()
                         .selected(self.picking)
                         .enabled(
                             has_view && !self.address.is_empty() && self.address != "about:blank",
@@ -375,6 +621,10 @@ impl WebViewPanel {
                         self.set_picking(!self.picking);
                     }
                     ui.add_space(4.0);
+
+                    // The scheme hint lives inside the address field, like a
+                    // browser's site chip; its hover text points up so the page
+                    // (a native child view) cannot cover it.
                     let (icon, tip, color) = if self.address.starts_with("https://") {
                         (Icon::Lock, "安全连接 · HTTPS", theme.palette.success)
                     } else if self.address.starts_with("http://") {
@@ -382,25 +632,38 @@ impl WebViewPanel {
                     } else {
                         (Icon::File, "本地或内嵌页面", theme.palette.label_tertiary)
                     };
-                    let (slot, security) =
-                        ui.allocate_exact_size(egui::Vec2::splat(16.0), egui::Sense::hover());
-                    icon.paint(
-                        ui.painter(),
-                        egui::Rect::from_center_size(slot.center(), egui::Vec2::splat(14.0)),
-                        color,
-                    );
-                    security.on_hover_text(tip);
                     let field_width = (ui.available_width() - 76.0).max(80.0);
+                    let field_min = ui.cursor().min;
                     let field = TextInput::new(&mut self.address)
+                        .icon(icon)
                         .placeholder("输入网址")
                         .accessible_name("浏览器地址")
                         .clearable(false)
                         .width(field_width)
                         .show(ui);
+                    // Repaint the scheme icon in its semantic colour: the shared
+                    // field draws it neutral, and the site chip carries the
+                    // HTTPS / HTTP / local distinction.
+                    let site = egui::Rect::from_center_size(
+                        egui::Pos2::new(
+                            field_min.x + 8.0 + spec::control::ICON / 2.0,
+                            field_min.y + spec::control::HEIGHT / 2.0,
+                        ),
+                        egui::Vec2::splat(spec::control::ICON),
+                    );
+                    icon.paint(ui.painter(), site, color);
+                    let site_zone = egui::Rect::from_min_size(
+                        field_min,
+                        egui::vec2(8.0 + spec::control::ICON + 6.0, spec::control::HEIGHT),
+                    );
+                    if ui.rect_contains_pointer(site_zone) {
+                        Tooltip::new(tip).above().show(&field);
+                    }
                     if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                         go = true;
                     }
                     if IconButton::new(Icon::ArrowRight, "打开")
+                        .tooltip_above()
                         .size(ControlSize::Small)
                         .show(ui)
                         .clicked()
@@ -409,6 +672,7 @@ impl WebViewPanel {
                     }
                     MenuButton::new("浏览器操作")
                         .icon_only(true)
+                        .tooltip_above()
                         .show(ui, |ui| {
                             if menu_item(ui, "复制网址", Some(Icon::Copy), None, true).clicked()
                             {
@@ -457,8 +721,11 @@ impl WebViewPanel {
         }
 
         self.drain_ipc(ui.ctx());
-        self.annotation_editor(ui);
-        self.annotation_list(ui);
+        if self.picked.is_some() || !self.annotations.is_empty() {
+            ui.add_space(6.0);
+            self.annotation_editor(ui);
+            self.annotation_list(ui);
+        }
 
         if self.address.is_empty() || self.address == "about:blank" {
             let rect = ui.available_rect_before_wrap();
@@ -531,17 +798,24 @@ impl WebViewPanel {
         if self.view.is_none() {
             let loaded = Arc::clone(&self.loaded);
             let ipc = Arc::clone(&self.ipc);
+            // The page runs on its own compositor: a pick or a finished load
+            // queues state that egui only drains on its next frame, so ask for
+            // one instead of waiting for unrelated input.
+            let wake = ctx.clone();
+            let wake_load = ctx.clone();
             let builder = wry::WebViewBuilder::new()
                 .with_ipc_handler(move |request| {
                     if let Ok(mut queue) = ipc.lock() {
                         queue.push(request.body().clone());
                     }
+                    wake.request_repaint();
                 })
                 .with_on_page_load_handler(move |event, url| {
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         if let Ok(mut slot) = loaded.lock() {
                             *slot = Some(url);
                         }
+                        wake_load.request_repaint();
                     }
                 });
             let builder = match &self.page {
@@ -731,6 +1005,222 @@ mod tests {
         assert_eq!(
             panel.id(),
             egui::Id::unique(("danmo-webview", "https://a.dev"))
+        );
+    }
+
+    #[test]
+    fn picks_open_the_editor_with_focus() {
+        let mut panel = WebViewPanel::new("https://a.dev/pricing");
+        panel.ipc.lock().unwrap().push(pick_message(
+            "button.primary",
+            "button.primary",
+            "开始配置",
+        ));
+        panel.drain_ipc(&egui::Context::default());
+        let pick = panel.picked.clone().expect("pick opens the editor");
+        assert_eq!(pick.selector, "button.primary");
+        assert!(!panel.is_picking());
+        assert!(panel.focus_draft);
+    }
+
+    #[test]
+    fn annotate_script_carries_the_theme() {
+        let mut panel = WebViewPanel::new("https://a.dev");
+        panel.accent = "#7c9cff".to_owned();
+        panel.dark = false;
+        let on = panel.annotate_script(true);
+        assert!(on.contains("accent: \"#7c9cff\""));
+        assert!(on.contains("dark: false"));
+        assert!(on.contains("__danmoAnnotate(true"));
+        assert!(panel
+            .annotate_script(false)
+            .contains("__danmoAnnotate(false"));
+    }
+
+    #[test]
+    fn annotations_become_a_composer_prompt() {
+        let mut panel = WebViewPanel::new("https://a.dev/pricing");
+        panel.annotations.push(annotation(
+            1,
+            "https://a.dev/pricing",
+            "button.primary",
+            "body > main > button.primary",
+            "把按钮文案改成「开始使用」",
+        ));
+        panel.annotations.push(annotation(
+            2,
+            "https://a.dev/pricing",
+            "nav.tabs",
+            "body > header > nav.tabs",
+            "与右侧搜索框对齐",
+        ));
+        let prompt = panel.annotation_prompt();
+        assert!(prompt.contains("页面: https://a.dev/pricing"));
+        assert!(prompt.contains(
+            "`body > main > button.primary` (button.primary) — 把按钮文案改成「开始使用」"
+        ));
+        assert!(prompt.contains("2. `body > header > nav.tabs`"));
+        assert_eq!(prompt.matches("页面:").count(), 1);
+        panel.pending_send = Some(prompt);
+        assert!(panel.take_send_request().is_some());
+        assert!(panel.take_send_request().is_none());
+    }
+
+    #[test]
+    fn editor_saves_and_the_list_deletes() {
+        use egui_kittest::kittest::Queryable;
+        use egui_kittest::Harness;
+        let mut installed = false;
+        let panel = WebViewPanel::new("https://a.dev/pricing");
+        let ipc = Arc::clone(&panel.ipc);
+        let mut harness = Harness::builder().with_size([640.0, 700.0]).build_ui_state(
+            move |ui, panel: &mut WebViewPanel| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                panel.show(ui);
+            },
+            panel,
+        );
+        harness.run_steps(2);
+
+        ipc.lock().unwrap().push(pick_message(
+            "body > main > button.primary",
+            "button.primary",
+            "开始配置",
+        ));
+        harness.run_steps(2);
+        harness
+            .get_by_label("批注内容")
+            .type_text("把按钮文案改成「开始使用」");
+        harness.run_steps(2);
+        harness.get_by_label("保存批注").click();
+        harness.run_steps(3);
+
+        {
+            let state = harness.state();
+            assert_eq!(state.annotations().len(), 1);
+            assert_eq!(state.annotations()[0].note, "把按钮文案改成「开始使用」");
+            assert!(state.picked.is_none(), "saving closes the editor");
+        }
+
+        harness.get_by_label("填入输入框").click();
+        harness.run_steps(2);
+        let prompt = harness
+            .state_mut()
+            .take_send_request()
+            .expect("the list hands its notes to the host");
+        assert!(prompt.contains("把按钮文案改成「开始使用」"));
+
+        harness.get_by_label("删除第 1 条批注").click();
+        harness.run_steps(2);
+        assert!(harness.state().annotations().is_empty());
+    }
+
+    fn preview(name: &str, harness: &mut egui_kittest::Harness<'_, WebViewPanel>) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/previews");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.png"));
+        harness.render().expect("render").save(&path).unwrap();
+        println!("wrote {}", path.display());
+    }
+
+    fn pick_message(selector: &str, label: &str, text: &str) -> String {
+        format!(
+            r##"{{"type":"pick","selector":{selector:?},"label":{label:?},"text":{text:?},"rect":[24,40,320,44]}}"##
+        )
+    }
+
+    fn annotation(id: usize, url: &str, label: &str, selector: &str, note: &str) -> Annotation {
+        Annotation {
+            id,
+            url: url.to_owned(),
+            pick: ElementPick {
+                selector: selector.to_owned(),
+                label: label.to_owned(),
+                text: String::new(),
+                rect: [0.0; 4],
+            },
+            note: note.to_owned(),
+        }
+    }
+
+    #[test]
+    #[ignore = "renders annotation preview PNGs for manual visual review"]
+    fn preview_annotation_states() {
+        use egui_kittest::kittest::Queryable;
+        use egui_kittest::Harness;
+        let mut installed = false;
+        let panel = WebViewPanel::new("https://betteroffice.dev/docs/getting-started");
+        let ipc = Arc::clone(&panel.ipc);
+        let mut harness = Harness::builder().with_size([660.0, 620.0]).build_ui_state(
+            move |ui, panel: &mut WebViewPanel| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                egui::Frame::new()
+                    .fill(danmo_ui_egui::theme(ui.ctx()).palette.bg_base)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        panel.show(ui);
+                    });
+            },
+            panel,
+        );
+        harness.run_steps(2);
+        preview("annotate-idle", &mut harness);
+
+        ipc.lock().unwrap().push(pick_message(
+            "body > main > section.hero > button.primary",
+            "button.primary",
+            "开始配置",
+        ));
+        harness.run_steps(2);
+        preview("annotate-editor", &mut harness);
+
+        harness
+            .get_by_label("批注内容")
+            .type_text("把按钮文案改成「开始使用」");
+        harness.run_steps(2);
+        harness.get_by_label("保存批注").click();
+        harness.run_steps(3);
+        {
+            let panel = harness.state_mut();
+            panel.annotations.push(annotation(
+                2,
+                &panel.address.clone(),
+                "nav.tabs",
+                "body > header > nav.tabs",
+                "与右侧搜索框对齐",
+            ));
+            panel.annotations.push(annotation(
+                3,
+                &panel.address.clone(),
+                "section.hero h1",
+                "body > main > section.hero > h1",
+                "标题字重降到 600",
+            ));
+        }
+        harness.run_steps(2);
+        preview("annotate-list", &mut harness);
+
+        harness.get_by_label("浏览器操作").hover();
+        for step in 0..40 {
+            harness.input_mut().time = Some(10.0 + step as f64 * 0.05);
+            harness.step();
+        }
+        preview("annotate-tooltip", &mut harness);
+
+        harness.get_by_label("填入输入框").click();
+        harness.run_steps(2);
+        let prompt = harness.state_mut().take_send_request();
+        assert!(
+            prompt
+                .as_deref()
+                .is_some_and(|prompt| prompt.contains("把按钮文案改成「开始使用」")),
+            "send request carries the notes: {prompt:?}"
         );
     }
 }

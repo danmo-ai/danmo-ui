@@ -4,7 +4,7 @@ use egui::{CornerRadius, Response, Sense, Stroke, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{spec, Icon, TextRole};
 
-use crate::theme;
+use crate::{motion, paint, theme};
 
 #[derive(Clone, Debug)]
 pub struct TabItem<'a> {
@@ -98,6 +98,29 @@ impl<'a> Tabs<'a> {
             CornerRadius::ZERO,
             theme.palette.border_hairline,
         );
+        let indicator = if widths.is_empty() {
+            None
+        } else {
+            let selected = (*self.selected).min(widths.len() - 1);
+            let offset: f32 = widths[..selected].iter().sum();
+            let target_x = rect.left() + offset + 10.0;
+            let target_w = (widths[selected] - 20.0).max(0.0);
+            let id = ui.make_persistent_id((self.id_salt, "tab-indicator"));
+            Some((
+                motion::spring(
+                    ui.ctx(),
+                    id.with("x"),
+                    target_x,
+                    danmo_ui_core::motion::SNAPPY,
+                ),
+                motion::spring(
+                    ui.ctx(),
+                    id.with("w"),
+                    target_w,
+                    danmo_ui_core::motion::SNAPPY,
+                ),
+            ))
+        };
 
         let mut x = rect.left();
         let mut changed = false;
@@ -109,14 +132,19 @@ impl<'a> Tabs<'a> {
             let tab_response = ui.interact(tab_rect, id, Sense::click());
             let selected = index == *self.selected;
             let enabled = item.enabled;
-            if tab_response.hovered() && enabled && !selected {
+            let hover_t = motion::hover(
+                ui.ctx(),
+                tab_response.id.with("hover"),
+                tab_response.hovered() && enabled && !selected,
+            );
+            if hover_t > 0.0 {
                 ui.painter().rect_filled(
                     egui::Rect::from_min_size(
                         egui::Pos2::new(tab_rect.left() + 4.0, tab_rect.top() + 4.0),
                         Vec2::new(tab_rect.width() - 8.0, tab_rect.height() - 8.0),
                     ),
                     CornerRadius::same(theme.radius.button),
-                    theme.palette.surface_inset_hover,
+                    paint::fade(theme.palette.surface_inset_hover, hover_t),
                 );
             }
             if tab_response.has_focus() {
@@ -203,16 +231,6 @@ impl<'a> Tabs<'a> {
                     theme.palette.label_tertiary,
                 );
             }
-            if selected {
-                ui.painter().rect_filled(
-                    egui::Rect::from_min_size(
-                        egui::Pos2::new(tab_rect.left() + 10.0, tab_rect.bottom() - 2.0),
-                        Vec2::new(tab_rect.width() - 20.0, 2.0),
-                    ),
-                    CornerRadius::same(1),
-                    theme.palette.accent,
-                );
-            }
             if tab_response.clicked() && enabled && index != *self.selected {
                 *self.selected = index;
                 changed = true;
@@ -221,6 +239,18 @@ impl<'a> Tabs<'a> {
                 WidgetInfo::selected(egui::Role::Tab, enabled, selected, item.label)
             });
             x += w;
+        }
+        if let Some((ind_x, ind_w)) = indicator {
+            if ind_w > 0.0 {
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_size(
+                        egui::Pos2::new(ind_x, rect.bottom() - 2.0),
+                        Vec2::new(ind_w, 2.0),
+                    ),
+                    CornerRadius::same(1),
+                    theme.palette.accent,
+                );
+            }
         }
         if changed {
             response.mark_changed();
@@ -313,6 +343,38 @@ impl<'a> PillTabs<'a> {
             Stroke::new(1.0, palette.elevation_ring),
             egui::StrokeKind::Inside,
         );
+        if !widths.is_empty() {
+            let selected = (*self.selected).min(widths.len() - 1);
+            let mut target_x = rect.left() + outer;
+            for w in &widths[..selected] {
+                target_x += w + gap;
+            }
+            let thumb_id = ui.make_persistent_id((self.id_salt, "pill-thumb"));
+            let thumb_x = motion::spring(
+                ui.ctx(),
+                thumb_id.with("x"),
+                target_x,
+                danmo_ui_core::motion::SNAPPY,
+            );
+            let thumb_w = motion::spring(
+                ui.ctx(),
+                thumb_id.with("w"),
+                widths[selected],
+                danmo_ui_core::motion::SNAPPY,
+            );
+            let thumb = egui::Rect::from_min_size(
+                egui::Pos2::new(thumb_x, rect.top() + outer),
+                Vec2::new(thumb_w.max(0.0), height),
+            );
+            paint::near_shadow(ui.painter(), thumb, radius, &theme);
+            ui.painter().rect_filled(thumb, radius, palette.bg_elevated);
+            ui.painter().rect_stroke(
+                thumb,
+                radius,
+                Stroke::new(1.0, palette.border_strong),
+                egui::StrokeKind::Inside,
+            );
+        }
         let mut x = rect.left() + outer;
         let mut changed = false;
         for (index, item) in self.items.iter().enumerate() {
@@ -325,18 +387,17 @@ impl<'a> PillTabs<'a> {
             let selected = index == *self.selected;
             let enabled = item.enabled;
 
-            if selected {
-                ui.painter()
-                    .rect_filled(tab_rect, radius, palette.bg_elevated);
-                ui.painter().rect_stroke(
+            let hover_t = motion::hover(
+                ui.ctx(),
+                tab_response.id.with("hover"),
+                tab_response.hovered() && enabled && !selected,
+            );
+            if hover_t > 0.0 {
+                ui.painter().rect_filled(
                     tab_rect,
                     radius,
-                    Stroke::new(1.0, palette.border_strong),
-                    egui::StrokeKind::Inside,
+                    paint::fade(palette.surface_inset, hover_t),
                 );
-            } else if tab_response.hovered() && enabled {
-                ui.painter()
-                    .rect_filled(tab_rect, radius, palette.surface_inset);
             }
             if tab_response.has_focus() {
                 ui.painter().rect_stroke(
@@ -484,6 +545,30 @@ impl<'a> SectionTabs<'a> {
             Stroke::new(1.0, palette.separator),
         );
 
+        let indicator = if widths.is_empty() {
+            None
+        } else {
+            let selected = (*self.selected).min(widths.len() - 1);
+            let mut target_x = rect.left() + 4.0;
+            for w in &widths[..selected] {
+                target_x += w + gap;
+            }
+            let id = ui.make_persistent_id((self.id_salt, "section-indicator"));
+            Some((
+                motion::spring(
+                    ui.ctx(),
+                    id.with("x"),
+                    target_x,
+                    danmo_ui_core::motion::SNAPPY,
+                ),
+                motion::spring(
+                    ui.ctx(),
+                    id.with("w"),
+                    widths[selected],
+                    danmo_ui_core::motion::SNAPPY,
+                ),
+            ))
+        };
         let mut x = rect.left() + 4.0;
         let mut changed = false;
         for (index, item) in self.items.iter().enumerate() {
@@ -502,20 +587,26 @@ impl<'a> SectionTabs<'a> {
                 se: 0,
             };
 
-            if selected {
-                ui.painter()
-                    .rect_filled(tab_rect, radius, palette.surface_inset);
+            let select_t =
+                motion::toggle(ui.ctx(), tab_response.id.with("selected"), selected, 0.14);
+            if select_t > 0.0 {
                 ui.painter().rect_filled(
-                    egui::Rect::from_min_size(
-                        egui::Pos2::new(tab_rect.left(), tab_rect.bottom() - 2.0),
-                        Vec2::new(tab_rect.width(), 2.0),
-                    ),
-                    CornerRadius::ZERO,
-                    palette.accent,
+                    tab_rect,
+                    radius,
+                    paint::fade(palette.surface_inset, select_t),
                 );
-            } else if tab_response.hovered() && enabled {
-                ui.painter()
-                    .rect_filled(tab_rect, radius, palette.surface_inset_hover);
+            }
+            let hover_t = motion::hover(
+                ui.ctx(),
+                tab_response.id.with("hover"),
+                tab_response.hovered() && enabled && !selected,
+            );
+            if hover_t > 0.0 {
+                ui.painter().rect_filled(
+                    tab_rect,
+                    radius,
+                    paint::fade(palette.surface_inset_hover, hover_t),
+                );
             }
             if tab_response.has_focus() {
                 ui.painter().rect_stroke(
@@ -589,6 +680,16 @@ impl<'a> SectionTabs<'a> {
                 WidgetInfo::selected(egui::Role::Tab, enabled, selected, item.label)
             });
             x += widths[index] + gap;
+        }
+        if let Some((ind_x, ind_w)) = indicator {
+            ui.painter().rect_filled(
+                egui::Rect::from_min_size(
+                    egui::Pos2::new(ind_x, rect.bottom() - 2.0),
+                    Vec2::new(ind_w.max(0.0), 2.0),
+                ),
+                CornerRadius::ZERO,
+                palette.accent,
+            );
         }
         if changed {
             response.mark_changed();

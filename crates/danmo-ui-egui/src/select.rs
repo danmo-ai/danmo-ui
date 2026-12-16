@@ -4,7 +4,7 @@ use egui::{CornerRadius, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetIn
 
 use danmo_ui_core::spec;
 
-use crate::theme;
+use crate::{motion, paint, theme};
 
 /// A single-choice segmented control.
 pub struct Segmented<'a, T> {
@@ -27,6 +27,12 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
     pub fn full_width(mut self, full_width: bool) -> Self {
         self.full_width = full_width;
         self
+    }
+
+    fn value_index(&self) -> Option<usize> {
+        self.options
+            .iter()
+            .position(|(value, _)| value == self.value)
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
@@ -75,6 +81,47 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             natural
         };
 
+        if let Some(selected) = self.value_index().filter(|index| *index < widths.len()) {
+            let mut target_x = inner.left();
+            for w in &widths[..selected] {
+                target_x += w;
+            }
+            let thumb_id = ui.make_persistent_id((self.id_salt, "segmented-thumb"));
+            let thumb_x = motion::spring(
+                ui.ctx(),
+                thumb_id.with("x"),
+                target_x,
+                danmo_ui_core::motion::SNAPPY,
+            );
+            let thumb_w = motion::spring(
+                ui.ctx(),
+                thumb_id.with("w"),
+                widths[selected],
+                danmo_ui_core::motion::SNAPPY,
+            );
+            let thumb = egui::Rect::from_min_size(
+                egui::Pos2::new(thumb_x, inner.top()),
+                Vec2::new(thumb_w.max(0.0), inner.height()),
+            )
+            .shrink(1.0);
+            paint::near_shadow(
+                ui.painter(),
+                thumb,
+                CornerRadius::same(theme.radius.button),
+                &theme,
+            );
+            ui.painter().rect_filled(
+                thumb,
+                CornerRadius::same(spec::control::RADIUS),
+                theme.palette.bg_elevated,
+            );
+            ui.painter().rect_stroke(
+                thumb,
+                CornerRadius::same(theme.radius.button),
+                Stroke::new(1.0, theme.palette.border_strong),
+                StrokeKind::Inside,
+            );
+        }
         let mut x = inner.left();
         let mut changed = false;
         for (index, (value, label)) in self.options.iter().enumerate() {
@@ -87,24 +134,16 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             let seg_response = ui.interact(seg_rect, id, Sense::click());
             let selected = value == self.value;
             let hovered = seg_response.hovered();
-            if selected {
-                let selected_fill = theme.palette.bg_elevated;
-                ui.painter().rect_filled(
-                    seg_rect.shrink(1.0),
-                    CornerRadius::same(spec::control::RADIUS),
-                    selected_fill,
-                );
-                ui.painter().rect_stroke(
-                    seg_rect.shrink(1.0),
-                    CornerRadius::same(theme.radius.button),
-                    Stroke::new(1.0, theme.palette.border_strong),
-                    StrokeKind::Inside,
-                );
-            } else if hovered {
+            let hover_t = motion::hover(
+                ui.ctx(),
+                seg_response.id.with("hover"),
+                hovered && !selected,
+            );
+            if hover_t > 0.0 {
                 ui.painter().rect_filled(
                     seg_rect.shrink(1.0),
                     CornerRadius::same(theme.radius.button),
-                    theme.palette.surface_inset,
+                    paint::fade(theme.palette.surface_inset, hover_t),
                 );
             }
             if seg_response.has_focus() {

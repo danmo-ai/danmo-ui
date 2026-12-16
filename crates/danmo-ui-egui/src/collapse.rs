@@ -4,7 +4,7 @@ use egui::{CornerRadius, CursorIcon, Sense, Stroke, StrokeKind, Ui, Vec2, Widget
 
 use danmo_ui_core::{spec, Icon, TextRole};
 
-use crate::theme;
+use crate::{motion, paint, theme};
 
 pub struct Collapse<'a> {
     id_salt: &'a str,
@@ -65,11 +65,12 @@ impl<'a> Collapse<'a> {
             open = !open;
             ui.data_mut(|data| data.insert_temp(id, open));
         }
-        if response.hovered() {
+        let hover_t = motion::hover(ui.ctx(), id.with("hover"), response.hovered());
+        if hover_t > 0.0 {
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::same(theme.radius.button),
-                theme.palette.surface_inset_hover,
+                paint::fade(theme.palette.surface_inset_hover, hover_t),
             );
         }
         if response.has_focus() {
@@ -80,18 +81,15 @@ impl<'a> Collapse<'a> {
                 StrokeKind::Inside,
             );
         }
-        let icon = if open {
-            Icon::ChevronDown
-        } else {
-            Icon::ChevronRight
-        };
-        icon.paint(
+        let turn = motion::toggle(ui.ctx(), id.with("chevron"), open, 0.18);
+        Icon::ChevronRight.paint_rotated(
             ui.painter(),
             egui::Rect::from_center_size(
                 egui::Pos2::new(rect.right() - 12.0 - 7.0, rect.center().y),
                 Vec2::splat(14.0),
             ),
             theme.palette.label_tertiary,
+            turn * std::f32::consts::FRAC_PI_2,
         );
         let title = ui.painter().layout_no_wrap(
             self.title.to_owned(),
@@ -125,12 +123,7 @@ impl<'a> Collapse<'a> {
         // put, the content settles under it. Closing stays instant so a
         // collapsed row is gone the moment it is clicked (the stored value
         // still runs down to 0, which is what the next opening fades from).
-        let fade = if crate::motion::reduce_motion(ui.ctx()) {
-            1.0
-        } else {
-            ui.ctx()
-                .animate_value_with_time(id.with("fade"), if open { 1.0 } else { 0.0 }, 0.12)
-        };
+        let fade = motion::toggle(ui.ctx(), id.with("fade"), open, 0.18);
         if !open {
             return None;
         }

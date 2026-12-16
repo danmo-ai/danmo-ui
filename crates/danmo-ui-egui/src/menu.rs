@@ -10,7 +10,7 @@ use egui::{
 
 use danmo_ui_core::{spec, Icon, Keybinding, Theme};
 
-use crate::{theme, Button, ButtonVariant, ControlSize, IconButton};
+use crate::{motion, paint, theme, Button, ButtonVariant, ControlSize, IconButton};
 
 const MENU_MIN_W: f32 = 160.0;
 const ROW_H: f32 = 28.0;
@@ -37,6 +37,7 @@ pub struct MenuButton<'a> {
     icon: Option<Icon>,
     width: f32,
     icon_only: bool,
+    tooltip_above: bool,
 }
 
 impl<'a> MenuButton<'a> {
@@ -46,7 +47,14 @@ impl<'a> MenuButton<'a> {
             icon: None,
             width: MENU_MIN_W,
             icon_only: false,
+            tooltip_above: false,
         }
+    }
+
+    /// Point the hover text above the button; see [`IconButton::tooltip_above`].
+    pub fn tooltip_above(mut self) -> Self {
+        self.tooltip_above = true;
+        self
     }
 
     pub fn icon(mut self, icon: Icon) -> Self {
@@ -67,9 +75,12 @@ impl<'a> MenuButton<'a> {
 
     pub fn show(self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Response {
         let response = if self.icon_only {
-            IconButton::new(self.icon.unwrap_or(Icon::MoreHorizontal), self.label)
-                .size(ControlSize::Medium)
-                .show(ui)
+            let mut button = IconButton::new(self.icon.unwrap_or(Icon::MoreHorizontal), self.label)
+                .size(ControlSize::Medium);
+            if self.tooltip_above {
+                button = button.tooltip_above();
+            }
+            button.show(ui)
         } else {
             let mut button = Button::new(self.label)
                 .variant(ButtonVariant::Secondary)
@@ -80,10 +91,19 @@ impl<'a> MenuButton<'a> {
             button.show(ui)
         };
         let theme = theme(ui.ctx());
+        let popup_id = response.id.with("popup");
+        let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+        let appear_id = popup_id.with("appear");
+        if !open {
+            motion::forget(ui.ctx(), appear_id);
+        }
         egui::Popup::menu(&response)
+            .id(popup_id)
             .frame(menu_frame(&theme))
             .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
             .show(|ui| {
+                let appear = motion::appear(ui.ctx(), appear_id, motion::OVERLAY_SECONDS);
+                ui.set_opacity(appear);
                 ui.set_min_width(self.width);
                 add(ui);
             });
@@ -98,10 +118,19 @@ pub fn menu_button(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) -> Respo
 /// A right-click context menu with the same surface and rows.
 pub fn context_menu(response: &Response, add: impl FnOnce(&mut Ui)) -> Response {
     let theme = theme(&response.ctx);
+    let popup_id = response.id.with("popup");
+    let open = egui::Popup::is_id_open(&response.ctx, popup_id);
+    let appear_id = popup_id.with("appear");
+    if !open {
+        motion::forget(&response.ctx, appear_id);
+    }
     egui::Popup::context_menu(response)
+        .id(popup_id)
         .frame(menu_frame(&theme))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
         .show(|ui| {
+            let appear = motion::appear(ui.ctx(), appear_id, motion::OVERLAY_SECONDS);
+            ui.set_opacity(appear);
             ui.set_min_width(MENU_MIN_W);
             add(ui);
         });
@@ -217,8 +246,13 @@ fn menu_row(
     let painter = ui.painter();
     let radius = CornerRadius::same(4);
 
-    if enabled && response.hovered() {
-        painter.rect_filled(rect, radius, palette.row_active);
+    let hover_t = if enabled {
+        motion::hover(ui.ctx(), response.id.with("hover"), response.hovered())
+    } else {
+        0.0
+    };
+    if hover_t > 0.0 {
+        painter.rect_filled(rect, radius, paint::fade(palette.row_active, hover_t));
     }
     if response.has_focus() {
         painter.rect_stroke(

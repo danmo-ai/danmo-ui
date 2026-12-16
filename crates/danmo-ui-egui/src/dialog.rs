@@ -4,7 +4,7 @@ use egui::{Align, Context, CornerRadius, Id, Key, Layout, Stroke, Ui};
 
 use danmo_ui_core::{Icon, TextRole};
 
-use crate::theme;
+use crate::{motion, paint, theme};
 
 /// Dialog width presets (the reference `dialog.rs`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,20 +68,12 @@ impl<'a> Dialog<'a> {
         let fade_id = Id::unique((self.id_salt, "fade"));
         if !*open {
             // Forget the last fade so the next opening starts from zero.
-            ctx.data_mut(|data| data.remove::<f32>(fade_id));
+            motion::forget(ctx, fade_id);
             return None;
         }
         let theme = theme(ctx);
-        // The dialog and its scrim ease in together. The first frame seeds the
-        // animation at zero, otherwise it would start already settled.
-        let fade = if crate::motion::reduce_motion(ctx) {
-            1.0
-        } else {
-            if ctx.data(|data| data.get_temp::<f32>(fade_id)).is_none() {
-                ctx.data_mut(|data| data.insert_temp(fade_id, 0.0));
-            }
-            ctx.animate_value_with_time(fade_id, 1.0, 0.16)
-        };
+        // The dialog and its scrim ease in together.
+        let fade = motion::appear(ctx, fade_id, 0.16);
         // The reference dialog: layer-01, 12 pt corners, overlay elevation, 16 in.
         let frame = egui::Frame::new()
             .fill(theme.palette.bg_base)
@@ -111,11 +103,13 @@ impl<'a> Dialog<'a> {
                     let (rect, response) =
                         ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::click());
                     let painter = ui.painter();
-                    if response.hovered() {
+                    let hover_t =
+                        motion::hover(ui.ctx(), response.id.with("hover"), response.hovered());
+                    if hover_t > 0.0 {
                         painter.rect_filled(
                             rect,
                             CornerRadius::same(4),
-                            theme.palette.surface_inset,
+                            paint::fade(theme.palette.surface_inset, hover_t),
                         );
                     }
                     Icon::Close.paint(painter, rect.shrink(4.0), theme.palette.label_secondary);

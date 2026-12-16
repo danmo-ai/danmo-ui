@@ -147,8 +147,10 @@ impl ToastHost {
                     let opacity = if reduce {
                         1.0
                     } else {
-                        let enter = (age / ENTER_SECONDS).clamp(0.0, 1.0) as f32;
-                        let exit = (remain / EXIT_SECONDS).clamp(0.0, 1.0) as f32;
+                        let enter =
+                            crate::motion::ease_out((age / ENTER_SECONDS).clamp(0.0, 1.0) as f32);
+                        let exit =
+                            crate::motion::ease_out((remain / EXIT_SECONDS).clamp(0.0, 1.0) as f32);
                         enter.min(exit)
                     };
                     ui.set_opacity(opacity);

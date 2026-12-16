@@ -99,7 +99,14 @@ impl<'a> ListRow<'a> {
         let width = ui.available_width();
         let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         let hovered = enabled && response.hovered();
-        crate::layout::row_background(ui, rect, self.selected && enabled, hovered, &theme);
+        crate::layout::row_background(
+            ui,
+            response.id,
+            rect,
+            self.selected && enabled,
+            hovered,
+            &theme,
+        );
         let mut x = rect.left() + 8.0 + self.indent;
         if let Some(name) = self.avatar {
             let tile = egui::Rect::from_center_size(

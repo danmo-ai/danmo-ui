@@ -34,8 +34,9 @@ pub use danmo_ui_egui::{
     DrawerSide, EmptyState, Field, IconButton, InlineInput, InputNumber, LineChart, ListRow,
     MenuButton, Notice, PillTabs, PillTabsSize, Progress, RadioGroup, RangeSlider, RangeValue, Row,
     SectionTabs, Segmented, Select, Skeleton, Slider, Sparkline, Spinner, SplitPane, Stack,
-    StackDirection, StatusChip, StatusDot, Switch, TabItem, Table, TableColumn, Tabs, TextArea,
-    TextInput, ThemeExt, ToastHost, Tone, Tooltip, TreeItem, TreeState, WorkspacePane,
+    StackDirection, StackedBarChart, StackedPoint, StatusChip, StatusDot, Switch, TabItem, Table,
+    TableColumn, Tabs, TextArea, TextInput, ThemeExt, ToastHost, Tone, Tooltip, TreeItem,
+    TreeState, WorkspacePane,
 };
 
 /// Charts backed by `egui_plot`, themed with Danmo tokens.
@@ -57,10 +58,10 @@ pub mod prelude {
         Keybinding, Language, LineChart, ListRow, MarkdownView, MenuButton, Notice, PdfView,
         PillTabs, PillTabsSize, PrefForm, PrefFormState, PrefPane, Progress, RadioGroup,
         RangeSlider, RangeValue, Row, SectionTabs, Segmented, Select, SheetView, Skeleton, Slider,
-        SlidesView, Sparkline, SplitPane, Stack, StackDirection, StatusChip, Switch, TabItem,
-        Table, TableColumn, Tabs, TextArea, TextInput, TextRole, Theme, ThemeExt, ThemeInfo,
-        ThemeMode, ThemeSwatch, ToastHost, Tone, Tooltip, TreeItem, TreeState, WordView,
-        WorkspacePane,
+        SlidesView, Sparkline, SplitPane, Stack, StackDirection, StackedBarChart, StackedPoint,
+        StatusChip, Switch, TabItem, Table, TableColumn, Tabs, TextArea, TextInput, TextRole,
+        Theme, ThemeExt, ThemeInfo, ThemeMode, ThemeSwatch, ToastHost, Tone, Tooltip, TreeItem,
+        TreeState, WordView, WorkspacePane,
     };
 }
 

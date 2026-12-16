@@ -123,7 +123,8 @@ impl<'a> Drawer<'a> {
                 motion,
             )
         } else {
-            ctx.animate_bool_with_time(
+            crate::motion::ease_bool(
+                ctx,
                 Id::unique(self.id_salt).with("anim"),
                 *self.open,
                 theme.motion.normal,
@@ -191,9 +192,12 @@ impl<'a> Drawer<'a> {
                 };
                 let frame = egui::Frame::new()
                     .fill(theme.palette.bg_base)
-                    .stroke(Stroke::new(1.0, theme.palette.border))
+                    .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
                     .inner_margin(Margin::same(INNER_MARGIN.round() as i8))
-                    .shadow(shadow);
+                    .shadow(egui::epaint::Shadow {
+                        color: theme.palette.shadow_far,
+                        ..shadow
+                    });
                 let body = frame.show(ui, |ui| {
                     ui.set_width(width - INNER_MARGIN * 2.0);
                     ui.set_min_height(screen.height() - INNER_MARGIN * 2.0);

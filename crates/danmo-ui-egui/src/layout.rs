@@ -459,32 +459,38 @@ pub fn link_button(ui: &mut Ui, text: &str) -> Response {
 /// Paint a rounded highlight behind a rect (used by rows and lists).
 pub(crate) fn row_background(
     ui: &Ui,
+    id: egui::Id,
     rect: egui::Rect,
     selected: bool,
     hovered: bool,
     theme: &Theme,
 ) {
-    let (fill, radius) = if selected {
-        (
-            theme.palette.accent_tint,
-            CornerRadius::same(theme.radius.button),
-        )
-    } else if hovered {
-        (
-            theme.palette.surface_inset_hover,
-            CornerRadius::same(theme.radius.button),
-        )
-    } else {
-        return;
-    };
+    let radius = CornerRadius::same(theme.radius.button);
+    let hover_t = crate::motion::hover(ui.ctx(), id.with("row-hover"), hovered && !selected);
+    let select_t = crate::motion::toggle(ui.ctx(), id.with("row-selected"), selected, 0.14);
     let painter = ui.painter();
-    painter.rect_filled(rect, radius, fill);
-    if selected {
+    if hover_t > 0.0 {
+        painter.rect_filled(
+            rect,
+            radius,
+            crate::paint::fade(theme.palette.surface_inset_hover, hover_t),
+        );
+    }
+    if select_t > 0.0 {
+        painter.rect_filled(
+            rect,
+            radius,
+            crate::paint::fade(theme.palette.accent_tint, select_t),
+        );
         let bar = egui::Rect::from_min_size(
             egui::Pos2::new(rect.left(), rect.top() + 4.0),
             Vec2::new(2.0, rect.height() - 8.0),
         );
-        painter.rect_filled(bar, CornerRadius::same(1), theme.palette.accent);
+        painter.rect_filled(
+            bar,
+            CornerRadius::same(1),
+            crate::paint::fade(theme.palette.accent, select_t),
+        );
     }
 }
 

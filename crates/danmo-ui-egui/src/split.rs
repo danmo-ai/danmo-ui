@@ -141,22 +141,24 @@ impl<'a> SplitPane<'a> {
                 egui::Pos2::new(rect.right(), divider_rect.center().y),
             )
         };
+        let active_t =
+            crate::motion::ease_bool(ui.ctx(), divider_response.id.with("active"), active, 0.10);
         painter.line_segment(
             [line_a, line_b],
             Stroke::new(
-                if active { 2.0 } else { 1.0 },
-                if active {
-                    theme.palette.accent
-                } else {
-                    theme.palette.border_hairline
-                },
+                1.0 + active_t,
+                crate::core::mix(
+                    theme.palette.border_hairline,
+                    theme.palette.accent,
+                    active_t,
+                ),
             ),
         );
-        if active {
+        if active_t > 0.0 {
             painter.rect_filled(
                 divider_rect.shrink(2.0),
                 egui::CornerRadius::same(2),
-                theme.palette.surface_inset_hover,
+                theme.palette.surface_inset_hover.gamma_multiply(active_t),
             );
         }
 

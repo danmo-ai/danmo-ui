@@ -1,12 +1,13 @@
 //! Text inputs, checkboxes, switches and selects.
 
 use egui::{
-    Color32, CursorIcon, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
+    Color32, CursorIcon, Response, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
+    WidgetInfo,
 };
 
 use danmo_ui_core::{spec, Icon, TextRole};
 
-use crate::theme;
+use crate::{motion, paint, theme};
 
 /// A v2 form field: a 13/530 label, the control, and an 11/440 hint or
 /// error line, 8 pt apart (`field-v2.css`).
@@ -210,7 +211,7 @@ impl<'a> TextInput<'a> {
     }
 
     /// A multi-line field. `rows` is the minimum visible line count; the
-    /// field grows with its content up to 12 lines.
+    /// field grows with its content up to `max(rows, 12)` lines.
     pub fn multiline(mut self, rows: usize) -> Self {
         self.multiline = true;
         self.rows = rows.max(1);
@@ -271,7 +272,12 @@ impl<'a> TextInput<'a> {
     fn show_control(&mut self, ui: &mut Ui, theme: &danmo_ui_core::Theme) -> Response {
         let enabled = self.enabled && ui.is_enabled();
         let width = self.width.unwrap_or_else(|| ui.available_width());
-        let lines = self.value.lines().count().max(self.rows).clamp(1, 12);
+        let lines = self
+            .value
+            .lines()
+            .count()
+            .max(self.rows)
+            .clamp(1, self.rows.clamp(12, 40));
         let height = if self.multiline {
             (16.0 + lines as f32 * 18.0).max(80.0)
         } else if self.large {
@@ -289,7 +295,7 @@ impl<'a> TextInput<'a> {
             } else {
                 8.0
             };
-        let show_clear = self.clearable && !self.multiline && !self.value.is_empty();
+        let show_clear = enabled && self.clearable && !self.multiline && !self.value.is_empty();
         let right = rect.right() - if show_clear { 28.0 } else { 8.0 };
         let (top, bottom) = if self.multiline {
             (rect.top() + 8.0, rect.bottom() - 8.0)
@@ -338,17 +344,14 @@ impl<'a> TextInput<'a> {
             edit = edit.hint_text(placeholder);
         }
         let hovered = enabled && response.hovered();
+        let hover_t = if enabled {
+            motion::hover(ui.ctx(), response.id.with("hover"), hovered)
+        } else {
+            0.0
+        };
         let painter = ui.painter();
-        if !enabled {
-            painter.add(
-                egui::epaint::Shadow {
-                    offset: [0, 1],
-                    blur: 2,
-                    spread: 0,
-                    color: theme.palette.shadow,
-                }
-                .as_shape(rect, radius),
-            );
+        if enabled {
+            paint::near_shadow(painter, rect, radius, theme);
         }
         let fill = if enabled {
             theme.palette.bg_base
@@ -356,19 +359,41 @@ impl<'a> TextInput<'a> {
             dim(theme.palette.bg_base)
         };
         painter.rect_filled(rect, radius, fill);
-        if hovered {
-            painter.rect_filled(rect, radius, theme.palette.surface_inset);
+        if hover_t > 0.0 {
+            painter.rect_filled(
+                rect,
+                radius,
+                paint::fade(theme.palette.surface_inset, hover_t),
+            );
         }
-        let lit = egui::Rect::from_min_max(
-            egui::pos2(rect.left(), rect.top()),
-            egui::pos2(rect.right(), rect.top() + 0.5),
-        );
-        painter.rect_filled(lit, radius, theme.palette.elevation_lit);
+        paint::lit_top(painter, rect, radius, theme.palette.elevation_lit);
 
         // Add the text after the shell so its glyphs are not covered by the
-        // fill (painting order is call order in egui).
-        let edit_response = child.add_enabled(enabled, edit);
+        // fill (painting order is call order in egui). Multi-line values wrap
+        // beyond their line count, so the editor scrolls inside the control
+        // instead of painting over the widgets below it.
+        let edit_response = if self.multiline {
+            let scroll_id = ui.make_persistent_id((
+                "danmo-textarea",
+                self.id_salt,
+                text_rect.left() as i32,
+                text_rect.top() as i32,
+            ));
+            ScrollArea::vertical()
+                .id_salt(scroll_id)
+                .auto_shrink([false, false])
+                .max_height(text_rect.height())
+                .show(&mut child, |ui| ui.add_enabled(enabled, edit))
+                .inner
+        } else {
+            child.add_enabled(enabled, edit)
+        };
         let focused = enabled && (edit_response.has_focus() || response.has_focus());
+        let focus_t = if enabled {
+            motion::ease_bool(ui.ctx(), response.id.with("focus"), focused, 0.12)
+        } else {
+            0.0
+        };
 
         if let Some(icon) = self.icon {
             icon.paint(
@@ -392,11 +417,12 @@ impl<'a> TextInput<'a> {
             );
             let clear = ui.interact(clear_rect, response.id.with("clear"), Sense::click());
             clear.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, "清除"));
-            if clear.hovered() {
+            let clear_t = motion::hover(ui.ctx(), clear.id.with("hover"), clear.hovered());
+            if clear_t > 0.0 {
                 painter.rect_filled(
                     clear_rect,
                     egui::CornerRadius::same(4),
-                    theme.palette.surface_inset,
+                    paint::fade(theme.palette.surface_inset, clear_t),
                 );
             }
             Icon::Close.paint(
@@ -420,8 +446,12 @@ impl<'a> TextInput<'a> {
 
         let stroke_color = if invalid {
             theme.palette.danger
-        } else if focused {
-            theme.palette.focus_ring
+        } else if focus_t > 0.0 {
+            crate::core::mix(
+                theme.palette.elevation_ring,
+                theme.palette.focus_ring,
+                focus_t,
+            )
         } else {
             theme.palette.elevation_ring
         };
@@ -593,46 +623,50 @@ impl<'a> Checkbox<'a> {
         let radius = egui::CornerRadius::same(4);
         let painter = ui.painter();
         let hovered = enabled && response.hovered();
-        if *self.checked {
-            painter.rect_filled(
-                box_rect,
-                radius,
-                if enabled { p.accent } else { dim(p.accent) },
-            );
-            Icon::Check.paint_with(
-                painter,
-                box_rect.shrink(2.5),
-                Stroke::new(
-                    2.0,
-                    if enabled {
-                        p.label_on_accent
-                    } else {
-                        dim(p.label_on_accent)
-                    },
-                ),
-            );
+        let hover_t = if enabled {
+            motion::hover(ui.ctx(), response.id.with("hover"), hovered)
         } else {
+            0.0
+        };
+        let checked_t = motion::toggle(ui.ctx(), response.id.with("check"), *self.checked, 0.14);
+        let fill = crate::core::mix(
+            if enabled { p.bg_base } else { dim(p.bg_base) },
+            if enabled { p.accent } else { dim(p.accent) },
+            checked_t,
+        );
+        painter.rect_filled(box_rect, radius, fill);
+        if hover_t > 0.0 {
             painter.rect_filled(
                 box_rect,
                 radius,
-                if enabled { p.bg_base } else { dim(p.bg_base) },
-            );
-            painter.rect_stroke(
-                box_rect,
-                radius,
-                Stroke::new(
-                    1.0,
-                    if enabled {
-                        p.border_strong
-                    } else {
-                        dim(p.border_strong)
-                    },
+                paint::fade(
+                    p.surface_inset,
+                    hover_t * if *self.checked { 0.6 } else { 1.0 },
                 ),
-                StrokeKind::Inside,
             );
         }
-        if hovered && !*self.checked {
-            painter.rect_filled(box_rect, radius, p.surface_inset);
+        let border = crate::core::mix(
+            if enabled {
+                p.border_strong
+            } else {
+                dim(p.border_strong)
+            },
+            if enabled { p.accent } else { dim(p.accent) },
+            checked_t,
+        );
+        painter.rect_stroke(
+            box_rect,
+            radius,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        if checked_t > 0.0 {
+            let ink = if enabled {
+                p.label_on_accent.gamma_multiply(checked_t)
+            } else {
+                dim(p.label_on_accent).gamma_multiply(checked_t)
+            };
+            Icon::Check.paint_with(painter, box_rect.shrink(2.5), Stroke::new(2.0, ink));
         }
         if response.has_focus() {
             painter.rect_stroke(
@@ -742,23 +776,44 @@ impl<'a> Switch<'a> {
             egui::Pos2::new(rect.left() + track.x / 2.0, rect.center().y),
             track,
         );
-        let t = ui.ctx().animate_bool_with_time(response.id, *self.on, 0.09);
+        let t = motion::ease_bool(ui.ctx(), response.id.with("on"), *self.on, 0.16);
+        let hovered = enabled && response.hovered();
+        let hover_t = if enabled {
+            motion::hover(ui.ctx(), response.id.with("hover"), hovered)
+        } else {
+            0.0
+        };
+        let press_t = if enabled {
+            motion::press(
+                ui.ctx(),
+                response.id.with("press"),
+                response.is_pointer_button_down_on(),
+            )
+        } else {
+            0.0
+        };
         let radius = egui::CornerRadius::same(4);
         let painter = ui.painter();
-        let hovered = enabled && response.hovered();
         let off = if enabled {
             p.fill_tertiary
         } else {
             dim(p.fill_tertiary)
         };
-        painter.rect_filled(track_rect, radius, off);
-        if hovered {
-            painter.rect_filled(track_rect, radius, p.surface_inset);
+        let on_mix = if enabled { t } else { 0.5 * t };
+        let track_fill =
+            crate::core::mix(off, if enabled { p.accent } else { dim(p.accent) }, on_mix);
+        painter.rect_filled(track_rect, radius, track_fill);
+        if hover_t > 0.0 {
+            painter.rect_filled(track_rect, radius, paint::fade(p.surface_inset, hover_t));
         }
-        if t > 0.0 {
-            let on = crate::core::mix(p.fill_tertiary, p.accent, if enabled { t } else { 0.5 });
-            painter.rect_filled(track_rect, radius, on);
+        if press_t > 0.0 {
+            painter.rect_filled(
+                track_rect,
+                radius,
+                paint::fade(p.surface_inset_hover, press_t * 0.6),
+            );
         }
+        paint::sheen(painter, track_rect, radius, p.elevation_lit, 6.0);
         painter.rect_stroke(
             track_rect,
             radius,
@@ -772,27 +827,38 @@ impl<'a> Switch<'a> {
             ),
             StrokeKind::Inside,
         );
-        let knob = 12.0;
-        let travel = track_rect.width() - knob - 4.0;
+        // The thumb grows a point towards the middle under the pointer and
+        // while pressed, like the reference web switch.
+        let stretch = hover_t + press_t * 1.0;
+        let knob_w = 12.0 + stretch.min(2.0);
+        let knob_radius = egui::CornerRadius::same((2.0 + stretch.min(1.0)).round() as u8);
+        let x_off = track_rect.left() + 2.0;
+        let x_on = track_rect.right() - 2.0 - knob_w;
         let knob_rect = egui::Rect::from_min_size(
             egui::Pos2::new(
-                track_rect.left() + 2.0 + travel * t,
-                track_rect.center().y - knob / 2.0,
+                x_off + (x_on - x_off) * t.clamp(0.0, 1.0),
+                track_rect.center().y - 6.0,
             ),
-            Vec2::splat(knob),
+            Vec2::new(knob_w, 12.0),
         );
+        if enabled {
+            paint::near_shadow(painter, knob_rect, knob_radius, &theme);
+        }
         painter.rect_filled(
             knob_rect,
-            egui::CornerRadius::same(2),
+            knob_radius,
             if enabled {
                 p.switch_thumb
             } else {
                 dim(p.switch_thumb)
             },
         );
+        if enabled {
+            paint::sheen(painter, knob_rect, knob_radius, p.elevation_lit, 6.0);
+        }
         painter.rect_stroke(
             knob_rect,
-            egui::CornerRadius::same(2),
+            knob_radius,
             Stroke::new(1.0, p.elevation_ring),
             StrokeKind::Inside,
         );
@@ -908,28 +974,28 @@ impl<'a> InlineInput<'a> {
             });
         edit = edit.hint_text("");
         let hovered = enabled && response.hovered();
+        let hover_t = if enabled {
+            motion::hover(ui.ctx(), response.id.with("hover"), hovered)
+        } else {
+            0.0
+        };
         let painter = ui.painter();
         let radius = egui::CornerRadius::same(spec::control::RADIUS);
-        painter.add(
-            egui::epaint::Shadow {
-                offset: [0, 1],
-                blur: 2,
-                spread: 0,
-                color: p.shadow,
-            }
-            .as_shape(rect, radius),
-        );
-        painter.rect_filled(rect, radius, p.bg_base);
-        if hovered {
-            painter.rect_filled(rect, radius, p.surface_inset);
+        if enabled {
+            paint::near_shadow(painter, rect, radius, &theme);
         }
-        let lit = egui::Rect::from_min_max(
-            egui::pos2(rect.left(), rect.top()),
-            egui::pos2(rect.right(), rect.top() + 0.5),
-        );
-        painter.rect_filled(lit, radius, p.elevation_lit);
+        painter.rect_filled(rect, radius, p.bg_base);
+        if hover_t > 0.0 {
+            painter.rect_filled(rect, radius, paint::fade(p.surface_inset, hover_t));
+        }
+        paint::lit_top(painter, rect, radius, p.elevation_lit);
         let edit_response = child.add_enabled(enabled, edit);
         let focused = enabled && edit_response.has_focus();
+        let focus_t = if enabled {
+            motion::ease_bool(ui.ctx(), response.id.with("focus"), focused, 0.12)
+        } else {
+            0.0
+        };
         if let Some(prefix) = self.prefix {
             let prefix_rect = egui::Rect::from_min_max(
                 rect.min,
@@ -959,8 +1025,8 @@ impl<'a> InlineInput<'a> {
             radius,
             Stroke::new(
                 1.0,
-                if focused {
-                    p.focus_ring
+                if focus_t > 0.0 {
+                    crate::core::mix(p.elevation_ring, p.focus_ring, focus_t)
                 } else {
                     p.elevation_ring
                 },
@@ -1070,36 +1136,28 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
         });
         let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
         let hovered = response.hovered();
+        let hover_t = motion::hover(ui.ctx(), response.id.with("hover"), hovered);
+        let open_t = motion::ease_bool(ui.ctx(), popup_id.with("open"), open, 0.14);
         let painter = ui.painter();
         let corners = egui::CornerRadius::same(radius);
         if inline {
-            let fill = if open {
-                p.surface_inset_hover
-            } else if hovered {
-                p.surface_inset
-            } else {
-                Color32::TRANSPARENT
-            };
-            painter.rect_filled(rect, corners, fill);
-        } else {
-            painter.add(
-                egui::epaint::Shadow {
-                    offset: [0, 1],
-                    blur: 2,
-                    spread: 0,
-                    color: p.shadow,
-                }
-                .as_shape(rect, corners),
-            );
-            painter.rect_filled(rect, corners, p.bg_base);
-            if hovered {
-                painter.rect_filled(rect, corners, p.surface_inset);
+            if hover_t > 0.0 {
+                painter.rect_filled(
+                    rect,
+                    corners,
+                    paint::fade(p.surface_inset, hover_t * (1.0 - open_t)),
+                );
             }
-            let lit = egui::Rect::from_min_max(
-                egui::pos2(rect.left(), rect.top()),
-                egui::pos2(rect.right(), rect.top() + 0.5),
-            );
-            painter.rect_filled(lit, corners, p.elevation_lit);
+            if open_t > 0.0 {
+                painter.rect_filled(rect, corners, paint::fade(p.surface_inset_hover, open_t));
+            }
+        } else {
+            paint::near_shadow(painter, rect, corners, theme);
+            painter.rect_filled(rect, corners, p.bg_base);
+            if hover_t > 0.0 {
+                painter.rect_filled(rect, corners, paint::fade(p.surface_inset, hover_t));
+            }
+            paint::lit_top(painter, rect, corners, p.elevation_lit);
             painter.rect_stroke(
                 rect,
                 corners,
@@ -1107,11 +1165,20 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                 StrokeKind::Inside,
             );
         }
-        if response.has_focus() && !open {
+        let focus_t = motion::ease_bool(
+            ui.ctx(),
+            response.id.with("focus"),
+            response.has_focus() && !open,
+            0.12,
+        );
+        if focus_t > 0.0 {
             painter.rect_stroke(
                 rect,
                 corners,
-                Stroke::new(if inline { 1.5 } else { 1.0 }, p.focus_ring),
+                Stroke::new(
+                    if inline { 1.5 } else { 1.0 },
+                    paint::fade(p.focus_ring, focus_t),
+                ),
                 StrokeKind::Inside,
             );
         }
@@ -1124,14 +1191,11 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             egui::Pos2::new(rect.right() - pad_r - chevron / 2.0, rect.center().y),
             Vec2::splat(chevron),
         );
-        Icon::ChevronDown.paint(
+        Icon::ChevronDown.paint_rotated(
             painter,
             chevron_rect.shrink(if inline { 1.0 } else { 2.0 }),
-            if open {
-                p.label_primary
-            } else {
-                p.label_secondary
-            },
+            crate::core::mix(p.label_secondary, p.label_primary, open_t),
+            open_t * std::f32::consts::PI,
         );
 
         // The reference select content: layer-01, radius 8 (4 inset + 4 row), 4 in,
@@ -1161,6 +1225,10 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
         let popup_width = (longest + 12.0 + 24.0 + 14.0)
             .clamp(160.0, 360.0)
             .max(width);
+        let appear_id = popup_id.with("appear");
+        if !open {
+            motion::forget(ui.ctx(), appear_id);
+        }
         egui::Popup::menu(&response)
             .id(popup_id)
             .width(popup_width)
@@ -1168,6 +1236,8 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             .align(egui::RectAlign::BOTTOM_END)
             .frame(frame)
             .show(|ui| {
+                let appear = motion::appear(ui.ctx(), appear_id, motion::OVERLAY_SECONDS);
+                ui.set_opacity(appear);
                 ui.spacing_mut().item_spacing.y = 2.0;
                 egui::ScrollArea::vertical()
                     .max_height(192.0)
@@ -1177,11 +1247,13 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                             let row_w = (ui.available_width() - 8.0).max(48.0);
                             let (row_rect, row) =
                                 ui.allocate_exact_size(Vec2::new(row_w, 28.0), Sense::click());
-                            if row.hovered() {
+                            let row_hover =
+                                motion::hover(ui.ctx(), row.id.with("hover"), row.hovered());
+                            if row_hover > 0.0 {
                                 ui.painter().rect_filled(
                                     row_rect,
                                     egui::CornerRadius::same(4),
-                                    p.row_active,
+                                    paint::fade(p.row_active, row_hover),
                                 );
                             }
                             let selected = value == self.value;

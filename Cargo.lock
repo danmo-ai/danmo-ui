@@ -1324,6 +1324,8 @@ dependencies = [
  "danmo-ui-core",
  "danmo-ui-egui",
  "egui",
+ "egui_kittest",
+ "image",
  "serde_json",
  "wry",
 ]

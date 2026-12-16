@@ -4,7 +4,7 @@ use egui::{CornerRadius, Sense, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{Icon, TextRole};
 
-use crate::theme;
+use crate::{motion, paint, theme};
 
 /// One table column.
 #[derive(Clone, Debug)]
@@ -134,11 +134,16 @@ impl<'a> Table<'a> {
                 };
                 let response =
                     ui.interact(cell, ui.scope_id().with(("table-header", index)), sense);
-                if sort.is_some() && response.hovered() {
+                let hover_t = motion::hover(
+                    ui.ctx(),
+                    response.id.with("hover"),
+                    sort.is_some() && response.hovered(),
+                );
+                if hover_t > 0.0 {
                     ui.painter().rect_filled(
                         cell,
                         CornerRadius::same(theme.radius.button),
-                        palette.surface_inset_hover,
+                        paint::fade(palette.surface_inset_hover, hover_t),
                     );
                 }
                 let sorted = match sort.as_deref() {
@@ -159,18 +164,16 @@ impl<'a> Table<'a> {
                     palette.label_tertiary,
                 );
                 if let Some(ascending) = sorted {
-                    let icon = if ascending {
-                        Icon::ChevronUp
-                    } else {
-                        Icon::ChevronDown
-                    };
-                    icon.paint(
+                    let turn =
+                        motion::toggle(ui.ctx(), response.id.with("sort-turn"), ascending, 0.14);
+                    Icon::ChevronDown.paint_rotated(
                         &clipped,
                         egui::Rect::from_center_size(
                             egui::Pos2::new(cell.right() - 12.0, cell.center().y),
                             Vec2::splat(12.0),
                         ),
                         palette.label_secondary,
+                        turn * std::f32::consts::PI,
                     );
                 }
                 response.widget_info(|| {
@@ -205,24 +208,29 @@ impl<'a> Table<'a> {
                     let selected = selection
                         .as_deref()
                         .is_some_and(|value| *value == Some(row));
+                    let radius = CornerRadius::same(theme.radius.button);
+                    if striped && row % 2 == 1 && !selected {
+                        ui.painter()
+                            .rect_filled(rect, radius, palette.surface_inset);
+                    }
                     if selected {
+                        let select_t =
+                            motion::toggle(ui.ctx(), response.id.with("selected"), true, 0.14);
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(theme.radius.button),
-                            palette.accent_tint,
+                            radius,
+                            paint::fade(palette.accent_tint, select_t),
                         );
-                    } else if response.hovered() {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(theme.radius.button),
-                            palette.surface_inset_hover,
-                        );
-                    } else if striped && row % 2 == 1 {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(theme.radius.button),
-                            palette.surface_inset,
-                        );
+                    } else {
+                        let hover_t =
+                            motion::hover(ui.ctx(), response.id.with("hover"), response.hovered());
+                        if hover_t > 0.0 {
+                            ui.painter().rect_filled(
+                                rect,
+                                radius,
+                                paint::fade(palette.surface_inset_hover, hover_t),
+                            );
+                        }
                     }
                     let mut x = rect.left();
                     for (column, width) in widths.iter().enumerate() {

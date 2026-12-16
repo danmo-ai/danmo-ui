@@ -13,3 +13,7 @@ danmo-ui-egui.workspace = true
 serde_json.workspace = true
 egui.workspace = true
 wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+
+[dev-dependencies]
+egui_kittest.workspace = true
+image.workspace = true

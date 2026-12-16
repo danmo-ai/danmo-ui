@@ -4,7 +4,7 @@ use egui::{CursorIcon, Sense, Stroke, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::spec;
 
-use crate::theme;
+use crate::{motion, paint, theme};
 
 pub struct RadioGroup<'a, T> {
     id_salt: &'a str,
@@ -112,47 +112,39 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                     Vec2::splat(16.0),
                 );
                 let painter = ui.painter();
-                painter.circle_filled(
-                    circle.center(),
-                    8.0,
-                    if enabled {
-                        if selected {
-                            palette.accent
-                        } else {
-                            palette.bg_base
-                        }
-                    } else {
-                        palette.fill_tertiary
-                    },
-                );
-                if hovered && !selected {
-                    painter.circle_filled(circle.center(), 8.0, palette.surface_inset);
-                }
-                painter.circle_stroke(
-                    circle.center(),
-                    7.5,
-                    Stroke::new(
-                        1.0,
-                        if enabled {
-                            if selected {
-                                palette.accent
-                            } else {
-                                palette.border_strong
-                            }
-                        } else {
-                            dim(palette.border_strong)
-                        },
-                    ),
-                );
-                if selected {
+                let select_t =
+                    motion::toggle(ui.ctx(), response.id.with("selected"), selected, 0.14);
+                let hover_t =
+                    motion::hover(ui.ctx(), response.id.with("hover"), hovered && !selected);
+                let base = if enabled {
+                    crate::core::mix(palette.bg_base, palette.accent, select_t)
+                } else {
+                    palette.fill_tertiary
+                };
+                painter.circle_filled(circle.center(), 8.0, base);
+                if hover_t > 0.0 {
                     painter.circle_filled(
                         circle.center(),
-                        3.0,
-                        if enabled {
-                            palette.switch_thumb
-                        } else {
-                            dim(palette.switch_thumb)
-                        },
+                        8.0,
+                        paint::fade(if enabled { palette.surface_inset } else { base }, hover_t),
+                    );
+                }
+                let ring_color = if enabled {
+                    crate::core::mix(palette.border_strong, palette.accent, select_t)
+                } else {
+                    dim(palette.border_strong)
+                };
+                painter.circle_stroke(circle.center(), 7.5, Stroke::new(1.0, ring_color));
+                if select_t > 0.0 {
+                    let dot = if enabled {
+                        palette.switch_thumb
+                    } else {
+                        dim(palette.switch_thumb)
+                    };
+                    painter.circle_filled(
+                        circle.center(),
+                        3.0 * select_t,
+                        paint::fade(dot, select_t),
                     );
                 }
                 if response.has_focus() {

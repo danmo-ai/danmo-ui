@@ -8,7 +8,7 @@ use egui::{
 
 use danmo_ui_core::{spec, Icon, TextRole, Theme};
 
-use crate::{theme, ThemeExt};
+use crate::{motion, paint, theme, ThemeExt};
 
 /// Semantic tone shared by badges, notices and progress bars.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -171,7 +171,7 @@ impl StatusDot {
             painter.circle_filled(
                 rect.center(),
                 extent / 2.0,
-                crate::core::with_alpha(color, 28),
+                color.gamma_multiply(28.0 / 255.0),
             );
         }
         painter.circle_filled(rect.center(), self.size / 2.0, color);
@@ -356,13 +356,20 @@ impl Progress {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, self.height), Sense::hover());
         let radius = CornerRadius::same((self.height / 2.0).round() as u8);
+        let fraction = motion::spring(
+            ui.ctx(),
+            response.id.with("progress-anim"),
+            self.fraction.clamp(0.0, 1.0),
+            danmo_ui_core::motion::SMOOTH,
+        )
+        .clamp(0.0, 1.0);
         let painter = ui.painter();
         painter.rect_filled(rect, radius, theme.palette.fill_secondary);
-        let fraction = self.fraction.clamp(0.0, 1.0);
         if fraction > 0.0 {
             let filled =
                 Rect::from_min_size(rect.min, Vec2::new(rect.width() * fraction, rect.height()));
             painter.rect_filled(filled, radius, fg);
+            paint::lit_top(painter, filled, radius, theme.palette.elevation_lit);
         }
         response.widget_info(|| {
             WidgetInfo::labeled(
@@ -417,13 +424,16 @@ impl Spinner {
 
 /// Paint a spinner arc at a given centre (also used inside buttons).
 pub(crate) fn spinner_at(ui: &Ui, cx: f32, cy: f32, size: f32, color: Color32) {
-    let time = ui.input(|i| i.time);
-    let radius = size * 0.4;
+    let reduced = motion::reduce_motion(ui.ctx());
+    let time = if reduced { 0.0 } else { ui.input(|i| i.time) };
+    let width = (size / 16.0 * 2.0).clamp(1.25, 3.0);
+    let radius = (size * 0.5 - width * 0.5).max(1.0);
     let center = Pos2::new(cx, cy);
-    // The reference loader turns once every 900 ms.
+    // The reference loader turns once every 900 ms with a third-ring arc over
+    // a 20% track and round caps.
     let start = (time * (std::f64::consts::TAU / 0.9)) as f32;
-    let segments = 22;
-    let sweep = std::f32::consts::TAU * 0.72;
+    let sweep = std::f32::consts::TAU / 3.0;
+    let segments = 32;
     let points: Vec<Pos2> = (0..=segments)
         .map(|i| {
             let t = i as f32 / segments as f32;
@@ -432,17 +442,20 @@ pub(crate) fn spinner_at(ui: &Ui, cx: f32, cy: f32, size: f32, color: Color32) {
         })
         .collect();
     let painter = ui.painter();
-    painter.add(egui::Shape::line(
-        points,
-        Stroke::new((size / 16.0 * 1.5).max(1.2), color),
-    ));
     // A dim track makes the spinner readable on dark backgrounds.
     painter.circle_stroke(
         center,
         radius,
-        Stroke::new(1.0, crate::core::with_alpha(color, 51)),
+        Stroke::new(width, color.gamma_multiply(0.2)),
     );
-    ui.ctx().request_repaint();
+    painter.add(egui::Shape::line(points.clone(), Stroke::new(width, color)));
+    let cap = width * 0.5;
+    painter.circle_filled(points[0], cap, color);
+    painter.circle_filled(*points.last().unwrap(), cap, color);
+    if !reduced {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+    }
 }
 
 /// A numeric notification badge anchored to the top-right corner of its content.
@@ -637,6 +650,13 @@ impl ProgressCircle {
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(self.size), Sense::hover());
+        let progress = motion::spring(
+            ui.ctx(),
+            response.id.with("progress-anim"),
+            self.progress,
+            danmo_ui_core::motion::SMOOTH,
+        )
+        .clamp(0.0, 1.0);
         let center = rect.center();
         let radius = self.size / 2.0 - self.width / 2.0;
         let painter = ui.painter();
@@ -645,9 +665,9 @@ impl ProgressCircle {
             radius,
             Stroke::new(self.width, theme.palette.fill_quaternary),
         );
-        if self.progress > 0.0 {
+        if progress > 0.0 {
             let segments = 48;
-            let sweep = std::f32::consts::TAU * self.progress;
+            let sweep = std::f32::consts::TAU * progress;
             let points: Vec<egui::Pos2> = (0..=segments)
                 .map(|i| {
                     let t = i as f32 / segments as f32;
@@ -685,16 +705,23 @@ impl<'a> TextShimmer<'a> {
 
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
-        let time = ui.input(|i| i.time);
-        let alpha = 0.45 + 0.55 * (time * 3.0).sin().abs() as f32;
+        let reduced = motion::reduce_motion(ui.ctx());
+        let alpha = if reduced {
+            0.85
+        } else {
+            let time = ui.input(|i| i.time);
+            0.725 + 0.275 * (time * 3.0).sin() as f32
+        };
         let color = theme.palette.label_secondary.gamma_multiply(alpha);
         let galley =
             ui.painter()
                 .layout_no_wrap(self.text.to_owned(), theme.medium_font(self.size), color);
         let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
         ui.painter().galley(rect.min, galley, color);
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(33));
+        if !reduced {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(33));
+        }
         response
     }
 }

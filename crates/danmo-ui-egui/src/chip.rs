@@ -7,7 +7,7 @@ use egui::{
 
 use danmo_ui_core::{Icon, TextRole};
 
-use crate::theme;
+use crate::{motion, paint, theme};
 use crate::{pulse_dot, Tone};
 
 /// One status pill: tone dot (optionally pulsing) + label + optional meta and
@@ -114,14 +114,17 @@ impl<'a> StatusChip<'a> {
             Sense::hover()
         });
         if self.actionable {
+            let hover_t = motion::hover(ui.ctx(), response.id.with("hover"), response.hovered());
             if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if hover_t > 0.0 {
                 ui.painter().rect_stroke(
                     response.rect,
                     CornerRadius::same(8),
-                    Stroke::new(1.0, palette.border_strong),
+                    Stroke::new(1.0, paint::fade(palette.border_strong, hover_t)),
                     egui::StrokeKind::Inside,
                 );
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, self.label));
         } else {

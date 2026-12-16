@@ -9,6 +9,10 @@ use crate::theme;
 /// Widest a tooltip grows before its text wraps.
 const DEFAULT_MAX_WIDTH: f32 = 320.0;
 
+/// Above the anchor first, then below when the tooltip would leave the screen.
+const ABOVE_ALTERNATIVES: &[egui::RectAlign] =
+    &[egui::RectAlign::TOP_START, egui::RectAlign::BOTTOM_START];
+
 /// A tooltip attached to any `Response`.
 ///
 /// The reference compact tooltip: 11 pt at 530, 4 pt above/below and 6 pt beside the
@@ -17,6 +21,7 @@ pub struct Tooltip<'a> {
     text: &'a str,
     shortcut: Option<Keybinding>,
     max_width: f32,
+    above: bool,
 }
 
 impl<'a> Tooltip<'a> {
@@ -25,7 +30,18 @@ impl<'a> Tooltip<'a> {
             text,
             shortcut: None,
             max_width: DEFAULT_MAX_WIDTH,
+            above: false,
         }
+    }
+
+    /// Point the tooltip above the anchor.
+    ///
+    /// Use it for chrome that sits directly over a native child view (a web page):
+    /// the child view paints above egui, so a tooltip below the control would be
+    /// hidden behind the page.
+    pub fn above(mut self) -> Self {
+        self.above = true;
+        self
     }
 
     /// Show a keyboard hint after the text.
@@ -45,6 +61,7 @@ impl<'a> Tooltip<'a> {
             text,
             shortcut,
             max_width,
+            above,
         } = self;
         let theme = theme(&response.ctx);
         let palette = theme.palette;
@@ -66,8 +83,21 @@ impl<'a> Tooltip<'a> {
             });
         let mut tip = egui::Tooltip::for_enabled(response);
         tip.popup = tip.popup.frame(frame).width(max_width).gap(4.0);
+        if above {
+            // Keep the preferred side, but let egui flip down when the top edge clips.
+            tip.popup = tip
+                .popup
+                .align(egui::RectAlign::TOP_START)
+                .align_alternatives(ABOVE_ALTERNATIVES);
+        }
+        let appear_id = response.id.with("tooltip-appear");
+        if !response.hovered() && !response.has_focus() {
+            crate::motion::forget(&response.ctx, appear_id);
+        }
         let font = theme.medium_font(spec::UI_MICRO.size);
         tip.show(|ui| {
+            let appear = crate::motion::appear(ui.ctx(), appear_id, crate::motion::HOVER_SECONDS);
+            ui.set_opacity(appear);
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.label(
                 RichText::new(text)
