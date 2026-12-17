@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sheet 区分大小写查找替换：新增 `Workbook::search_text_case`、`replace_in_cell_case`、`replace_all_case` 与 `SheetView::search_case_sensitive` / `set_search_case_sensitive`，查找条新增「区分大小写」开关（选中态高亮），切换后刷新命中并定位，当前 / 全部替换同步按大小写设置执行；新增模型与视图单测及功能区 kittest
 - Word 动态段落样式与文字效果：新增 `WordStyleInfo` 与 `paragraph_styles` 读取文档样式定义，「段落样式」菜单在正文 / 标题 1–3 之外动态列出文档自有样式（Title / Subtitle / Quote 等本地化标签）；新增 `WordCaps` 与 `paragraph_caps` / `set_paragraph_caps`（小型大写 / 全部大写 / 正常）、`paragraph_hidden` / `set_paragraph_hidden` 及 `WordRunFormat` 的 `caps` / `hidden` 选区级写入，「上下标」菜单新增大小写与隐藏文字切换；新增保存重开 / 选区格式 / 渲染单测与功能区 kittest
 - Sheet 条件格式单条删除：新增 `Workbook::remove_conditional_format`（按规则 id 经引擎 `RemoveConditionalFormat` 移除并重新加载缓存），条件格式条列出现有 cellIs 规则（操作符、条件值、区域）并为每条提供「删除条件格式：N」按钮，单条删除保持其余规则与撤销历史；新增单条删除 / 规则不存在 / 样式恢复单测与功能区 kittest
 - Slides 文本编辑保真与段落拆分：`set_story_lines` 按段落复用原 run 样式并以字符前后缀 diff 映射中间编辑字符的样式，新增段落继承末段样式，保留各段项目符号与对齐；新增 `insert_paragraph_break` / `delete_paragraph_break`（UTF-16 偏移拆分段落 / 合并段落后刷新快照）；新增多段样式 / 项目符号 / 段落拆分合并单测

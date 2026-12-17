@@ -1707,8 +1707,13 @@ impl Workbook {
     /// Search formatted cell text across every sheet, case-insensitively.
     /// Returns `(sheet index, row, column)` addresses in engine order.
     pub fn search_text(&self, query: &str) -> Vec<(usize, u32, u32)> {
+        self.search_text_case(query, false)
+    }
+
+    /// Search formatted cell text with an explicit case-sensitivity setting.
+    pub fn search_text_case(&self, query: &str, case_sensitive: bool) -> Vec<(usize, u32, u32)> {
         self.engine
-            .search_text(query, false, Some(500))
+            .search_text(query, case_sensitive, Some(500))
             .into_iter()
             .map(|found| {
                 (
@@ -1723,6 +1728,16 @@ impl Workbook {
     /// Replace matching text cells across every sheet (formula cells are
     /// skipped). Returns the number of occurrences replaced.
     pub fn replace_all(&mut self, query: &str, replacement: &str) -> Result<usize, SheetError> {
+        self.replace_all_case(query, replacement, false)
+    }
+
+    /// Replace matching text cells across every sheet with case sensitivity control.
+    pub fn replace_all_case(
+        &mut self,
+        query: &str,
+        replacement: &str,
+        case_sensitive: bool,
+    ) -> Result<usize, SheetError> {
         if query.trim().is_empty() {
             return Err(SheetError("查找内容不能为空".to_owned()));
         }
@@ -1739,7 +1754,7 @@ impl Workbook {
                 }
                 let input = self.cell_input(sheet_index, row, col);
                 let (updated, count) =
-                    replace_text_case_insensitive(&input, query, replacement, true);
+                    replace_text(&input, query, replacement, true, case_sensitive);
                 if count > 0 {
                     edits.push((row, col, updated));
                     total += count;
@@ -1765,6 +1780,21 @@ impl Workbook {
         replacement: &str,
         all: bool,
     ) -> Result<usize, SheetError> {
+        self.replace_in_cell_case(sheet, row, col, query, replacement, all, false)
+    }
+
+    /// Replace text in one text cell with case sensitivity control.
+    #[allow(clippy::too_many_arguments)]
+    pub fn replace_in_cell_case(
+        &mut self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        query: &str,
+        replacement: &str,
+        all: bool,
+        case_sensitive: bool,
+    ) -> Result<usize, SheetError> {
         if query.trim().is_empty() {
             return Err(SheetError("查找内容不能为空".to_owned()));
         }
@@ -1775,7 +1805,7 @@ impl Workbook {
             return Ok(0);
         }
         let input = self.cell_input(sheet, row, col);
-        let (updated, count) = replace_text_case_insensitive(&input, query, replacement, all);
+        let (updated, count) = replace_text(&input, query, replacement, all, case_sensitive);
         if count == 0 {
             return Ok(0);
         }
@@ -1871,6 +1901,7 @@ pub struct SheetView {
     search_hits: Vec<(usize, u32, u32)>,
     search_index: usize,
     search_focus: bool,
+    search_case_sensitive: bool,
     replace_with: String,
     replace_status: Option<String>,
     hyperlink_open: bool,
@@ -1925,6 +1956,7 @@ impl SheetView {
             search_hits: Vec::new(),
             search_index: 0,
             search_focus: false,
+            search_case_sensitive: false,
             replace_with: String::new(),
             replace_status: None,
             hyperlink_open: false,
@@ -2151,6 +2183,26 @@ impl SheetView {
         self.search_index
     }
 
+    /// Whether find / replace currently distinguishes letter case.
+    pub fn search_case_sensitive(&self) -> bool {
+        self.search_case_sensitive
+    }
+
+    /// Toggle case-sensitive find / replace and refresh matches.
+    pub fn set_search_case_sensitive(&mut self, case_sensitive: bool) {
+        if self.search_case_sensitive == case_sensitive {
+            return;
+        }
+        self.search_case_sensitive = case_sensitive;
+        self.refresh_search();
+        self.search_index = self
+            .search_index
+            .min(self.search_hits.len().saturating_sub(1));
+        if let Some((sheet, row, col)) = self.search_hits.get(self.search_index).copied() {
+            self.focus_search_hit(sheet, row, col);
+        }
+    }
+
     /// Open the find bar and focus its input.
     pub fn open_search(&mut self) {
         self.search_open = true;
@@ -2160,7 +2212,9 @@ impl SheetView {
     /// Update the find query and jump to its first match.
     pub fn set_search(&mut self, query: impl Into<String>) {
         self.search_query = query.into();
-        self.search_hits = self.workbook.search_text(&self.search_query);
+        self.search_hits = self
+            .workbook
+            .search_text_case(&self.search_query, self.search_case_sensitive);
         self.search_index = 0;
         if let Some((sheet, row, col)) = self.search_hits.first().copied() {
             self.focus_search_hit(sheet, row, col);
@@ -2198,7 +2252,9 @@ impl SheetView {
             return;
         }
         let active = self.search_hits.get(self.search_index).copied();
-        self.search_hits = self.workbook.search_text(&self.search_query);
+        self.search_hits = self
+            .workbook
+            .search_text_case(&self.search_query, self.search_case_sensitive);
         self.search_index = active
             .and_then(|hit| self.search_hits.iter().position(|item| *item == hit))
             .unwrap_or(0);
@@ -2955,6 +3011,7 @@ impl SheetView {
         let mut replace_with = std::mem::take(&mut self.replace_with);
         let status = self.replace_status.clone();
         let mut query_changed = false;
+        let mut case_sensitive = self.search_case_sensitive;
         let mut next = false;
         let mut previous = false;
         let mut replace_current = false;
@@ -3024,6 +3081,14 @@ impl SheetView {
                     {
                         next = true;
                     }
+                    if Button::new("区分大小写")
+                        .size(ControlSize::Small)
+                        .selected(case_sensitive)
+                        .show(ui)
+                        .clicked()
+                    {
+                        case_sensitive = !case_sensitive;
+                    }
                     ui.separator();
                     TextInput::new(&mut replace_with)
                         .placeholder("替换为…")
@@ -3064,8 +3129,20 @@ impl SheetView {
                 });
             });
         self.replace_with = replace_with;
+        let case_changed = case_sensitive != self.search_case_sensitive;
+        if case_changed {
+            self.search_case_sensitive = case_sensitive;
+        }
         if query_changed {
             self.set_search(query);
+        } else if case_changed {
+            self.refresh_search();
+            self.search_index = self
+                .search_index
+                .min(self.search_hits.len().saturating_sub(1));
+            if let Some((sheet, row, col)) = self.search_hits.get(self.search_index).copied() {
+                self.focus_search_hit(sheet, row, col);
+            }
         }
         if next {
             self.next_search_hit();
@@ -3074,17 +3151,21 @@ impl SheetView {
         }
         if replace_current || replace_all {
             let replace_result = if replace_all {
-                self.workbook
-                    .replace_all(&self.search_query, &self.replace_with)
+                self.workbook.replace_all_case(
+                    &self.search_query,
+                    &self.replace_with,
+                    self.search_case_sensitive,
+                )
             } else {
                 let (row, col) = self.selected;
-                self.workbook.replace_in_cell(
+                self.workbook.replace_in_cell_case(
                     self.active_sheet,
                     row,
                     col,
                     &self.search_query,
                     &self.replace_with,
                     false,
+                    self.search_case_sensitive,
                 )
             };
             match replace_result {
@@ -4431,11 +4512,12 @@ fn fill_hex(color: Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
 }
 
-fn replace_text_case_insensitive(
+fn replace_text(
     text: &str,
     query: &str,
     replacement: &str,
     all: bool,
+    case_sensitive: bool,
 ) -> (String, usize) {
     let needle: Vec<char> = query.chars().collect();
     if needle.is_empty() {
@@ -4448,9 +4530,13 @@ fn replace_text_case_insensitive(
     while index < haystack.len() {
         let matches = index + needle.len() <= haystack.len()
             && (0..needle.len()).all(|offset| {
-                haystack[index + offset]
-                    .to_lowercase()
-                    .eq(needle[offset].to_lowercase())
+                if case_sensitive {
+                    haystack[index + offset] == needle[offset]
+                } else {
+                    haystack[index + offset]
+                        .to_lowercase()
+                        .eq(needle[offset].to_lowercase())
+                }
             });
         if matches && (all || count == 0) {
             output.push_str(replacement);
@@ -5152,6 +5238,70 @@ mod tests {
         assert_eq!(workbook.cell_input(0, 10, 2), "=\"hello\"");
         assert_eq!(workbook.replace_all("missing", "x").expect("no matches"), 0);
         assert!(workbook.replace_all("  ", "x").is_err());
+    }
+
+    #[test]
+    fn searches_and_replaces_case_sensitively() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .edit_cells(
+                0,
+                &[
+                    (30, 0, "CaseProbe".to_owned()),
+                    (31, 0, "caseprobe".to_owned()),
+                ],
+            )
+            .expect("seed cells");
+        assert_eq!(workbook.search_text("caseprobe").len(), 2);
+        assert_eq!(workbook.search_text_case("caseprobe", true).len(), 1);
+        assert_eq!(workbook.search_text_case("CaseProbe", true).len(), 1);
+        assert_eq!(
+            workbook
+                .replace_in_cell_case(0, 30, 0, "caseprobe", "X", false, true)
+                .expect("no case match"),
+            0
+        );
+        assert_eq!(
+            workbook
+                .replace_in_cell_case(0, 31, 0, "caseprobe", "X", true, true)
+                .expect("case match"),
+            1
+        );
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(30, 0), "CaseProbe");
+        assert_eq!(sheet.cell_text(31, 0), "X");
+        assert_eq!(
+            workbook
+                .replace_all_case("CASEPROBE", "Y", true)
+                .expect("no exact match"),
+            0
+        );
+        assert_eq!(
+            workbook
+                .replace_all_case("CASEPROBE", "Y", false)
+                .expect("case-insensitive match"),
+            1
+        );
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(30, 0), "Y");
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .edit_cells(
+                0,
+                &[
+                    (30, 0, "CaseProbe".to_owned()),
+                    (31, 0, "caseprobe".to_owned()),
+                ],
+            )
+            .expect("seed cells");
+        let mut view = SheetView::new(workbook);
+        view.set_search("caseprobe");
+        assert_eq!(view.search_hits(), 2);
+        view.set_search_case_sensitive(true);
+        assert_eq!(view.search_hits(), 1);
+        assert_eq!(view.selected_cell(), (31, 0));
+        assert!(view.search_case_sensitive());
+        view.set_search_case_sensitive(false);
+        assert_eq!(view.search_hits(), 2);
     }
 
     #[test]

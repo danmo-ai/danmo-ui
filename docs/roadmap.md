@@ -91,7 +91,7 @@
 - Mermaid sequence 激活条与 autonumber 编号
 - Word 标题大纲菜单跳转
 - Sheet 自动调整列宽
-- Sheet 查找条替换当前 / 全部替换（跳过公式单元格）
+- Sheet 查找条替换当前 / 全部替换（跳过公式单元格，支持区分大小写开关）
 - Word 「表格行列」删除当前表格
 - Word 表格单元格向右 / 向下合并与拆分
 - Markdown 表格列对齐（左 / 居中 / 右）
