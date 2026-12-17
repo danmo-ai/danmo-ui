@@ -4,7 +4,7 @@ use egui::{CornerRadius, CursorIcon, Pos2, Rect, Response, Sense, Stroke, Ui, Ve
 
 use danmo_ui_core::TextRole;
 
-use crate::{rich_text, theme};
+use crate::{motion, paint, rich_text, theme};
 
 /// Inclusive numeric range.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,18 +146,37 @@ impl<'a> RangeSlider<'a> {
         }
 
         let painter = ui.painter();
+        let hover_t = motion::hover(
+            ui.ctx(),
+            response.id.with("hover"),
+            response.hovered() || response.dragged(),
+            theme.motion.hover,
+        );
         painter.rect_filled(track, CornerRadius::same(2), palette.fill_tertiary);
         let selected = Rect::from_min_max(
             Pos2::new(to_x(self.value.start), track.top()),
             Pos2::new(to_x(self.value.end), track.bottom()),
         );
         painter.rect_filled(selected, CornerRadius::same(2), palette.accent);
+        paint::lit_top(
+            painter,
+            selected,
+            CornerRadius::same(2),
+            palette.elevation_lit,
+        );
         for (index, x) in [to_x(self.value.start), to_x(self.value.end)]
             .into_iter()
             .enumerate()
         {
             let center = Pos2::new(x, track.center().y);
-            let radius = if active == Some(index) { 7.5 } else { 6.5 };
+            let radius = 6.5 + hover_t * 0.5 + if active == Some(index) { 1.0 } else { 0.0 };
+            let knob_rect = egui::Rect::from_center_size(center, Vec2::splat(radius * 2.0));
+            paint::near_shadow(
+                painter,
+                knob_rect,
+                CornerRadius::same(radius.round() as u8),
+                &theme,
+            );
             painter.circle_filled(center, radius + 1.0, palette.bg_elevated);
             painter.circle_filled(center, radius, palette.label_on_accent);
             painter.circle_stroke(center, radius, Stroke::new(1.0, palette.border));

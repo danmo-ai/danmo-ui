@@ -7,12 +7,31 @@ use std::path::PathBuf;
 
 use egui_kittest::Harness;
 
-const SECTIONS: [(usize, &str); 3] = [(0, "overview"), (3, "inputs"), (6, "layout")];
+const SECTIONS: [(usize, bool, &str); 18] = [
+    (0, false, "overview"),
+    (1, false, "tokens"),
+    (2, false, "buttons"),
+    (3, false, "inputs"),
+    (4, false, "navigation"),
+    (5, false, "data"),
+    (6, false, "layout"),
+    (7, false, "shell"),
+    (8, false, "overlays"),
+    (9, false, "chrome"),
+    (0, true, "overview-light"),
+    (2, true, "buttons-light"),
+    (3, true, "inputs-light"),
+    (4, true, "navigation-light"),
+    (5, true, "data-light"),
+    (6, true, "layout-light"),
+    (8, true, "overlays-light"),
+    (9, true, "chrome-light"),
+];
 
 const PIXEL_TOLERANCE: u8 = 8;
 const MAX_DIFF_RATIO: f32 = 0.002;
 
-fn harness_for(section: usize) -> Harness<'static, ()> {
+fn harness_for(section: usize, light: bool) -> Harness<'static, ()> {
     let mut app: Option<component_gallery::Gallery> = None;
     Harness::builder()
         .with_size([1240.0, 860.0])
@@ -21,6 +40,9 @@ fn harness_for(section: usize) -> Harness<'static, ()> {
             let app = app.get_or_insert_with(|| {
                 let mut gallery = component_gallery::Gallery::new_headless(ui.ctx());
                 danmo_ui_egui::set_reduce_motion(ui.ctx(), true);
+                if light {
+                    gallery.set_mode(ui.ctx(), danmo_ui::ThemeMode::Light);
+                }
                 gallery.set_section(section);
                 gallery
             });
@@ -60,8 +82,8 @@ fn kit_diff() {
     std::fs::create_dir_all(&dir).expect("create snapshot dir");
 
     let mut failures = Vec::new();
-    for (section, name) in SECTIONS {
-        let mut harness = harness_for(section);
+    for (section, light, name) in SECTIONS {
+        let mut harness = harness_for(section, light);
         harness.run_steps(8);
         let actual = harness.render().expect("render section");
         let path = dir.join(format!("{name}.png"));

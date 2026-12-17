@@ -4,7 +4,7 @@
 {"role":"TextRun","label":"","value":"/","selected":false}
 {"role":"Label","label":"","value":"组件画廊","selected":false}
 {"role":"TextRun","label":"","value":"组件画廊","selected":false}
-{"role":"Label","label":"","value":"v0.14.0","selected":false}
+{"role":"Label","label":"","value":"v0.17.0","selected":false}
 {"role":"Button","label":"搜索命令","value":"","selected":false}
 {"role":"Button","label":"切换到浅色","value":"","selected":false}
 {"role":"Label","label":"","value":"组件","selected":false}
@@ -19,22 +19,35 @@
 {"role":"ListItem","label":"Shell 组件","value":"","selected":false}
 {"role":"ListItem","label":"浮层","value":"","selected":false}
 {"role":"ListItem","label":"应用外壳","value":"","selected":false}
-{"role":"ComboBox","label":"Mac 深色","value":"Mac 深色","selected":false}
+{"role":"ComboBox","label":"石墨蓝","value":"石墨蓝","selected":false}
 {"role":"Label","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
 {"role":"TextRun","label":"","value":"Native · egui 0.38 · wgpu","selected":false}
-{"role":"Label","label":"","value":"浮层","selected":false}
-{"role":"TextRun","label":"","value":"浮层","selected":false}
-{"role":"Label","label":"","value":"模态对话框、确认流程与命令面板。Esc、点击背景与显式按钮都能关闭。","selected":false}
-{"role":"TextRun","label":"","value":"模态对话框、确认流程与命令面板。Esc、点击背景与显式按钮都能关闭。","selected":false}
-{"role":"Label","label":"","value":"对话框","selected":false}
-{"role":"TextRun","label":"","value":"对话框","selected":false}
-{"role":"Button","label":"重命名会话","value":"","selected":false}
-{"role":"Button","label":"删除会话","value":"","selected":false}
-{"role":"Button","label":"打开命令面板","value":"","selected":false}
-{"role":"Label","label":"","value":"空状态","selected":false}
-{"role":"TextRun","label":"","value":"空状态","selected":false}
-{"role":"Label","label":"","value":"还没有打开文档","selected":false}
-{"role":"TextRun","label":"","value":"还没有打开文档","selected":false}
-{"role":"Label","label":"","value":"从左侧选择一个文件，或让 Agent 创建一份新的 Markdown。","selected":false}
-{"role":"TextRun","label":"","value":"从左侧选择一个文件，或让 Agent 创建一份新的 Markdown。","selected":false}
-{"role":"Button","label":"新建文档","value":"","selected":false}
+{"role":"Label","label":"","value":"应用外壳","selected":false}
+{"role":"TextRun","label":"","value":"应用外壳","selected":false}
+{"role":"Label","label":"","value":"顶部 AppBar、悬浮 Tooltip 与遮罩抽屉；页面 chrome 也由同一套令牌驱动。","selected":false}
+{"role":"TextRun","label":"","value":"顶部 AppBar、悬浮 Tooltip 与遮罩抽屉；页面 chrome 也由同一套令牌驱动。","selected":false}
+{"role":"Button","label":"返回","value":"","selected":false}
+{"role":"Label","label":"","value":"Danmo Work","selected":false}
+{"role":"TextRun","label":"","value":"Danmo Work","selected":false}
+{"role":"Label","label":"","value":"/","selected":false}
+{"role":"TextRun","label":"","value":"/","selected":false}
+{"role":"Label","label":"","value":"项目 / 重构方案","selected":false}
+{"role":"TextRun","label":"","value":"项目 / 重构方案","selected":false}
+{"role":"Button","label":"搜索","value":"","selected":false}
+{"role":"Button","label":"打开检查器","value":"","selected":false}
+{"role":"Button","label":"运行","value":"","selected":false}
+{"role":"Label","label":"","value":"Tooltip","selected":false}
+{"role":"TextRun","label":"","value":"Tooltip","selected":false}
+{"role":"Label","label":"","value":"悬停查看；延迟与位置沿用 egui，样式来自主题","selected":false}
+{"role":"TextRun","label":"","value":"悬停查看；延迟与位置沿用 egui，样式来自主题","selected":false}
+{"role":"Button","label":"保存","value":"","selected":false}
+{"role":"Button","label":"复制","value":"","selected":false}
+{"role":"Button","label":"刷新","value":"","selected":false}
+{"role":"Label","label":"","value":"抽屉","selected":false}
+{"role":"TextRun","label":"","value":"抽屉","selected":false}
+{"role":"Label","label":"","value":"覆盖式侧栏：遮罩、滑入动画、Esc / 遮罩 / 关闭按钮","selected":false}
+{"role":"TextRun","label":"","value":"覆盖式侧栏：遮罩、滑入动画、Esc / 遮罩 / 关闭按钮","selected":false}
+{"role":"Button","label":"打开左抽屉","value":"","selected":false}
+{"role":"Button","label":"打开右抽屉","value":"","selected":false}
+{"role":"Label","label":"","value":"抽屉内容是任意 Ui；演示里放了导航与检查器。","selected":false}
+{"role":"TextRun","label":"","value":"抽屉内容是任意 Ui；演示里放了导航与检查器。","selected":false}

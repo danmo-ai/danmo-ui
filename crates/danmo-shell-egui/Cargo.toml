@@ -11,3 +11,6 @@ repository.workspace = true
 danmo-ui-core.workspace = true
 danmo-ui-egui.workspace = true
 egui.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true

@@ -44,23 +44,19 @@ impl Skeleton {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, self.height), Sense::hover());
         let radius = CornerRadius::same(self.radius.unwrap_or(theme.radius.control));
-        let base = theme.palette.fill_muted;
-        let alpha = if crate::motion::reduce_motion(ui.ctx()) {
-            0.8
+        let reduced = crate::motion::reduce_motion(ui.ctx());
+        // 1.0 -> 0.5 -> 1.0 over two seconds, all skeletons in phase.
+        let alpha = if reduced {
+            1.0
         } else {
             let time = ui.input(|input| input.time) as f32;
-            let wave = (time * 2.2).sin() * 0.5 + 0.5;
-            0.5 + wave * 0.35
+            0.75 + 0.25 * (time * std::f32::consts::TAU / 2.0).cos()
         };
-        let color = egui::Color32::from_rgba_unmultiplied(
-            base.r(),
-            base.g(),
-            base.b(),
-            (base.a() as f32 * alpha).round() as u8,
-        );
+        let color = theme.palette.fill_muted.gamma_multiply(alpha);
         ui.painter().rect_filled(rect, radius, color);
-        if !crate::motion::reduce_motion(ui.ctx()) {
-            ui.ctx().request_repaint();
+        if !reduced {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(33));
         }
         response
     }

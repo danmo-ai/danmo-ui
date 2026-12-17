@@ -74,7 +74,7 @@ impl DocumentKind {
             Self::Word => Icon::FileText,
             Self::Sheet => Icon::Grid,
             Self::Slides => Icon::PanelRight,
-            Self::Image { .. } => Icon::File,
+            Self::Image { .. } => Icon::Image,
             Self::Other => Icon::File,
         }
     }
@@ -115,6 +115,12 @@ impl DocumentKind {
             },
             "sh" | "bash" | "zsh" => Self::Code {
                 language: "Shell".into(),
+            },
+            "html" | "htm" => Self::Code {
+                language: "HTML".into(),
+            },
+            "css" => Self::Code {
+                language: "CSS".into(),
             },
             "pdf" => Self::Pdf,
             "docx" | "doc" => Self::Word,
@@ -197,8 +203,8 @@ impl DocumentCapabilities {
             },
             DocumentKind::Word | DocumentKind::Sheet | DocumentKind::Slides => Self {
                 read: true,
-                edit: false,
-                save: false,
+                edit: true,
+                save: true,
                 save_copy: true,
                 search: true,
                 selection: true,
@@ -250,7 +256,7 @@ impl SavePolicy {
     pub fn for_kind(kind: &DocumentKind) -> Self {
         match kind {
             DocumentKind::Markdown => Self::Editable,
-            DocumentKind::Word | DocumentKind::Sheet | DocumentKind::Slides => Self::SaveCopyOnly,
+            DocumentKind::Word | DocumentKind::Sheet | DocumentKind::Slides => Self::Editable,
             _ => Self::ReadOnly,
         }
     }
@@ -601,15 +607,16 @@ mod tests {
     }
 
     #[test]
-    fn markdown_is_editable_but_office_is_copy_only() {
+    fn office_surfaces_default_to_editable_code_stays_read_only() {
         assert_eq!(
             SavePolicy::for_kind(&DocumentKind::Markdown),
             SavePolicy::Editable
         );
         assert_eq!(
             SavePolicy::for_kind(&DocumentKind::Word),
-            SavePolicy::SaveCopyOnly
+            SavePolicy::Editable
         );
+        assert!(DocumentCapabilities::for_kind(&DocumentKind::Sheet).edit);
         assert_eq!(
             SavePolicy::for_kind(&DocumentKind::Pdf),
             SavePolicy::ReadOnly
@@ -665,6 +672,12 @@ mod tests {
             }
         );
         assert_eq!(DocumentKind::from_path("deck.pptx"), DocumentKind::Slides);
+        assert_eq!(
+            DocumentKind::from_path("index.html"),
+            DocumentKind::Code {
+                language: "HTML".into()
+            }
+        );
         assert_eq!(DocumentKind::from_path("unknown.bin"), DocumentKind::Other);
     }
 

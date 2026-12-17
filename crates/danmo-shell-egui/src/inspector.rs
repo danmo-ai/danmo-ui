@@ -55,9 +55,22 @@ pub fn inspector_section<R>(
     title: &str,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    inspector_section_default(ui, id_salt, title, true, content)
+}
+
+/// Section with an explicit initial expansion; later toggles persist per id.
+pub fn inspector_section_default<R>(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    default_open: bool,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
     let theme = ui.danmo_theme();
     let id = ui.make_persistent_id(("danmo-inspector-section", id_salt));
-    let mut open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(true);
+    let mut open = ui
+        .data(|data| data.get_temp::<bool>(id))
+        .unwrap_or(default_open);
 
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
@@ -65,11 +78,17 @@ pub fn inspector_section<R>(
         open = !open;
         ui.data_mut(|data| data.insert_temp(id, open));
     }
-    if response.hovered() {
+    let hover_t = danmo_ui_egui::motion::hover(
+        ui.ctx(),
+        response.id.with("hover"),
+        response.hovered(),
+        theme.motion.hover,
+    );
+    if hover_t > 0.0 {
         ui.painter().rect_filled(
             rect,
             CornerRadius::same(theme.radius.button),
-            theme.palette.surface_inset_hover,
+            theme.palette.surface_inset_hover.gamma_multiply(hover_t),
         );
     }
     if response.has_focus() {
@@ -80,18 +99,16 @@ pub fn inspector_section<R>(
             StrokeKind::Inside,
         );
     }
-    let icon = if open {
-        Icon::ChevronDown
-    } else {
-        Icon::ChevronRight
-    };
-    icon.paint(
+    let turn =
+        danmo_ui_egui::motion::toggle(ui.ctx(), id.with("chevron"), open, theme.motion.control);
+    Icon::ChevronRight.paint_rotated(
         ui.painter(),
         egui::Rect::from_center_size(
             egui::Pos2::new(rect.left() + 9.0, rect.center().y),
             Vec2::splat(12.0),
         ),
         theme.palette.label_tertiary,
+        turn * std::f32::consts::FRAC_PI_2,
     );
     let galley = ui.painter().layout_no_wrap(
         title.to_owned(),

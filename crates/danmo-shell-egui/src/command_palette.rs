@@ -3,7 +3,7 @@
 use egui::{CornerRadius, Id, Key, Modifiers, Stroke, Ui, Vec2};
 
 use danmo_ui_core::{CommandId, CommandRegistry, Icon, Keybinding, TextRole};
-use danmo_ui_egui::{rich_text, theme};
+use danmo_ui_egui::{motion, rich_text, theme};
 
 #[derive(Clone, Debug, Default)]
 pub struct CommandPaletteState {
@@ -55,10 +55,39 @@ impl<'a> CommandPalette<'a> {
 
     /// Show the palette. Returns the command chosen this frame, if any.
     pub fn show(self, ctx: &egui::Context, registry: &CommandRegistry) -> Option<CommandId> {
+        let fade_id = Id::unique("danmo-command-palette-fade");
+        let previous_focus_key = fade_id.with("previous-focus");
+        let was_open_key = fade_id.with("was-open");
+        let was_open = ctx
+            .data(|data| data.get_temp::<bool>(was_open_key))
+            .unwrap_or(false);
         if !self.state.open {
+            if was_open {
+                let previous = ctx
+                    .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
+                    .flatten();
+                if let Some(previous) = previous {
+                    ctx.memory_mut(|memory| memory.request_focus(previous));
+                }
+                ctx.data_mut(|data| {
+                    data.insert_temp(was_open_key, false);
+                    data.insert_temp(previous_focus_key, None::<Id>);
+                });
+            }
+            // Forget the last fade so the next opening starts from zero.
+            motion::forget(ctx, fade_id);
             return None;
         }
+        if !was_open {
+            let previous = ctx.memory(|memory| memory.focused());
+            ctx.data_mut(|data| {
+                data.insert_temp(previous_focus_key, previous);
+                data.insert_temp(was_open_key, true);
+            });
+        }
         let theme = theme(ctx);
+        // The palette and its scrim ease in together, like the dialogs.
+        let fade = motion::appear(ctx, fade_id, theme.motion.overlay);
 
         let mut step: i32 = 0;
         let mut activate = false;
@@ -99,13 +128,23 @@ impl<'a> CommandPalette<'a> {
         }
         if close {
             self.state.open = false;
+            let previous = ctx
+                .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
+                .flatten();
+            if let Some(previous) = previous {
+                ctx.memory_mut(|memory| memory.request_focus(previous));
+            }
+            ctx.data_mut(|data| {
+                data.insert_temp(was_open_key, false);
+                data.insert_temp(previous_focus_key, None::<Id>);
+            });
             return chosen;
         }
 
         let frame = egui::Frame::new()
             .fill(theme.palette.bg_elevated)
             .stroke(Stroke::new(1.0, theme.palette.border))
-            .corner_radius(CornerRadius::same(theme.radius.card))
+            .corner_radius(CornerRadius::same(12))
             .inner_margin(egui::Margin::same(8))
             .shadow(egui::epaint::Shadow {
                 offset: [0, 18],
@@ -115,11 +154,12 @@ impl<'a> CommandPalette<'a> {
             });
         let mut modal = egui::Modal::new(Id::unique("danmo-command-palette"))
             .frame(frame)
-            .backdrop_color(theme.palette.scrim);
+            .backdrop_color(theme.palette.scrim.gamma_multiply(fade));
         modal.area = egui::Modal::default_area(Id::unique("danmo-command-palette-area"))
             .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 110.0));
 
         let modal = modal.show(ctx, |ui| {
+            ui.set_opacity(fade);
             ui.set_width(560.0);
             let search_id = ui.make_persistent_id("danmo-command-palette-search");
             let just_opened = self.state.just_opened;
@@ -167,16 +207,25 @@ impl<'a> CommandPalette<'a> {
                 ui.add_space(18.0);
             } else {
                 for (index, command) in results.iter().enumerate() {
-                    let selected = index == self.state.selected;
                     let (rect, response) = ui.allocate_exact_size(
                         Vec2::new(ui.available_width(), 34.0),
                         egui::Sense::click(),
                     );
-                    if selected {
+                    if response.hovered() {
+                        self.state.selected = index;
+                    }
+                    let selected = index == self.state.selected;
+                    let selected_t = motion::toggle(
+                        ui.ctx(),
+                        response.id.with("selected"),
+                        selected,
+                        theme.motion.control,
+                    );
+                    if selected_t > 0.0 {
                         ui.painter().rect_filled(
                             rect,
                             CornerRadius::same(theme.radius.button),
-                            theme.palette.accent_tint,
+                            theme.palette.accent_tint.gamma_multiply(selected_t),
                         );
                     } else if response.hovered() {
                         ui.painter().rect_filled(
@@ -184,7 +233,6 @@ impl<'a> CommandPalette<'a> {
                             CornerRadius::same(theme.radius.button),
                             theme.palette.surface_inset_hover,
                         );
-                        self.state.selected = index;
                     }
                     let mut x = rect.left() + 10.0;
                     Icon::Command.paint(

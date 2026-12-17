@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use egui::{CornerRadius, CursorIcon, Sense, Ui, Vec2, WidgetInfo};
+use egui::{CornerRadius, CursorIcon, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{Icon, TextRole};
 
@@ -62,7 +62,7 @@ impl Default for TreeState {
         Self {
             expanded: HashSet::new(),
             row_height: 28.0,
-            indent: 14.0,
+            indent: 21.5,
         }
     }
 }
@@ -177,21 +177,62 @@ impl TreeState {
                 .is_some_and(|pos| chevron_rect.contains(pos));
 
         let hovered = response.hovered();
+        let kbd_pending = ui.make_persistent_id("danmo-tree-kbd-pending");
+        let pending = ui
+            .data(|data| data.get_temp::<bool>(kbd_pending))
+            .unwrap_or(false);
+        let focused = response.has_focus();
+        if response.clicked() {
+            response.request_focus();
+        }
+        if focused && pending {
+            ui.data_mut(|data| data.insert_temp(kbd_pending, false));
+            *selected = Some(item.id.clone());
+            *clicked = Some(item.id.clone());
+        }
+        if focused {
+            let (left, right, vertical) = ui.input(|input| {
+                (
+                    input.key_pressed(egui::Key::ArrowLeft),
+                    input.key_pressed(egui::Key::ArrowRight),
+                    input.key_pressed(egui::Key::ArrowUp)
+                        || input.key_pressed(egui::Key::ArrowDown),
+                )
+            });
+            if vertical {
+                ui.data_mut(|data| data.insert_temp(kbd_pending, true));
+            }
+            if left && has_children && expanded {
+                self.expanded.remove(&item.id);
+            } else if right && has_children && !expanded {
+                self.expanded.insert(item.id.clone());
+            }
+        }
         let is_selected = selected.as_deref() == Some(item.id.as_str());
-        crate::layout::row_background(ui, rect, is_selected, hovered, &theme);
+        crate::layout::row_background(ui, response.id, rect, is_selected, hovered, &theme);
+        if focused {
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(theme.radius.button),
+                Stroke::new(2.0, theme.palette.focus_ring),
+                StrokeKind::Inside,
+            );
+        }
 
         let painter = ui.painter();
         let mut x = rect.left() + 8.0 + depth as f32 * self.indent;
         if has_children {
-            let icon = if expanded {
-                Icon::ChevronDown
-            } else {
-                Icon::ChevronRight
-            };
-            icon.paint(
+            let turn = crate::motion::toggle(
+                ui.ctx(),
+                response.id.with("chevron"),
+                expanded,
+                theme.motion.control,
+            );
+            Icon::ChevronRight.paint_rotated(
                 painter,
                 egui::Rect::from_center_size(chevron_rect.center(), Vec2::splat(12.0)),
                 theme.palette.label_tertiary,
+                turn * std::f32::consts::FRAC_PI_2,
             );
         }
         x += 20.0;
@@ -217,7 +258,7 @@ impl TreeState {
         };
         let galley =
             ui.painter()
-                .layout_no_wrap(item.label.clone(), theme.font_id(TextRole::Nav), color);
+                .layout_no_wrap(item.label.clone(), theme.font_id(TextRole::Body), color);
         let painter = painter.with_clip_rect(rect.shrink(2.0));
         painter.galley(
             egui::Pos2::new(x, rect.center().y - galley.size().y / 2.0),

@@ -4,12 +4,32 @@ use egui::{Align, Context, CornerRadius, Id, Key, Layout, Stroke, Ui};
 
 use danmo_ui_core::{Icon, TextRole};
 
-use crate::theme;
+use crate::{motion, paint, theme};
+
+/// Dialog width presets (the reference `dialog.rs`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DialogSize {
+    #[default]
+    Normal,
+    Large,
+    XLarge,
+}
+
+impl DialogSize {
+    pub fn width(self) -> f32 {
+        match self {
+            Self::Normal => 480.0,
+            Self::Large => 680.0,
+            Self::XLarge => 880.0,
+        }
+    }
+}
 
 pub struct Dialog<'a> {
     id_salt: &'a str,
     title: &'a str,
-    width: f32,
+    width: Option<f32>,
+    size: DialogSize,
     close_on_backdrop: bool,
 }
 
@@ -18,13 +38,19 @@ impl<'a> Dialog<'a> {
         Self {
             id_salt,
             title,
-            width: 460.0,
+            width: None,
+            size: DialogSize::Normal,
             close_on_backdrop: true,
         }
     }
 
     pub fn width(mut self, width: f32) -> Self {
-        self.width = width;
+        self.width = Some(width);
+        self
+    }
+
+    pub fn size(mut self, size: DialogSize) -> Self {
+        self.size = size;
         self
     }
 
@@ -39,50 +65,112 @@ impl<'a> Dialog<'a> {
         open: &mut bool,
         content: impl FnOnce(&mut Ui) -> R,
     ) -> Option<R> {
-        if !*open {
-            return None;
+        let fade_id = Id::unique((self.id_salt, "fade"));
+        let previous_focus_key = fade_id.with("previous-focus");
+        let was_open_key = fade_id.with("was-open");
+        let was_open = ctx
+            .data(|data| data.get_temp::<bool>(was_open_key))
+            .unwrap_or(false);
+        let opening = *open && !was_open;
+        if opening {
+            let previous = ctx.memory(|memory| memory.focused());
+            ctx.data_mut(|data| {
+                data.insert_temp(previous_focus_key, previous);
+                data.insert_temp(was_open_key, true);
+            });
         }
         let theme = theme(ctx);
+        // Keep rendering while the close transition settles. Focus returns only
+        // after the modal has actually left the screen.
+        let fade = motion::ease_bool(ctx, fade_id, *open, theme.motion.control);
+        if !*open && fade <= 0.0 {
+            if was_open {
+                let previous = ctx
+                    .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
+                    .flatten();
+                if let Some(previous) = previous {
+                    ctx.memory_mut(|memory| memory.request_focus(previous));
+                }
+                ctx.data_mut(|data| {
+                    data.insert_temp(was_open_key, false);
+                    data.insert_temp(previous_focus_key, None::<Id>);
+                });
+            }
+            return None;
+        }
+        // The reference dialog: layer-01, 12 pt corners, overlay elevation, 16 in.
         let frame = egui::Frame::new()
-            .fill(theme.palette.bg_elevated)
-            .stroke(Stroke::new(1.0, theme.palette.border))
-            .corner_radius(CornerRadius::same(theme.radius.card))
-            .inner_margin(egui::Margin::same(20))
+            .fill(theme.palette.bg_base)
+            .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(egui::Margin::same(16))
             .shadow(egui::epaint::Shadow {
                 offset: [0, 16],
-                blur: 40,
+                blur: 32,
                 spread: 0,
-                color: theme.palette.shadow,
+                color: theme.palette.shadow_far,
             });
         let mut close_clicked = false;
         let modal = egui::Modal::new(Id::unique(self.id_salt))
-            .backdrop_color(theme.palette.scrim)
+            .backdrop_color(theme.palette.scrim.gamma_multiply(fade))
             .frame(frame);
         let response = modal.show(ctx, |ui| {
-            ui.set_width(self.width);
+            ui.set_opacity(fade);
+            if !*open {
+                ui.disable();
+            }
+            ui.set_width(self.width.unwrap_or_else(|| self.size.width()));
             ui.horizontal(|ui| {
-                ui.label(crate::rich_text(
-                    &theme,
-                    TextRole::Title,
-                    theme.palette.label_primary,
-                    self.title,
-                ));
+                ui.label(
+                    egui::RichText::new(self.title)
+                        .font(theme.medium_font(15.0))
+                        .color(theme.palette.label_primary),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if crate::IconButton::new(Icon::Close, "关闭")
-                        .size(crate::ControlSize::Small)
-                        .show(ui)
-                        .clicked()
-                    {
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::click());
+                    let painter = ui.painter();
+                    let hover_t = motion::hover(
+                        ui.ctx(),
+                        response.id.with("hover"),
+                        response.hovered(),
+                        theme.motion.hover,
+                    );
+                    if hover_t > 0.0 {
+                        painter.rect_filled(
+                            rect,
+                            CornerRadius::same(4),
+                            paint::fade(theme.palette.surface_inset, hover_t),
+                        );
+                    }
+                    Icon::Close.paint(painter, rect.shrink(4.0), theme.palette.label_secondary);
+                    if response.has_focus() {
+                        painter.rect_stroke(
+                            rect.expand(1.0),
+                            CornerRadius::same(4),
+                            Stroke::new(2.0, theme.palette.focus_ring),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "关闭")
+                    });
+                    if opening {
+                        response.request_focus();
+                    }
+                    if response.clicked() {
                         close_clicked = true;
                     }
                 });
             });
-            ui.add_space(14.0);
-            content(ui)
+            ui.add_space(16.0);
+            let inner = content(ui);
+            ui.set_opacity(1.0);
+            inner
         });
 
-        let escaped = ctx.input(|i| i.key_pressed(Key::Escape));
-        let backdrop = self.close_on_backdrop && response.backdrop_response.clicked();
+        let escaped = *open && ctx.input(|i| i.key_pressed(Key::Escape));
+        let backdrop = *open && self.close_on_backdrop && response.backdrop_response.clicked();
         if close_clicked || escaped || backdrop {
             *open = false;
         }
@@ -100,12 +188,9 @@ pub fn confirm(
     confirm_label: &str,
     danger: bool,
 ) -> bool {
-    if !*open {
-        return false;
-    }
     let theme = theme(ctx);
     let mut confirmed = false;
-    let mut is_open = true;
+    let mut is_open = *open;
     let mut close_requested = false;
     let mut dialog = Dialog::new(id_salt, title).width(380.0);
     if danger {
@@ -137,7 +222,8 @@ pub fn confirm(
         });
     });
     if close_requested || confirmed {
-        *open = false;
+        is_open = false;
     }
+    *open = is_open;
     confirmed
 }

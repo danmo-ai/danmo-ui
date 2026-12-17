@@ -1,12 +1,10 @@
 //! Slider control.
 
-use egui::{
-    Color32, CornerRadius, CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-};
+use egui::{CornerRadius, CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::TextRole;
 
-use crate::{rich_text, theme};
+use crate::{motion, paint, rich_text, theme};
 
 pub struct Slider<'a> {
     value: &'a mut f32,
@@ -151,37 +149,67 @@ impl<'a> Slider<'a> {
 
         let fraction =
             ((value - self.min) / (self.max - self.min).max(f32::EPSILON)).clamp(0.0, 1.0);
+        let hover_t = if enabled {
+            motion::hover(
+                ui.ctx(),
+                response.id.with("hover"),
+                response.hovered() || response.dragged(),
+                theme.motion.hover,
+            )
+        } else {
+            0.0
+        };
+        let press_t = if enabled {
+            motion::press(
+                ui.ctx(),
+                response.id.with("press"),
+                response.dragged() || response.is_pointer_button_down_on(),
+                theme.motion.press,
+            )
+        } else {
+            0.0
+        };
         let filled = egui::Rect::from_min_size(
             track.min,
             Vec2::new(track.width() * fraction, track.height()),
         );
-        painter.rect_filled(
-            filled,
-            radius,
-            if enabled {
-                theme.palette.accent
-            } else {
-                theme.palette.label_quaternary
-            },
-        );
+        let fill_color = if enabled {
+            crate::core::mix(theme.palette.accent, theme.palette.accent_pressed, press_t)
+        } else {
+            theme.palette.label_quaternary
+        };
+        painter.rect_filled(filled, radius, fill_color);
+        if enabled {
+            paint::lit_top(painter, filled, radius, theme.palette.elevation_lit);
+        }
         let knob_x = track.left() + track.width() * fraction;
         let knob = egui::Pos2::new(knob_x, track.center().y);
+        let live_radius = knob_radius + hover_t * 0.5 + press_t * 0.5;
+        let knob_rect = egui::Rect::from_center_size(knob, Vec2::splat(live_radius * 2.0));
+        if enabled {
+            paint::near_shadow(
+                painter,
+                knob_rect,
+                CornerRadius::same(live_radius.round() as u8),
+                &theme,
+            );
+        }
         painter.circle_filled(
             knob,
-            knob_radius,
+            live_radius,
             if enabled {
-                Color32::WHITE
+                theme.palette.switch_thumb
             } else {
                 theme.palette.fill_quaternary
             },
         );
         painter.circle_stroke(
             knob,
-            knob_radius,
+            live_radius,
             Stroke::new(
                 1.5,
                 if enabled {
-                    theme.palette.accent
+                    crate::core::mix(theme.palette.accent, theme.palette.accent_pressed, press_t)
                 } else {
                     theme.palette.label_quaternary
                 },

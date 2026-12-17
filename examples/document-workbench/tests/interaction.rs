@@ -65,6 +65,21 @@ fn search_reports_hits() {
 }
 
 #[test]
+fn inspector_can_be_hidden_and_restored() {
+    let (mut harness, _app) = harness();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("能力与写回策略").is_some());
+
+    harness.get_by_label("切换检查器").click();
+    harness.run_steps(30);
+    assert!(harness.query_by_label("能力与写回策略").is_none());
+
+    harness.get_by_label("切换检查器").click();
+    harness.run_steps(30);
+    assert!(harness.query_by_label("能力与写回策略").is_some());
+}
+
+#[test]
 fn sheet_tabs_switch_worksheets() {
     let (mut harness, app) = harness();
     harness.step();
@@ -89,11 +104,11 @@ fn pdf_search_finds_pages() {
     harness.step();
     harness.step();
 
-    let search = harness.get_by_role(Role::TextInput);
+    let search = harness.get_by_role_and_label(Role::TextInput, "搜索 PDF 文本");
     search.click();
     harness.step();
     harness
-        .get_by_role(Role::TextInput)
+        .get_by_role_and_label(Role::TextInput, "搜索 PDF 文本")
         .type_text("DANMO-UI-PDF-SEARCH-TOKEN");
     harness.step();
     harness.step();

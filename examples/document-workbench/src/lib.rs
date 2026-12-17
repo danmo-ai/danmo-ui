@@ -3,11 +3,11 @@
 use std::path::PathBuf;
 
 use danmo_ui::egui::{
-    self, Align, Context, CornerRadius, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea,
+    self, Align, Context, CornerRadius, Key, Layout, Margin, Modifiers, RichText, ScrollArea,
     Sense, Stroke, Vec2,
 };
 use danmo_ui::prelude::*;
-use danmo_ui::{DocumentCapabilities, SavePolicy};
+use danmo_ui::{theme_info, DocumentCapabilities, SavePolicy, DEFAULT_THEME_ID};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SurfaceKind {
@@ -18,6 +18,7 @@ enum SurfaceKind {
     Word,
     Sheet,
     Slides,
+    WebView,
     Legacy,
 }
 
@@ -33,7 +34,8 @@ struct DocInfo {
 }
 
 pub struct Workbench {
-    preset: ThemePreset,
+    theme_id: &'static str,
+    mode: ThemeMode,
     active: usize,
     docs: Vec<DocInfo>,
     tree: TreeState,
@@ -52,6 +54,8 @@ pub struct Workbench {
     word: WordView,
     sheet: SheetView,
     slides: SlidesView,
+    web: danmo_webview::WebViewPanel,
+    embedded: Option<eframe::EmbeddedViews>,
 }
 
 impl Workbench {
@@ -111,7 +115,7 @@ impl Workbench {
                 kind: "Word",
                 path: "assets/samples/sample.docx",
                 surface: SurfaceKind::Word,
-                policy: SavePolicy::SaveCopyOnly,
+                policy: SavePolicy::Editable,
                 capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Word),
                 icon: Icon::FileText,
             },
@@ -121,7 +125,7 @@ impl Workbench {
                 kind: "Sheet",
                 path: "assets/samples/sample.xlsx",
                 surface: SurfaceKind::Sheet,
-                policy: SavePolicy::SaveCopyOnly,
+                policy: SavePolicy::Editable,
                 capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Sheet),
                 icon: Icon::Grid,
             },
@@ -131,9 +135,19 @@ impl Workbench {
                 kind: "Slides",
                 path: "assets/samples/sample.pptx",
                 surface: SurfaceKind::Slides,
-                policy: SavePolicy::SaveCopyOnly,
+                policy: SavePolicy::Editable,
                 capabilities: DocumentCapabilities::for_kind(&danmo_ui::DocumentKind::Slides),
                 icon: Icon::PanelRight,
+            },
+            DocInfo {
+                id: "web",
+                title: "BetterOffice（WebView）",
+                kind: "WebView",
+                path: "https://betteroffice.dev",
+                surface: SurfaceKind::WebView,
+                policy: SavePolicy::ReadOnly,
+                capabilities: DocumentCapabilities::READ_ONLY,
+                icon: Icon::ExternalLink,
             },
             DocInfo {
                 id: "legacy",
@@ -149,7 +163,8 @@ impl Workbench {
         let mut tree = TreeState::new();
         tree.expand_all(&tree_items());
         let mut workbench = Self {
-            preset: ThemePreset::MacDark,
+            theme_id: DEFAULT_THEME_ID,
+            mode: ThemeMode::Dark,
             active: 0,
             docs,
             tree,
@@ -169,7 +184,17 @@ impl Workbench {
             pdf: PdfView::from_bytes(PDF_SAMPLE.to_vec()).expect("sample pdf"),
             word: WordView::from_bytes(WORD_SAMPLE.to_vec()).expect("sample docx"),
             sheet: SheetView::from_bytes(SHEET_SAMPLE.to_vec()).expect("sample xlsx"),
-            slides: SlidesView::from_bytes(SLIDES_SAMPLE.to_vec()).expect("sample pptx"),
+            web: danmo_webview::WebViewPanel::new("https://betteroffice.dev"),
+            embedded: None,
+            slides: SlidesView::from_bytes(SLIDES_SAMPLE.to_vec())
+                .expect("sample pptx")
+                .with_image_picker(|| {
+                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../assets/samples/architecture.png");
+                    std::fs::read(path)
+                        .ok()
+                        .map(|bytes| (bytes, "image/png".to_owned()))
+                }),
         };
         workbench.build_commands();
         workbench
@@ -193,18 +218,24 @@ impl Workbench {
             .register(Command::new("view.source", "切换 Markdown 源码 / 预览").category("视图"))
             .register(Command::new("view.inspector", "切换检查器").category("视图"))
             .register(Command::new("theme.toggle", "切换深色 / 浅色主题").category("外观"))
-            .register(Command::new("theme.mac-dark", "主题：Mac 深色").category("外观"))
-            .register(Command::new("theme.mac-light", "主题：Mac 浅色").category("外观"))
-            .register(Command::new("theme.nord", "主题：Nord").category("外观"))
-            .register(Command::new("theme.tokyo", "主题：Tokyo Night").category("外观"))
-            .register(Command::new("theme.minimal", "主题：Minimal 浅色").category("外观"))
             .register(Command::new("doc.export", "另存副本").category("文件"))
             .register(Command::new("search.focus", "在文档中搜索").category("查找"));
     }
 
-    fn set_preset(&mut self, ctx: &Context, preset: ThemePreset) {
-        self.preset = preset;
-        danmo_ui_egui::apply_theme(ctx, &Theme::preset(preset));
+    /// Select a bundled theme, keeping the current appearance.
+    pub fn set_theme(&mut self, ctx: &Context, id: &str) {
+        self.theme_id = theme_info(id).map_or(DEFAULT_THEME_ID, |info| info.id);
+        self.apply(ctx);
+    }
+
+    /// Select an appearance for the current theme.
+    pub fn set_mode(&mut self, ctx: &Context, mode: ThemeMode) {
+        self.mode = mode;
+        self.apply(ctx);
+    }
+
+    fn apply(&self, ctx: &Context) {
+        danmo_ui_egui::apply_theme(ctx, &Theme::named(self.theme_id, self.mode));
     }
 
     fn notify(&mut self, ctx: &Context, text: impl Into<String>) {
@@ -220,11 +251,15 @@ impl Workbench {
     }
 
     pub fn theme_mode(&self) -> ThemeMode {
-        self.preset.mode()
+        self.mode
     }
 
-    pub fn theme_preset(&self) -> ThemePreset {
-        self.preset
+    pub fn theme_id(&self) -> &'static str {
+        self.theme_id
+    }
+
+    fn toggle_inspector(&mut self) {
+        self.inspector_open = !self.inspector_open;
     }
 
     pub fn open_doc(&mut self, index: usize) {
@@ -249,16 +284,9 @@ impl Workbench {
             "doc.legacy" => self.open_doc(7),
             "view.toc" => self.toc_open = !self.toc_open,
             "view.source" => self.source_mode = !self.source_mode,
-            "view.inspector" => self.inspector_open = !self.inspector_open,
-            "theme.toggle" => {
-                let preset = self.preset.toggled();
-                self.set_preset(ctx, preset);
-            }
-            "theme.mac-dark" => self.set_preset(ctx, ThemePreset::MacDark),
-            "theme.mac-light" => self.set_preset(ctx, ThemePreset::MacLight),
-            "theme.nord" => self.set_preset(ctx, ThemePreset::NordDark),
-            "theme.tokyo" => self.set_preset(ctx, ThemePreset::TokyoNight),
-            "theme.minimal" => self.set_preset(ctx, ThemePreset::MinimalLight),
+            "view.inspector" => self.toggle_inspector(),
+            "theme.toggle" => self.set_mode(ctx, self.mode.toggled()),
+            id if id.starts_with("theme.") => self.set_theme(ctx, &id["theme.".len()..]),
             "search.focus" => self.search_focus = true,
             "doc.export" => {
                 let title = self.doc().title;
@@ -278,6 +306,7 @@ impl Workbench {
     fn sync_search(&mut self) {
         self.markdown.set_search(self.search.clone());
         self.code.set_search(self.search.clone());
+        self.diff.set_search(self.search.clone());
         self.pdf.set_search(self.search.clone());
     }
 
@@ -309,6 +338,7 @@ impl Workbench {
         match self.doc().surface {
             SurfaceKind::Markdown => self.markdown.search_hits(),
             SurfaceKind::Code => self.code.search_hits(),
+            SurfaceKind::Diff => self.diff.search_hits(),
             SurfaceKind::Pdf => self.pdf.search_hits(),
             _ => 0,
         }
@@ -330,7 +360,7 @@ impl Workbench {
             self.handle_command(ctx, &id);
         }
 
-        let theme = Theme::preset(self.preset);
+        let theme = Theme::named(self.theme_id, self.mode);
         let palette = theme.palette;
 
         egui::Panel::top("wb-top")
@@ -368,8 +398,8 @@ impl Workbench {
                             .color(palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("只读优先")
-                        .tone(Tone::Warning)
+                    Badge::new("本地编辑")
+                        .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);
 
@@ -383,16 +413,18 @@ impl Workbench {
                             self.palette.open();
                         }
                         ui.add_space(4.0);
-                        let current = self.preset;
-                        MenuButton::new(current.label())
+                        let current = Theme::named(self.theme_id, self.mode);
+                        MenuButton::new(current.name)
                             .icon(Icon::Palette)
                             .width(180.0)
                             .show(ui, |ui| {
-                                for preset in ThemePreset::ALL {
-                                    if menu_item(ui, preset.label(), None, None, true).clicked() {
-                                        self.set_preset(ctx, preset);
+                                ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                                    for info in all_themes() {
+                                        if menu_item(ui, info.name, None, None, true).clicked() {
+                                            self.set_theme(ctx, info.id);
+                                        }
                                     }
-                                }
+                                });
                             });
                         ui.add_space(4.0);
                         if IconButton::new(Icon::PanelRight, "切换检查器")
@@ -400,7 +432,7 @@ impl Workbench {
                             .show(ui)
                             .clicked()
                         {
-                            self.inspector_open = !self.inspector_open;
+                            self.toggle_inspector();
                         }
                     });
                 });
@@ -437,15 +469,23 @@ impl Workbench {
                         })
                         .collect();
                     let tabs_width = (ui.available_width() - 470.0).max(240.0);
-                    ScrollArea::horizontal()
+                    let strip = ScrollArea::horizontal()
                         .id_salt("wb-tabs-scroll")
                         .max_width(tabs_width)
+                        // The strip scrolls, but a permanent bar under the tabs
+                        // reads as a border and fights the panel divider.
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                         .show(ui, |ui| {
                             let mut tab = self.active;
                             if Tabs::new("wb-tabs", &mut tab, &items).show(ui).changed() {
                                 self.open_doc(tab);
                             }
                         });
+                    // A tab that does not fit is cut at the search field; fade
+                    // its edge into the bar instead of leaving a hard slice.
+                    if strip.content_size.x > strip.inner_rect.width() + 0.5 {
+                        fade_right_edge(ui, strip.inner_rect, palette.bg_page);
+                    }
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if matches!(self.doc().surface, SurfaceKind::Markdown) {
@@ -464,59 +504,69 @@ impl Workbench {
                                 self.source_mode = !self.source_mode;
                             }
                         }
+                        if matches!(self.doc().surface, SurfaceKind::Code) {
+                            let wrap = self.code.is_wrapped();
+                            if IconButton::new(Icon::List, "自动换行")
+                                .size(ControlSize::Small)
+                                .selected(wrap)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.code.set_wrap(!wrap);
+                            }
+                        }
                         let searchable = matches!(
                             self.doc().surface,
-                            SurfaceKind::Markdown | SurfaceKind::Code
+                            SurfaceKind::Markdown | SurfaceKind::Code | SurfaceKind::Diff
                         );
                         if searchable {
-                            let search_frame = egui::Frame::new()
-                                .fill(palette.fill_secondary)
-                                .stroke(Stroke::new(1.0, palette.border_subtle))
-                                .corner_radius(CornerRadius::same(theme.radius.input))
-                                .inner_margin(Margin::symmetric(8, 4));
-                            let mut clear = false;
-                            search_frame.show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    Icon::Search.paint(
-                                        ui.painter(),
-                                        egui::Rect::from_min_size(
-                                            ui.cursor().min,
-                                            Vec2::splat(13.0),
-                                        ),
-                                        palette.label_tertiary,
-                                    );
-                                    ui.add_space(18.0);
-                                    let response = ui.add(
-                                        egui::TextEdit::singleline(&mut self.search)
-                                            .id(Id::unique("wb-search"))
-                                            .frame(egui::Frame::NONE)
-                                            .hint_text("搜索文档…")
-                                            .desired_width(170.0)
-                                            .margin(Vec2::ZERO)
-                                            .text_color(palette.label_primary)
-                                            .font(theme.font_id(TextRole::Body)),
-                                    );
-                                    if response.changed() {
-                                        self.sync_search();
-                                    }
-                                    if !self.search.is_empty()
-                                        && IconButton::new(Icon::Close, "清除搜索")
-                                            .size(ControlSize::Small)
-                                            .show(ui)
-                                            .clicked()
-                                    {
-                                        clear = true;
-                                    }
-                                });
-                            });
-                            if clear {
+                            let response = TextInput::new(&mut self.search)
+                                .icon(Icon::Search)
+                                .placeholder("搜索文档…")
+                                .accessible_name("搜索文档")
+                                .id_salt("wb-search")
+                                .width(196.0)
+                                .show(ui);
+                            if response.changed() {
+                                self.sync_search();
+                            }
+                            if response.has_focus()
+                                && ui.input(|input| input.key_pressed(Key::Escape))
+                            {
                                 self.search.clear();
                                 self.sync_search();
                             }
+                            if response.has_focus()
+                                && ui.input(|input| input.key_pressed(Key::Enter))
+                            {
+                                let back = ui.input(|input| input.modifiers.shift);
+                                match self.doc().surface {
+                                    SurfaceKind::Markdown => {
+                                        if back {
+                                            self.markdown.search_prev();
+                                        } else {
+                                            self.markdown.search_next();
+                                        }
+                                    }
+                                    SurfaceKind::Code => {
+                                        if back {
+                                            self.code.prev_match();
+                                        } else {
+                                            self.code.next_match();
+                                        }
+                                    }
+                                    SurfaceKind::Diff => {
+                                        if back {
+                                            self.diff.prev_match();
+                                        } else {
+                                            self.diff.next_match();
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
                             if self.search_focus {
-                                ui.memory_mut(|memory| {
-                                    memory.request_focus(Id::unique("wb-search"))
-                                });
+                                response.request_focus();
                                 self.search_focus = false;
                             }
                             if !self.search.is_empty() {
@@ -555,6 +605,71 @@ impl Workbench {
                                         self.markdown.search_next();
                                     }
                                 }
+                                if matches!(self.doc().surface, SurfaceKind::Diff) {
+                                    if let Some((position, total)) = self.diff.active_match() {
+                                        ui.label(
+                                            egui::RichText::new(format!("{position}/{total}"))
+                                                .size(11.0)
+                                                .color(palette.label_tertiary),
+                                        );
+                                        if IconButton::new(Icon::ChevronUp, "上一个匹配")
+                                            .size(ControlSize::Small)
+                                            .show(ui)
+                                            .clicked()
+                                        {
+                                            self.diff.prev_match();
+                                        }
+                                        if IconButton::new(Icon::ChevronDown, "下一个匹配")
+                                            .size(ControlSize::Small)
+                                            .show(ui)
+                                            .clicked()
+                                        {
+                                            self.diff.next_match();
+                                        }
+                                    }
+                                }
+                                if matches!(self.doc().surface, SurfaceKind::Code) {
+                                    if let Some((position, total)) = self.code.active_match() {
+                                        ui.label(
+                                            egui::RichText::new(format!("{position}/{total}"))
+                                                .size(11.0)
+                                                .color(palette.label_tertiary),
+                                        );
+                                        if IconButton::new(Icon::ChevronUp, "上一个匹配")
+                                            .size(ControlSize::Small)
+                                            .show(ui)
+                                            .clicked()
+                                        {
+                                            self.code.prev_match();
+                                        }
+                                        if IconButton::new(Icon::ChevronDown, "下一个匹配")
+                                            .size(ControlSize::Small)
+                                            .show(ui)
+                                            .clicked()
+                                        {
+                                            self.code.next_match();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if matches!(self.doc().surface, SurfaceKind::Markdown)
+                            && !self.source_mode
+                            && self.markdown.has_selection()
+                        {
+                            if IconButton::new(Icon::Close, "清除选区")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.markdown.clear_selection();
+                            }
+                            if IconButton::new(Icon::Copy, "复制选区")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.markdown.copy_selection();
                             }
                         }
                         if matches!(self.doc().surface, SurfaceKind::Markdown)
@@ -580,7 +695,7 @@ impl Workbench {
             .show(root, |ui| {
                 ui.label(
                     RichText::new("工作区")
-                        .size(12.0)
+                        .font(theme.font_id(TextRole::Caption))
                         .color(palette.label_tertiary),
                 );
                 ui.add_space(6.0);
@@ -595,7 +710,7 @@ impl Workbench {
                 Divider::tight().show(ui);
                 ui.label(
                     RichText::new("最近")
-                        .size(12.0)
+                        .font(theme.font_id(TextRole::Caption))
                         .color(palette.label_tertiary),
                 );
                 ui.add_space(4.0);
@@ -617,8 +732,8 @@ impl Workbench {
 
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.add_space(8.0);
-                    Notice::warning("只读优先")
-                        .body("Office 与旧 IR 不自动覆盖原文件。")
+                    Notice::info("编辑需显式保存")
+                        .body("Office 编辑走引擎会话，不自动覆盖原文件；由宿主写回。")
                         .show(ui);
                 });
             });
@@ -635,6 +750,12 @@ impl Workbench {
                 .show(root, |ui| {
                     ScrollArea::vertical()
                         .auto_shrink([false, false])
+                        // The floating bar paints over the content; keep values
+                        // and chips clear of its 6 px lane.
+                        .content_margin(Margin {
+                            right: 8,
+                            ..Margin::ZERO
+                        })
                         .show(ui, |ui| {
                             self.inspector(ui);
                         });
@@ -689,6 +810,9 @@ impl Workbench {
                 SurfaceKind::Slides => {
                     self.slides.show(ui);
                 }
+                SurfaceKind::WebView => {
+                    self.web.show(ui);
+                }
                 SurfaceKind::Legacy => {
                     self.legacy_surface(ui);
                 }
@@ -740,8 +864,15 @@ impl Workbench {
 }
 
 impl eframe::App for Workbench {
-    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.embedded = Some(frame.embedded_views().clone());
         self.show_ui(root);
+    }
+
+    fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
+        if let Some(embedded) = &self.embedded {
+            self.web.sync(embedded, ctx, &output.platform_output);
+        }
     }
 }
 
@@ -789,16 +920,38 @@ impl Workbench {
                     ("选择", capabilities.selection),
                     ("目录", capabilities.toc),
                 ];
+                let cap_theme = theme(ui.ctx());
+                let cap_palette = cap_theme.palette;
                 ui.horizontal_wrapped(|ui| {
                     for (label, enabled) in caps {
-                        Badge::new(label)
-                            .tone(if enabled {
-                                Tone::Success
-                            } else {
-                                Tone::Neutral
-                            })
-                            .bordered(enabled)
-                            .show(ui);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(62.0, 16.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let color = if enabled {
+                                    cap_palette.success
+                                } else {
+                                    cap_palette.label_quaternary
+                                };
+                                let (rect, _) =
+                                    ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+                                (if enabled { Icon::Check } else { Icon::Close }).paint(
+                                    ui.painter(),
+                                    rect,
+                                    color,
+                                );
+                                ui.label(
+                                    RichText::new(label)
+                                        .font(cap_theme.font_id(TextRole::Caption))
+                                        .color(if enabled {
+                                            cap_palette.label_secondary
+                                        } else {
+                                            cap_palette.label_quaternary
+                                        }),
+                                );
+                            },
+                        );
                     }
                 });
                 ui.add_space(8.0);
@@ -991,6 +1144,21 @@ impl Workbench {
             });
         });
     }
+}
+
+/// Fade the right edge of a clipped horizontal strip into `color`.
+fn fade_right_edge(ui: &egui::Ui, rect: egui::Rect, color: egui::Color32) {
+    const WIDTH: f32 = 26.0;
+    let left = (rect.right() - WIDTH).max(rect.left());
+    let clear = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 0);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(egui::pos2(left, rect.top()), clear);
+    mesh.colored_vertex(egui::pos2(rect.right(), rect.top()), color);
+    mesh.colored_vertex(egui::pos2(left, rect.bottom()), clear);
+    mesh.colored_vertex(egui::pos2(rect.right(), rect.bottom()), color);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(2, 1, 3);
+    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
 fn tree_items() -> Vec<TreeItem> {

@@ -11,9 +11,17 @@ repository.workspace = true
 danmo-ui-core.workspace = true
 danmo-ui-egui.workspace = true
 danmo-document-core.workspace = true
-danmo-ooxml.workspace = true
+betteroffice-docx.workspace = true
+betteroffice-docx-edit.workspace = true
+betteroffice-docx-layout.workspace = true
+betteroffice-docx-parse.workspace = true
+betteroffice-docx-raster.workspace = true
+betteroffice-ooxml-text.workspace = true
+betteroffice-opc.workspace = true
+betteroffice-fonts.workspace = true
+serde_json.workspace = true
 egui.workspace = true
-quick-xml.workspace = true
+image.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true

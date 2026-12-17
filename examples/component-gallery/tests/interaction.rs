@@ -100,13 +100,25 @@ fn command_palette_selects_theme_preset() {
     harness.get_by_role(Role::TextInput).type_text("主题");
     harness.step();
     harness.step();
-    harness.get_by_label("主题：Nord").click();
+    harness.get_by_label("主题：雾灰青").click();
     harness.step();
     harness.step();
 
+    assert_eq!(app.borrow().as_ref().unwrap().theme_id(), "fog-teal");
+}
+
+#[test]
+fn theme_preview_supports_keyboard_selection() {
+    let (mut harness, app) = harness();
+    harness.run_steps(3);
+
+    harness.get_by_label("浅色主题预览").focus();
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+
     assert_eq!(
-        app.borrow().as_ref().unwrap().theme_preset(),
-        danmo_ui::ThemePreset::NordDark
+        app.borrow().as_ref().unwrap().theme_mode(),
+        danmo_ui::ThemeMode::Light
     );
 }
 
@@ -119,10 +131,12 @@ fn shell_menu_opens_and_selects() {
     harness.get_by_label("Shell 组件").click();
     harness.step();
     harness.step();
-    harness.get_by_label("更多操作").click();
+    // Drive the menu button semantically; the Agent cards make it necessary to
+    // scroll before a pointer click would hit it.
+    harness.get_by_label("更多操作").click_accesskit();
     harness.step();
     harness.step();
-    harness.get_by_label("重命名").click();
+    harness.get_by_label("重命名").click_accesskit();
     harness.step();
     harness.step();
 }

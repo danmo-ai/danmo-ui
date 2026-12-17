@@ -85,9 +85,20 @@ fn linear_to_srgb(value: f32) -> u8 {
     (s * 255.0).round() as u8
 }
 
-/// Return `color` with a new alpha (0-255).
-pub const fn with_alpha(color: Color32, alpha: u8) -> Color32 {
-    Color32::from_rgba_premultiplied(color.r(), color.g(), color.b(), alpha)
+/// Return `color` with a new alpha (0-255), scaling its premultiplied RGB
+/// channels so the hue and brightness stay consistent when composited.
+pub fn with_alpha(color: Color32, alpha: u8) -> Color32 {
+    let old = color.a();
+    if old == alpha {
+        return color;
+    }
+    if old == 0 {
+        return Color32::from_rgba_premultiplied(0, 0, 0, alpha);
+    }
+    let scale = |channel: u8| {
+        ((channel as u32 * alpha as u32 + old as u32 / 2) / old as u32).min(255) as u8
+    };
+    Color32::from_rgba_premultiplied(scale(color.r()), scale(color.g()), scale(color.b()), alpha)
 }
 
 /// Linear interpolation in sRGB space. Good enough for UI tokens.
@@ -129,6 +140,18 @@ mod tests {
         let b = Color32::from_rgb(200, 100, 50);
         assert_eq!(mix(a, b, 0.0), a);
         assert_eq!(mix(a, b, 1.0), b);
+    }
+
+    #[test]
+    fn with_alpha_scales_premultiplied_channels() {
+        let opaque = Color32::from_rgb(200, 100, 50);
+        let half = with_alpha(opaque, 128);
+        assert_eq!(half.a(), 128);
+        assert!(half.r() <= 100 && half.r() >= 99);
+        assert!(half.g() <= 50 && half.g() >= 49);
+        assert!(half.b() <= 25 && half.b() >= 24);
+        assert_eq!(with_alpha(half, 128), half);
+        assert_eq!(with_alpha(Color32::TRANSPARENT, 0), Color32::TRANSPARENT);
     }
 
     #[test]

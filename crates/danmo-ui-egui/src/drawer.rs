@@ -1,8 +1,6 @@
 //! Overlay side drawer with scrim, slide animation and Escape dismissal.
 
-use egui::{
-    Align, Color32, Context, Id, Key, Layout, Margin, Order, Pos2, Rect, Sense, Stroke, Ui, Vec2,
-};
+use egui::{Align, Context, Id, Key, Layout, Margin, Order, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 use danmo_ui_core::motion::SpringSpec;
 use danmo_ui_core::{Icon, TextRole};
@@ -123,13 +121,39 @@ impl<'a> Drawer<'a> {
                 motion,
             )
         } else {
-            ctx.animate_bool_with_time(
+            crate::motion::ease_bool(
+                ctx,
                 Id::unique(self.id_salt).with("anim"),
                 *self.open,
                 theme.motion.normal,
             )
         };
+        let previous_focus_key = Id::unique(self.id_salt).with("previous-focus");
+        let was_open_key = Id::unique(self.id_salt).with("was-open");
+        let was_open = ctx
+            .data(|data| data.get_temp::<bool>(was_open_key))
+            .unwrap_or(false);
+        let opening = *self.open && !was_open;
+        if opening {
+            let previous = ctx.memory(|memory| memory.focused());
+            ctx.data_mut(|data| {
+                data.insert_temp(previous_focus_key, previous);
+                data.insert_temp(was_open_key, true);
+            });
+        }
         if !*self.open && anim <= 0.0 {
+            if was_open {
+                let previous = ctx
+                    .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
+                    .flatten();
+                if let Some(previous) = previous {
+                    ctx.memory_mut(|memory| memory.request_focus(previous));
+                }
+                ctx.data_mut(|data| {
+                    data.insert_temp(was_open_key, false);
+                    data.insert_temp(previous_focus_key, None::<Id>);
+                });
+            }
             return None;
         }
 
@@ -146,7 +170,7 @@ impl<'a> Drawer<'a> {
         );
         let escape = self.close_on_escape && ctx.input(|i| i.key_pressed(Key::Escape));
 
-        let scrim_clicked = if self.scrim {
+        let scrim_response = if self.scrim {
             let scrim_color = theme.palette.scrim;
             egui::Area::new(Id::unique(self.id_salt).with("scrim"))
                 .order(Order::Foreground)
@@ -154,13 +178,7 @@ impl<'a> Drawer<'a> {
                 .interactable(true)
                 .show(ctx, |ui| {
                     let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click());
-                    let alpha = (scrim_color.a() as f32 * anim).round() as u8;
-                    let color = Color32::from_rgba_unmultiplied(
-                        scrim_color.r(),
-                        scrim_color.g(),
-                        scrim_color.b(),
-                        alpha,
-                    );
+                    let color = scrim_color.gamma_multiply(anim);
                     ui.painter()
                         .rect_filled(rect, egui::CornerRadius::ZERO, color);
                     response.clicked()
@@ -173,10 +191,14 @@ impl<'a> Drawer<'a> {
         let side = self.side;
         let title = self.title;
         let subtitle = self.subtitle;
-        let (inner, close) = egui::Area::new(Id::unique(self.id_salt).with("panel"))
+        let panel_area = egui::Area::new(Id::unique(self.id_salt).with("panel"))
             .order(Order::Foreground)
             .fixed_pos(panel.min)
-            .interactable(true)
+            .interactable(true);
+        // Make the drawer the top modal layer: underlying widgets stop receiving
+        // pointer input and focus tab stops until the drawer closes.
+        ctx.memory_mut(|memory| memory.set_modal_layer(panel_area.layer()));
+        let (inner, close) = panel_area
             .show(ctx, move |ui| {
                 ui.set_clip_rect(screen);
                 let mut close = false;
@@ -191,9 +213,12 @@ impl<'a> Drawer<'a> {
                 };
                 let frame = egui::Frame::new()
                     .fill(theme.palette.bg_base)
-                    .stroke(Stroke::new(1.0, theme.palette.border))
+                    .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
                     .inner_margin(Margin::same(INNER_MARGIN.round() as i8))
-                    .shadow(shadow);
+                    .shadow(egui::epaint::Shadow {
+                        color: theme.palette.shadow_far,
+                        ..shadow
+                    });
                 let body = frame.show(ui, |ui| {
                     ui.set_width(width - INNER_MARGIN * 2.0);
                     ui.set_min_height(screen.height() - INNER_MARGIN * 2.0);
@@ -219,11 +244,13 @@ impl<'a> Drawer<'a> {
                                 }
                             });
                             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                                if IconButton::new(Icon::Close, "关闭抽屉")
+                                let close_response = IconButton::new(Icon::Close, "关闭抽屉")
                                     .size(ControlSize::Small)
-                                    .show(ui)
-                                    .clicked()
-                                {
+                                    .show(ui);
+                                if opening {
+                                    close_response.request_focus();
+                                }
+                                if close_response.clicked() {
                                     close = true;
                                 }
                             });
@@ -239,6 +266,16 @@ impl<'a> Drawer<'a> {
             })
             .inner;
 
+        let click_outside_panel = self.scrim
+            && !opening
+            && ctx.input(|input| {
+                input.pointer.primary_clicked()
+                    && input
+                        .pointer
+                        .interact_pos()
+                        .is_some_and(|pos| screen.contains(pos) && !panel.contains(pos))
+            });
+        let scrim_clicked = scrim_response || click_outside_panel;
         if scrim_clicked || close || escape {
             *self.open = false;
         }
