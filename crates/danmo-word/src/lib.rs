@@ -81,6 +81,14 @@ pub enum WordBaseline {
     Subscript,
 }
 
+/// Paragraph indentation in points; a negative `first_line` is a hanging indent.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WordParagraphIndent {
+    pub left: f64,
+    pub right: f64,
+    pub first_line: f64,
+}
+
 /// Border preset for a paragraph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordParagraphBorder {
@@ -1814,6 +1822,133 @@ impl WordDocument {
             let next = (current + delta_pt * 20.0).max(0.0).round();
             formatting.indent_left = Some(next);
             formatting.indent_left_chars = None;
+            Ok(())
+        })
+    }
+
+    /// Current paragraph indentation in points.
+    pub fn paragraph_indent(&self, index: usize) -> WordParagraphIndent {
+        let formatting = self
+            .text
+            .paragraphs()
+            .get(index)
+            .copied()
+            .and_then(|paragraph| paragraph.formatting.as_ref());
+        WordParagraphIndent {
+            left: formatting.and_then(|f| f.indent_left).unwrap_or(0.0) / 20.0,
+            right: formatting.and_then(|f| f.indent_right).unwrap_or(0.0) / 20.0,
+            first_line: formatting.and_then(|f| f.indent_first_line).unwrap_or(0.0) / 20.0,
+        }
+    }
+
+    /// Set left / right / first-line indentation in points.
+    pub fn set_paragraph_indent(
+        &mut self,
+        index: usize,
+        indent: WordParagraphIndent,
+    ) -> Result<(), WordError> {
+        if !indent.left.is_finite()
+            || !indent.right.is_finite()
+            || !indent.first_line.is_finite()
+            || !(0.0..=720.0).contains(&indent.left)
+            || !(0.0..=720.0).contains(&indent.right)
+            || !(-360.0..=360.0).contains(&indent.first_line)
+        {
+            return Err(WordError("段落缩进超出范围".to_owned()));
+        }
+        self.mutate_paragraph(index, move |paragraph| {
+            let formatting = paragraph.formatting.get_or_insert_with(Default::default);
+            let left = (indent.left * 20.0).round();
+            let right = (indent.right * 20.0).round();
+            let first = (indent.first_line * 20.0).round();
+            formatting.indent_left = (left != 0.0).then_some(left);
+            formatting.indent_right = (right != 0.0).then_some(right);
+            formatting.indent_left_chars = None;
+            formatting.indent_right_chars = None;
+            formatting.indent_first_line_chars = None;
+            formatting.hanging_indent_chars = None;
+            if first > 0.0 {
+                formatting.indent_first_line = Some(first);
+                formatting.hanging_indent = None;
+            } else if first < 0.0 {
+                formatting.indent_first_line = Some(first);
+                formatting.hanging_indent = Some(true);
+            } else {
+                formatting.indent_first_line = None;
+                formatting.hanging_indent = None;
+            }
+            Ok(())
+        })
+    }
+
+    /// Whether a paragraph asks to stay on the same page as the next one.
+    pub fn paragraph_keep_with_next(&self, index: usize) -> bool {
+        self.text
+            .paragraphs()
+            .get(index)
+            .copied()
+            .and_then(|paragraph| paragraph.formatting.as_ref())
+            .and_then(|formatting| formatting.keep_next)
+            .unwrap_or(false)
+    }
+
+    /// Toggle keeping a paragraph with the next one.
+    pub fn set_paragraph_keep_with_next(
+        &mut self,
+        index: usize,
+        enabled: bool,
+    ) -> Result<(), WordError> {
+        self.mutate_paragraph(index, move |paragraph| {
+            let formatting = paragraph.formatting.get_or_insert_with(Default::default);
+            formatting.keep_next = Some(enabled);
+            Ok(())
+        })
+    }
+
+    /// Whether a paragraph avoids splitting across pages.
+    pub fn paragraph_keep_lines_together(&self, index: usize) -> bool {
+        self.text
+            .paragraphs()
+            .get(index)
+            .copied()
+            .and_then(|paragraph| paragraph.formatting.as_ref())
+            .and_then(|formatting| formatting.keep_lines)
+            .unwrap_or(false)
+    }
+
+    /// Toggle keeping all lines of a paragraph on one page.
+    pub fn set_paragraph_keep_lines_together(
+        &mut self,
+        index: usize,
+        enabled: bool,
+    ) -> Result<(), WordError> {
+        self.mutate_paragraph(index, move |paragraph| {
+            let formatting = paragraph.formatting.get_or_insert_with(Default::default);
+            formatting.keep_lines = Some(enabled);
+            Ok(())
+        })
+    }
+
+    /// Whether widow / orphan control is enabled (enabled by default).
+    pub fn paragraph_widow_control(&self, index: usize) -> bool {
+        self.text
+            .paragraphs()
+            .get(index)
+            .copied()
+            .and_then(|paragraph| paragraph.formatting.as_ref())
+            .and_then(|formatting| formatting.widow_control)
+            .unwrap_or(true)
+    }
+
+    /// Enable or disable widow / orphan control on a paragraph.
+    pub fn set_paragraph_widow_control(
+        &mut self,
+        index: usize,
+        enabled: bool,
+    ) -> Result<(), WordError> {
+        self.mutate_paragraph(index, move |paragraph| {
+            let formatting = paragraph.formatting.get_or_insert_with(Default::default);
+            formatting.widow_control = Some(enabled);
             Ok(())
         })
     }
@@ -4375,6 +4510,14 @@ fn heading_level(style: &str) -> Option<u8> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IndentOp {
+    FirstLine,
+    Hanging,
+    Right,
+    Clear,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TableOp {
     InsertRowBefore,
     InsertRowAfter,
@@ -5838,6 +5981,10 @@ impl WordView {
         let mut line_spacing: Option<f64> = None;
         let mut paragraph_spacing: Option<(f64, f64)> = None;
         let mut indent_delta: Option<f64> = None;
+        let mut indent_op: Option<IndentOp> = None;
+        let mut keep_with_next_choice: Option<bool> = None;
+        let mut keep_lines_choice: Option<bool> = None;
+        let mut widow_choice: Option<bool> = None;
         let mut move_paragraph: Option<bool> = None;
         let mut page_break_before: Option<bool> = None;
         let mut paragraph_list: Option<Option<WordListKind>> = None;
@@ -5859,6 +6006,15 @@ impl WordView {
         let mut page_border_choice: Option<WordPageBorder> = None;
         let mut page_number_choice: Option<Option<WordPageNumber>> = None;
         let selected = self.selected_paragraph;
+        let keep_with_next_on = selected
+            .map(|index| self.document.paragraph_keep_with_next(index))
+            .unwrap_or(false);
+        let keep_lines_on = selected
+            .map(|index| self.document.paragraph_keep_lines_together(index))
+            .unwrap_or(false);
+        let widow_on = selected
+            .map(|index| self.document.paragraph_widow_control(index))
+            .unwrap_or(true);
         let selected_cell = selected.and_then(|index| self.document.table_cell_of_paragraph(index));
         let active_range = selected.and_then(|index| {
             self.editing.as_ref().and_then(|editing| {
@@ -6139,6 +6295,31 @@ impl WordView {
                                         paragraph_spacing = Some((before, after));
                                     }
                                 }
+                                ui.separator();
+                                let keep_next_label = if keep_with_next_on {
+                                    "取消与下段同页"
+                                } else {
+                                    "与下段同页"
+                                };
+                                if menu_item(ui, keep_next_label, None, None, false).clicked() {
+                                    keep_with_next_choice = Some(!keep_with_next_on);
+                                }
+                                let keep_lines_label = if keep_lines_on {
+                                    "取消段中不分页"
+                                } else {
+                                    "段中不分页"
+                                };
+                                if menu_item(ui, keep_lines_label, None, None, false).clicked() {
+                                    keep_lines_choice = Some(!keep_lines_on);
+                                }
+                                let widow_label = if widow_on {
+                                    "取消孤行控制"
+                                } else {
+                                    "启用孤行控制"
+                                };
+                                if menu_item(ui, widow_label, None, None, false).clicked() {
+                                    widow_choice = Some(!widow_on);
+                                }
                             });
                         MenuButton::new("缩进")
                             .icon(Icon::AlignRight)
@@ -6149,6 +6330,17 @@ impl WordView {
                                 }
                                 if menu_item(ui, "减少缩进", None, None, false).clicked() {
                                     indent_delta = Some(-24.0);
+                                }
+                                ui.separator();
+                                for (label, op) in [
+                                    ("首行缩进 24 pt", IndentOp::FirstLine),
+                                    ("悬挂缩进 24 pt", IndentOp::Hanging),
+                                    ("右缩进 24 pt", IndentOp::Right),
+                                    ("清除段落缩进", IndentOp::Clear),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        indent_op = Some(op);
+                                    }
                                 }
                             });
                         MenuButton::new("段落底纹")
@@ -7019,6 +7211,63 @@ impl WordView {
             }
             if let Some(delta) = indent_delta {
                 match self.document.adjust_paragraph_indent(index, delta) {
+                    Ok(()) => {
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                        self.render_error = None;
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some(op) = indent_op {
+                let mut indent = self.document.paragraph_indent(index);
+                match op {
+                    IndentOp::FirstLine => indent.first_line = 24.0,
+                    IndentOp::Hanging => {
+                        indent.left = indent.left.max(24.0);
+                        indent.first_line = -24.0;
+                    }
+                    IndentOp::Right => indent.right = 24.0,
+                    IndentOp::Clear => indent = WordParagraphIndent::default(),
+                }
+                match self.document.set_paragraph_indent(index, indent) {
+                    Ok(()) => {
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                        self.render_error = None;
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some(enabled) = keep_with_next_choice {
+                match self.document.set_paragraph_keep_with_next(index, enabled) {
+                    Ok(()) => {
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                        self.render_error = None;
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some(enabled) = keep_lines_choice {
+                match self
+                    .document
+                    .set_paragraph_keep_lines_together(index, enabled)
+                {
+                    Ok(()) => {
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                        self.render_error = None;
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some(enabled) = widow_choice {
+                match self.document.set_paragraph_widow_control(index, enabled) {
                     Ok(()) => {
                         self.dirty = true;
                         self.pages.clear();
@@ -8877,6 +9126,110 @@ mod tests {
         reopened.render_page(0, 0.5).expect("render reopened");
         assert!(document.set_paragraph_line_spacing(index, 9.0).is_err());
         assert!(document.set_paragraph_spacing(index, -1.0, 0.0).is_err());
+    }
+
+    #[test]
+    fn sets_paragraph_indent_and_pagination_controls() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let index = document
+            .paragraph_entries()
+            .into_iter()
+            .find(|entry| !entry.text.trim().is_empty())
+            .expect("body paragraph")
+            .index;
+        assert_eq!(
+            document.paragraph_indent(index),
+            WordParagraphIndent::default()
+        );
+        assert!(!document.paragraph_keep_with_next(index));
+        assert!(!document.paragraph_keep_lines_together(index));
+        assert!(document.paragraph_widow_control(index));
+        document
+            .set_paragraph_indent(
+                index,
+                WordParagraphIndent {
+                    left: 24.0,
+                    right: 12.0,
+                    first_line: 24.0,
+                },
+            )
+            .expect("indent");
+        assert_eq!(
+            document.paragraph_indent(index),
+            WordParagraphIndent {
+                left: 24.0,
+                right: 12.0,
+                first_line: 24.0,
+            }
+        );
+        document
+            .set_paragraph_indent(
+                index,
+                WordParagraphIndent {
+                    left: 24.0,
+                    right: 12.0,
+                    first_line: -12.0,
+                },
+            )
+            .expect("hanging indent");
+        let formatting = document
+            .text
+            .paragraphs()
+            .get(index)
+            .and_then(|paragraph| paragraph.formatting.clone())
+            .expect("formatting");
+        assert_eq!(formatting.indent_left, Some(480.0));
+        assert_eq!(formatting.indent_right, Some(240.0));
+        assert_eq!(formatting.indent_first_line, Some(-240.0));
+        assert_eq!(formatting.hanging_indent, Some(true));
+        document
+            .set_paragraph_keep_with_next(index, true)
+            .expect("keep next");
+        document
+            .set_paragraph_keep_lines_together(index, true)
+            .expect("keep lines");
+        document
+            .set_paragraph_widow_control(index, false)
+            .expect("widow");
+        let mut reopened = WordDocument::from_bytes(document.save_bytes().expect("save"))
+            .expect("reopen paragraph layout");
+        assert_eq!(
+            reopened.paragraph_indent(index),
+            WordParagraphIndent {
+                left: 24.0,
+                right: 12.0,
+                first_line: -12.0,
+            }
+        );
+        assert!(reopened.paragraph_keep_with_next(index));
+        assert!(reopened.paragraph_keep_lines_together(index));
+        assert!(!reopened.paragraph_widow_control(index));
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        reopened
+            .set_paragraph_indent(index, WordParagraphIndent::default())
+            .expect("clear indent");
+        assert_eq!(
+            reopened.paragraph_indent(index),
+            WordParagraphIndent::default()
+        );
+        assert!(reopened
+            .set_paragraph_indent(
+                index,
+                WordParagraphIndent {
+                    left: -1.0,
+                    ..Default::default()
+                }
+            )
+            .is_err());
+        assert!(reopened
+            .set_paragraph_indent(
+                index,
+                WordParagraphIndent {
+                    first_line: 500.0,
+                    ..Default::default()
+                }
+            )
+            .is_err());
     }
 
     #[test]
