@@ -150,6 +150,7 @@ impl<'a> RangeSlider<'a> {
             ui.ctx(),
             response.id.with("hover"),
             response.hovered() || response.dragged(),
+            theme.motion.hover,
         );
         painter.rect_filled(track, CornerRadius::same(2), palette.fill_tertiary);
         let selected = Rect::from_min_max(

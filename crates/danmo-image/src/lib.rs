@@ -10,7 +10,7 @@ use egui::{
 
 use danmo_document_core::{DocumentKind, DocumentMeta, DocumentView};
 use danmo_ui_core::{Icon, TextRole};
-use danmo_ui_egui::{theme, Button, ControlSize, IconButton};
+use danmo_ui_egui::{theme, IconButton};
 
 #[derive(Debug)]
 pub struct ImageError(pub String);
@@ -132,8 +132,12 @@ impl ImageView {
             if IconButton::new(Icon::Plus, "放大").show(ui).clicked() {
                 self.set_zoom(self.zoom * 1.2);
             }
-            if Button::new(if self.fit_window { "原始" } else { "适应" })
-                .size(ControlSize::Small)
+            let (toggle_icon, toggle_label) = if self.fit_window {
+                (Icon::ActualSize, "原始大小")
+            } else {
+                (Icon::FitWindow, "适应窗口")
+            };
+            if IconButton::new(toggle_icon, toggle_label)
                 .show(ui)
                 .clicked()
             {
@@ -190,6 +194,53 @@ impl ImageView {
                 self.fit_to_window();
             }
         }
+        if response.clicked() {
+            response.request_focus();
+        }
+        if response.has_focus() {
+            let pan_step = 48.0;
+            let keys = ui.input(|input| {
+                (
+                    input.key_pressed(egui::Key::Plus) || input.key_pressed(egui::Key::Equals),
+                    input.key_pressed(egui::Key::Minus),
+                    input.key_pressed(egui::Key::Num0),
+                    input.key_pressed(egui::Key::F),
+                    input.key_pressed(egui::Key::ArrowLeft),
+                    input.key_pressed(egui::Key::ArrowRight),
+                    input.key_pressed(egui::Key::ArrowUp),
+                    input.key_pressed(egui::Key::ArrowDown),
+                )
+            });
+            if keys.0 {
+                self.set_zoom(self.zoom * 1.2);
+            }
+            if keys.1 {
+                self.set_zoom(self.zoom / 1.2);
+            }
+            if keys.2 {
+                self.actual_size();
+            }
+            if keys.3 {
+                self.fit_to_window();
+            }
+            let mut delta = Vec2::ZERO;
+            if keys.4 {
+                delta.x -= pan_step;
+            }
+            if keys.5 {
+                delta.x += pan_step;
+            }
+            if keys.6 {
+                delta.y -= pan_step;
+            }
+            if keys.7 {
+                delta.y += pan_step;
+            }
+            if delta != Vec2::ZERO {
+                self.pan += delta;
+                self.clamp_pan_to_natural();
+            }
+        }
         if response.dragged() {
             self.pan += response.drag_delta();
             self.clamp_pan_to_natural();
@@ -211,10 +262,10 @@ impl ImageView {
         }
         response.widget_info(|| {
             WidgetInfo::labeled(
-                egui::Role::Label,
+                egui::Role::Image,
                 true,
                 format!(
-                    "图像查看器，{} × {}，滚轮缩放，拖拽平移",
+                    "图像查看器，{} × {}，滚轮或 +/- 缩放，拖拽或方向键平移，双击或 0/F 在适应与原始间切换",
                     self.natural.x.round(),
                     self.natural.y.round()
                 ),
@@ -383,6 +434,77 @@ mod tests {
     fn rejects_invalid_bytes() {
         let ctx = Context::default();
         assert!(ImageView::from_bytes(&ctx, b"not an image".to_vec()).is_err());
+    }
+
+    #[test]
+    fn keyboard_zooms_pans_and_toggles_fit() {
+        use egui_kittest::kittest::Queryable;
+        use egui_kittest::Harness;
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let mut large = Vec::new();
+        image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new(&mut large),
+            &vec![200u8; 800 * 600 * 4],
+            800,
+            600,
+            image::ColorType::Rgba8.into(),
+        )
+        .expect("encode large sample");
+        let view = Rc::new(RefCell::new(None::<ImageView>));
+        let handle = view.clone();
+        let mut harness = Harness::builder()
+            .with_size([400.0, 300.0])
+            .build_ui(move |ui| {
+                danmo_ui_egui::install(ui.ctx());
+                let mut slot = handle.borrow_mut();
+                let view = slot.get_or_insert_with(|| {
+                    ImageView::from_bytes(&ui.ctx().clone(), large.clone()).expect("decode")
+                });
+                view.show(ui);
+            });
+        harness.run_steps(2);
+        harness.get_by_label_contains("图像查看器").click();
+        harness.step();
+        harness.get_by_label("原始大小").click();
+        harness.run_steps(2);
+        assert!(
+            !view.borrow().as_ref().expect("view").fit_window(),
+            "toolbar icon switches to actual size"
+        );
+        harness.get_by_label("适应窗口").click();
+        harness.run_steps(2);
+        assert!(
+            view.borrow().as_ref().expect("view").fit_window(),
+            "toolbar icon fits the image again"
+        );
+        harness.get_by_label_contains("图像查看器").click();
+        harness.step();
+        harness.key_press(egui::Key::Plus);
+        harness.run_steps(2);
+        assert!(
+            view.borrow().as_ref().expect("view").zoom() > 1.0,
+            "+ zooms in"
+        );
+        harness.key_press(egui::Key::Num0);
+        harness.run_steps(2);
+        assert!(
+            !view.borrow().as_ref().expect("view").fit_window(),
+            "0 switches to actual size"
+        );
+        harness.key_press(egui::Key::ArrowRight);
+        harness.run_steps(2);
+        assert!(
+            view.borrow().as_ref().expect("view").pan.x > 0.0,
+            "arrow keys pan"
+        );
+        harness.key_press(egui::Key::F);
+        harness.run_steps(2);
+        assert!(
+            view.borrow().as_ref().expect("view").fit_window(),
+            "F fits the image again"
+        );
     }
 
     #[test]

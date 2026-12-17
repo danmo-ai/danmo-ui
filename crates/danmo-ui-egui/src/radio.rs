@@ -2,7 +2,7 @@
 
 use egui::{CursorIcon, Sense, Stroke, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::spec;
+use danmo_ui_core::{spec, TextRole};
 
 use crate::{motion, paint, theme};
 
@@ -69,11 +69,11 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                 let label_ink = if enabled {
                     palette.label_primary
                 } else {
-                    dim(palette.label_primary)
+                    paint::dim(palette.label_primary)
                 };
                 let galley = ui.painter().layout_no_wrap(
                     (*label).to_owned(),
-                    egui::FontId::proportional(spec::UI.size),
+                    theme.font_id(TextRole::Body),
                     label_ink,
                 );
                 let label_h = galley.size().y;
@@ -83,11 +83,11 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                     .map(|description| {
                         ui.painter().layout_no_wrap(
                             (*description).to_owned(),
-                            egui::FontId::proportional(spec::UI_MICRO.size),
+                            theme.small_font(),
                             if enabled {
                                 palette.label_secondary
                             } else {
-                                dim(palette.label_secondary)
+                                paint::dim(palette.label_secondary)
                             },
                         )
                     });
@@ -112,10 +112,18 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                     Vec2::splat(16.0),
                 );
                 let painter = ui.painter();
-                let select_t =
-                    motion::toggle(ui.ctx(), response.id.with("selected"), selected, 0.14);
-                let hover_t =
-                    motion::hover(ui.ctx(), response.id.with("hover"), hovered && !selected);
+                let select_t = motion::toggle(
+                    ui.ctx(),
+                    response.id.with("selected"),
+                    selected,
+                    theme.motion.control,
+                );
+                let hover_t = motion::hover(
+                    ui.ctx(),
+                    response.id.with("hover"),
+                    hovered && !selected,
+                    theme.motion.hover,
+                );
                 let base = if enabled {
                     crate::core::mix(palette.bg_base, palette.accent, select_t)
                 } else {
@@ -132,14 +140,14 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                 let ring_color = if enabled {
                     crate::core::mix(palette.border_strong, palette.accent, select_t)
                 } else {
-                    dim(palette.border_strong)
+                    paint::dim(palette.border_strong)
                 };
                 painter.circle_stroke(circle.center(), 7.5, Stroke::new(1.0, ring_color));
                 if select_t > 0.0 {
                     let dot = if enabled {
                         palette.switch_thumb
                     } else {
-                        dim(palette.switch_thumb)
+                        paint::dim(palette.switch_thumb)
                     };
                     painter.circle_filled(
                         circle.center(),
@@ -167,7 +175,7 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                         if enabled {
                             palette.label_secondary
                         } else {
-                            dim(palette.label_secondary)
+                            paint::dim(palette.label_secondary)
                         },
                     );
                 }
@@ -192,14 +200,4 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
         }
         changed
     }
-}
-
-/// A disabled control is painted at 50% opacity.
-fn dim(color: egui::Color32) -> egui::Color32 {
-    egui::Color32::from_rgba_unmultiplied(
-        color.r(),
-        color.g(),
-        color.b(),
-        (color.a() as f32 * 0.5).round() as u8,
-    )
 }

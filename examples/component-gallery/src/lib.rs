@@ -390,7 +390,7 @@ impl Gallery {
     }
 
     pub fn set_section(&mut self, index: usize) {
-        self.section = index.min(8);
+        self.section = index.min(9);
     }
 
     fn section(&mut self, ui: &mut egui::Ui) {
@@ -1229,6 +1229,25 @@ impl Gallery {
                     .color(theme.palette.label_tertiary),
             );
         });
+        ui.add_space(14.0);
+        Card::new()
+            .title("图表")
+            .subtitle("StackedBarChart · 基于 egui_plot，带图例与可访问摘要")
+            .show(ui, |ui| {
+                let points = [
+                    StackedPoint::new("12/01").push(120_000.0).push(24_000.0),
+                    StackedPoint::new("12/02").push(640_000.0).push(62_000.0),
+                    StackedPoint::new("12/03").push(310_000.0).push(41_000.0),
+                ];
+                StackedBarChart::new(
+                    "gallery-stacked",
+                    &points,
+                    &[("输入", Tone::Accent), ("输出", Tone::Neutral)],
+                )
+                .name("Tokens")
+                .height(150.0)
+                .show(ui);
+            });
 
         ui.add_space(14.0);
         Card::new()
@@ -1448,7 +1467,20 @@ impl Gallery {
 
     fn shell(&mut self, ui: &mut egui::Ui) {
         Self::intro(ui, "Shell 组件", "检查器、偏好表单与命令面板。");
-        ui.add_space(14.0);
+        ui.add_space(10.0);
+        ui.horizontal_wrapped(|ui| {
+            StatusChip::new("浏览器活动中")
+                .tone(Tone::Accent)
+                .pulse(true)
+                .meta("example.com")
+                .show(ui);
+            StatusChip::new("已完成").tone(Tone::Success).show(ui);
+            StatusChip::new("查看详情")
+                .tone(Tone::Neutral)
+                .actionable(true)
+                .show(ui);
+        });
+        ui.add_space(10.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let width = (ui.available_width() - 48.0) / 2.0;

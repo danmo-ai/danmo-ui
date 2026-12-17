@@ -78,8 +78,12 @@ pub fn inspector_section_default<R>(
         open = !open;
         ui.data_mut(|data| data.insert_temp(id, open));
     }
-    let hover_t =
-        danmo_ui_egui::motion::hover(ui.ctx(), response.id.with("hover"), response.hovered());
+    let hover_t = danmo_ui_egui::motion::hover(
+        ui.ctx(),
+        response.id.with("hover"),
+        response.hovered(),
+        theme.motion.hover,
+    );
     if hover_t > 0.0 {
         ui.painter().rect_filled(
             rect,
@@ -95,7 +99,8 @@ pub fn inspector_section_default<R>(
             StrokeKind::Inside,
         );
     }
-    let turn = danmo_ui_egui::motion::toggle(ui.ctx(), id.with("chevron"), open, 0.16);
+    let turn =
+        danmo_ui_egui::motion::toggle(ui.ctx(), id.with("chevron"), open, theme.motion.control);
     Icon::ChevronRight.paint_rotated(
         ui.painter(),
         egui::Rect::from_center_size(

@@ -4,7 +4,7 @@
 //! engine provides axes, grid, hover read-outs and zoom/drag handling, while
 //! this module keeps colours and typography on the design system.
 
-use egui::{Response, Ui};
+use egui::{Response, Ui, Vec2};
 use egui_plot::{Bar, BarChart as PlotBars, Line, Plot, PlotPoints};
 
 use danmo_ui_core::{TextRole, Theme};
@@ -94,7 +94,16 @@ impl<'a> BarChart<'a> {
             .collect();
         let name = self.name.to_owned();
         let labels: Vec<String> = points.iter().map(|point| point.label.clone()).collect();
-        plot_base(ui, self.id_salt, self.height, self.axes, self.interactive)
+        let summary = chart_summary(
+            "柱状图",
+            &name,
+            points.len(),
+            points
+                .iter()
+                .map(|point| point.value)
+                .fold(0.0_f64, f64::max),
+        );
+        let response = plot_base(ui, self.id_salt, self.height, self.axes, self.interactive)
             .x_axis_formatter(move |mark, _| {
                 let index = mark.value.floor() as usize;
                 labels.get(index).cloned().unwrap_or_default()
@@ -105,7 +114,10 @@ impl<'a> BarChart<'a> {
                     Box::new(|bar, _| format!("{} · {}", bar.name, compact(bar.value))),
                 ));
             })
-            .response
+            .response;
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, summary.clone()));
+        response
     }
 }
 
@@ -214,7 +226,28 @@ impl<'a> StackedBarChart<'a> {
             .map(|point| point.label.clone())
             .collect();
         let name = self.name.to_owned();
-        plot_base(ui, self.id_salt, self.height, self.axes, self.interactive)
+        let summary = chart_summary(
+            "堆叠柱状图",
+            &name,
+            self.points.len(),
+            self.points
+                .iter()
+                .map(|point| point.values.iter().sum::<f64>())
+                .fold(0.0_f64, f64::max),
+        );
+        let legend: Vec<(String, egui::Color32)> = self
+            .series
+            .iter()
+            .enumerate()
+            .map(|(index, (label, tone))| {
+                let color = colors
+                    .get(index)
+                    .copied()
+                    .unwrap_or_else(|| tone_colors(&theme, *tone).2);
+                ((*label).to_owned(), color)
+            })
+            .collect();
+        let response = plot_base(ui, self.id_salt, self.height, self.axes, self.interactive)
             .x_axis_formatter(move |mark, _| {
                 let index = mark.value.floor() as usize;
                 labels.get(index).cloned().unwrap_or_default()
@@ -225,7 +258,25 @@ impl<'a> StackedBarChart<'a> {
                     |bar, _| format!("{} · {}", bar.name, compact(bar.value)),
                 )));
             })
-            .response
+            .response;
+        if !legend.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(12.0, 4.0);
+                let font = theme.font_id(TextRole::Caption);
+                for (label, color) in &legend {
+                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 3.0, *color);
+                    ui.label(
+                        egui::RichText::new(label)
+                            .font(font.clone())
+                            .color(theme.palette.label_secondary),
+                    );
+                }
+            });
+        }
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, summary.clone()));
+        response
     }
 }
 
@@ -299,7 +350,16 @@ impl<'a> LineChart<'a> {
         let labels: Vec<String> = points.iter().map(|point| point.label.clone()).collect();
         let name = self.name.to_owned();
         let fill = if self.filled { 0.18 } else { 0.0 };
-        plot_base(ui, self.id_salt, self.height, self.axes, self.interactive)
+        let summary = chart_summary(
+            "折线图",
+            &name,
+            points.len(),
+            points
+                .iter()
+                .map(|point| point.value)
+                .fold(0.0_f64, f64::max),
+        );
+        let response = plot_base(ui, self.id_salt, self.height, self.axes, self.interactive)
             .x_axis_formatter(move |mark, _| {
                 let index = mark.value.round() as usize;
                 labels.get(index).cloned().unwrap_or_default()
@@ -308,7 +368,10 @@ impl<'a> LineChart<'a> {
             .show(ui, |plot_ui| {
                 plot_ui.line(Line::new(name, series).color(color).width(1.5).fill(fill));
             })
-            .response
+            .response;
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, summary.clone()));
+        response
     }
 }
 
@@ -394,6 +457,17 @@ fn plot_base<'a>(
         .include_y(0.0)
 }
 
+fn chart_summary(kind: &str, name: &str, count: usize, max: f64) -> String {
+    if name.is_empty() {
+        format!("{kind}，{count} 个数据点，最大值 {}", compact(max))
+    } else {
+        format!(
+            "{kind}「{name}」，{count} 个数据点，最大值 {}",
+            compact(max)
+        )
+    }
+}
+
 /// `1.2M` style axis labels.
 fn compact(value: f64) -> String {
     let magnitude = value.abs();
@@ -455,6 +529,15 @@ mod tests {
             .show(ui);
         });
         harness.run_steps(3);
+        use egui_kittest::kittest::Queryable;
+        assert!(
+            harness.query_by_label_contains("堆叠柱状图").is_some(),
+            "stacked chart exposes an accessible summary"
+        );
+        assert!(
+            harness.query_by_label("in").is_some(),
+            "legend names series"
+        );
         let image = harness.render().expect("stacked chart renders");
         assert!(image.width() > 0);
     }

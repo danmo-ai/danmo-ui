@@ -60,6 +60,8 @@ pub enum Icon {
     Circle,
     RoundedSquare,
     DiagonalLine,
+    ActualSize,
+    FitWindow,
     Undo,
     Redo,
     Bold,
@@ -501,6 +503,28 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke, rotat
             );
         }
         Icon::DiagonalLine => line((0.2, 0.8), (0.8, 0.2)),
+        Icon::ActualSize => {
+            // Four corners pointing outward: return to 1:1 size.
+            line((0.46, 0.46), (0.18, 0.18));
+            poly(&[(0.36, 0.18), (0.18, 0.18), (0.18, 0.36)]);
+            line((0.54, 0.46), (0.82, 0.18));
+            poly(&[(0.64, 0.18), (0.82, 0.18), (0.82, 0.36)]);
+            line((0.46, 0.54), (0.18, 0.82));
+            poly(&[(0.18, 0.64), (0.18, 0.82), (0.36, 0.82)]);
+            line((0.54, 0.54), (0.82, 0.82));
+            poly(&[(0.64, 0.82), (0.82, 0.82), (0.82, 0.64)]);
+        }
+        Icon::FitWindow => {
+            // Four corners pointing inward: fit the image to the viewport.
+            line((0.18, 0.18), (0.42, 0.42));
+            poly(&[(0.26, 0.42), (0.42, 0.42), (0.42, 0.26)]);
+            line((0.82, 0.18), (0.58, 0.42));
+            poly(&[(0.58, 0.26), (0.58, 0.42), (0.74, 0.42)]);
+            line((0.18, 0.82), (0.42, 0.58));
+            poly(&[(0.26, 0.58), (0.42, 0.58), (0.42, 0.74)]);
+            line((0.82, 0.82), (0.58, 0.58));
+            poly(&[(0.74, 0.58), (0.58, 0.58), (0.58, 0.74)]);
+        }
         Icon::Undo => {
             poly(&[
                 (0.3, 0.34),

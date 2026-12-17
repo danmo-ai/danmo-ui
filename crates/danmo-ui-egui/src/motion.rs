@@ -5,13 +5,6 @@ use egui::{Color32, Context, Id, Pos2, Ui};
 use danmo_ui_core::motion::SpringSpec;
 use danmo_ui_core::SpringState;
 
-/// Default hover/press fade duration (theme.motion.fast).
-pub const HOVER_SECONDS: f32 = 0.10;
-/// Press feedback is a touch quicker than hover.
-pub const PRESS_SECONDS: f32 = 0.08;
-/// Overlay and popup entrance duration (theme.motion.normal).
-pub const OVERLAY_SECONDS: f32 = 0.14;
-
 fn reduce_flag_id() -> Id {
     Id::unique("danmo-reduce-motion")
 }
@@ -60,13 +53,17 @@ pub fn ease_bool(ctx: &Context, id: Id, open: bool, seconds: f32) -> f32 {
 }
 
 /// Animated hover progress (0..1) for a control keyed by id.
-pub fn hover(ctx: &Context, id: Id, hovered: bool) -> f32 {
-    ease_bool(ctx, id, hovered, HOVER_SECONDS)
+///
+/// Pass `theme.motion.hover` (or `theme.motion.fast`) as the duration.
+pub fn hover(ctx: &Context, id: Id, hovered: bool, seconds: f32) -> f32 {
+    ease_bool(ctx, id, hovered, seconds)
 }
 
 /// Animated press progress (0..1) for a control keyed by id.
-pub fn press(ctx: &Context, id: Id, pressed: bool) -> f32 {
-    ease_bool(ctx, id, pressed, PRESS_SECONDS)
+///
+/// Pass `theme.motion.press` as the duration.
+pub fn press(ctx: &Context, id: Id, pressed: bool, seconds: f32) -> f32 {
+    ease_bool(ctx, id, pressed, seconds)
 }
 
 /// Animated 0..1 selection/checked progress keyed by id.

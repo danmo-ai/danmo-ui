@@ -92,10 +92,15 @@
 {"role":"ProgressIndicator","label":"62%","value":"","selected":false}
 {"role":"Label","label":"","value":"目录同步 62%","selected":false}
 {"role":"TextRun","label":"","value":"目录同步 62%","selected":false}
+{"role":"Label","label":"","value":"图表","selected":false}
+{"role":"TextRun","label":"","value":"图表","selected":false}
+{"role":"Label","label":"","value":"StackedBarChart · 基于 egui_plot，带图例与可访问摘要","selected":false}
+{"role":"TextRun","label":"","value":"StackedBarChart · 基于 egui_plot，带图例与可访问摘要","selected":false}
+{"role":"Image","label":"堆叠柱状图「Tokens」，3 个数据点，最大值 702K","value":"","selected":false}
+{"role":"Label","label":"","value":"输入","selected":false}
+{"role":"Label","label":"","value":"输出","selected":false}
 {"role":"Label","label":"","value":"骨架屏","selected":false}
-{"role":"TextRun","label":"","value":"骨架屏","selected":false}
 {"role":"Label","label":"","value":"加载占位；Reduce Motion 时保持静止","selected":false}
-{"role":"TextRun","label":"","value":"加载占位；Reduce Motion 时保持静止","selected":false}
 {"role":"Label","label":"","value":"通知","selected":false}
 {"role":"Button","label":"通知","value":"","selected":false}
 {"role":"Button","label":"归档","value":"","selected":false}

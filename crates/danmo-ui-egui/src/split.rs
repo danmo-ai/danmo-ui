@@ -1,6 +1,6 @@
 //! Resizable two-pane split layout.
 
-use egui::{CursorIcon, Response, Sense, Stroke, Ui, UiBuilder, Vec2};
+use egui::{CursorIcon, Key, Modifiers, Response, Sense, Stroke, Ui, UiBuilder, Vec2};
 
 use crate::theme;
 
@@ -104,20 +104,22 @@ impl<'a> SplitPane<'a> {
             )
         };
 
-        let divider_response = ui.interact(
-            divider_rect,
-            ui.scope_id().with(("danmo-split", self.id_salt)),
-            Sense::drag(),
-        );
-        let active = divider_response.hovered() || divider_response.dragged();
-        let cursor = if horizontal {
-            CursorIcon::ResizeHorizontal
-        } else {
-            CursorIcon::ResizeVertical
-        };
-        if active {
-            ui.ctx().set_cursor_icon(cursor);
-        }
+        let divider_response = ui
+            .interact(
+                divider_rect,
+                ui.scope_id().with(("danmo-split", self.id_salt)),
+                Sense::click_and_drag(),
+            )
+            .on_hover_cursor(if horizontal {
+                CursorIcon::ResizeHorizontal
+            } else {
+                CursorIcon::ResizeVertical
+            });
+        divider_response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, "调整分栏"));
+        let active = divider_response.hovered()
+            || divider_response.dragged()
+            || divider_response.has_focus();
         if divider_response.dragged() {
             let delta = if horizontal {
                 divider_response.drag_delta().x
@@ -127,6 +129,52 @@ impl<'a> SplitPane<'a> {
             first = (first + delta).clamp(self.min_first, max_first);
             *self.first = first;
             ui.ctx().request_repaint();
+        }
+        if divider_response.has_focus() {
+            let (decrease, increase) = if horizontal {
+                (Key::ArrowLeft, Key::ArrowRight)
+            } else {
+                (Key::ArrowUp, Key::ArrowDown)
+            };
+            let mut delta = 0.0;
+            let (shift_decrease, shift_increase) = ui.input_mut(|input| {
+                (
+                    input.consume_key(Modifiers::SHIFT, decrease),
+                    input.consume_key(Modifiers::SHIFT, increase),
+                )
+            });
+            if shift_decrease {
+                delta -= 8.0;
+            }
+            if shift_increase {
+                delta += 8.0;
+            }
+            let (plain_decrease, plain_increase) = ui.input_mut(|input| {
+                (
+                    input.consume_key(Modifiers::NONE, decrease),
+                    input.consume_key(Modifiers::NONE, increase),
+                )
+            });
+            if plain_decrease {
+                delta -= 24.0;
+            }
+            if plain_increase {
+                delta += 24.0;
+            }
+            if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Home)) {
+                first = self.min_first;
+                *self.first = first;
+                ui.ctx().request_repaint();
+            } else if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::End)) {
+                first = max_first;
+                *self.first = first;
+                ui.ctx().request_repaint();
+            }
+            if delta != 0.0 {
+                first = (first + delta).clamp(self.min_first, max_first);
+                *self.first = first;
+                ui.ctx().request_repaint();
+            }
         }
 
         let painter = ui.painter();
@@ -141,8 +189,12 @@ impl<'a> SplitPane<'a> {
                 egui::Pos2::new(rect.right(), divider_rect.center().y),
             )
         };
-        let active_t =
-            crate::motion::ease_bool(ui.ctx(), divider_response.id.with("active"), active, 0.10);
+        let active_t = crate::motion::ease_bool(
+            ui.ctx(),
+            divider_response.id.with("active"),
+            active,
+            theme.motion.fast,
+        );
         painter.line_segment(
             [line_a, line_b],
             Stroke::new(

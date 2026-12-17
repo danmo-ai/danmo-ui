@@ -1175,6 +1175,7 @@ dependencies = [
  "danmo-ui-core",
  "danmo-ui-egui",
  "egui",
+ "egui_kittest",
  "ropey",
  "similar",
  "tree-sitter",
@@ -1209,6 +1210,7 @@ dependencies = [
 name = "danmo-markdown"
 version = "0.17.0"
 dependencies = [
+ "danmo-code-view",
  "danmo-document-core",
  "danmo-ui-core",
  "danmo-ui-egui",

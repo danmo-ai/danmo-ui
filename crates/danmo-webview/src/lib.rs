@@ -34,6 +34,9 @@ pub struct WebViewPanel {
     /// Written by the platform view's page-load handler, drained by the panel.
     loaded: LoadedUrl,
     error: Option<String>,
+    /// Last failure from injecting script into the page, shown beside the
+    /// navigation error until the next successful script run.
+    script_error: Option<String>,
     loading: bool,
     placeholder: Option<egui::Rect>,
     ipc: Arc<Mutex<Vec<String>>>,
@@ -51,6 +54,22 @@ pub struct WebViewPanel {
     /// Accent for the in-page picker, refreshed from the theme every pass.
     accent: String,
     dark: bool,
+    zoom: f64,
+    find_open: bool,
+    find_query: String,
+    find_focus: bool,
+    find_case_sensitive: bool,
+    find_current: usize,
+    find_total: usize,
+    find_result: Arc<Mutex<Option<FindResult>>>,
+    browser: Arc<Mutex<BrowserEvents>>,
+    notice: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct FindResult {
+    current: usize,
+    total: usize,
 }
 
 enum Page {
@@ -78,10 +97,30 @@ pub struct Annotation {
 }
 
 const ANNOTATE_JS: &str = include_str!("annotate.js");
+const FIND_JS: &str = include_str!("find.js");
+
+#[derive(Default)]
+struct BrowserEvents {
+    external: Vec<String>,
+    notice: Option<String>,
+}
 
 /// A theme colour as `#rrggbb`, for scripts injected into the page.
 fn hex(color: egui::Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+}
+
+fn parse_find_result(raw: &str) -> Option<FindResult> {
+    let mut value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    if let serde_json::Value::String(inner) = &value {
+        value = serde_json::from_str(inner).ok()?;
+    }
+    let total = value.get("total")?.as_u64()? as usize;
+    let index = value.get("index")?.as_i64()?;
+    Some(FindResult {
+        current: if index < 0 { 0 } else { index as usize },
+        total,
+    })
 }
 
 fn parse_pick_message(message: &str) -> Option<ElementPick> {
@@ -112,6 +151,7 @@ impl WebViewPanel {
             view: None,
             loaded: LoadedUrl::default(),
             error: None,
+            script_error: None,
             loading: !url.is_empty() && url != "about:blank",
             placeholder: None,
             ipc: Arc::new(Mutex::new(Vec::new())),
@@ -125,6 +165,16 @@ impl WebViewPanel {
             pending_send: None,
             accent: String::new(),
             dark: true,
+            zoom: 1.0,
+            find_open: false,
+            find_query: String::new(),
+            find_focus: false,
+            find_case_sensitive: false,
+            find_current: 0,
+            find_total: 0,
+            find_result: Arc::new(Mutex::new(None)),
+            browser: Arc::new(Mutex::new(BrowserEvents::default())),
+            notice: None,
         }
     }
 
@@ -148,8 +198,243 @@ impl WebViewPanel {
         &self.address
     }
 
+    /// Current page zoom factor (`1.0` is 100%).
+    pub fn zoom(&self) -> f64 {
+        self.zoom
+    }
+
+    /// Set the page zoom factor, clamped to 50%–300%.
+    pub fn set_zoom(&mut self, zoom: f64) {
+        let zoom = zoom.clamp(0.5, 3.0);
+        if (zoom - self.zoom).abs() < 1e-3 {
+            return;
+        }
+        self.zoom = zoom;
+        if let Some(view) = &self.view {
+            if let Err(error) = view.zoom(zoom) {
+                self.notice = Some(format!("页面缩放失败：{error}"));
+            }
+        }
+    }
+
     pub fn is_attached(&self) -> bool {
         self.view.is_some()
+    }
+
+    /// Open the platform print dialog for the current page.
+    pub fn print_page(&mut self) {
+        let Some(view) = &self.view else {
+            self.notice = Some("页面尚未加载，无法打印".to_owned());
+            return;
+        };
+        match view.print() {
+            Ok(()) => self.notice = Some("已打开打印对话框".to_owned()),
+            Err(error) => self.notice = Some(format!("打印页面失败：{error}")),
+        }
+    }
+
+    /// Whether the in-page find bar is open.
+    pub fn find_open(&self) -> bool {
+        self.find_open
+    }
+
+    /// The current in-page find query.
+    pub fn find_query(&self) -> &str {
+        &self.find_query
+    }
+
+    /// Whether find matching is case-sensitive.
+    pub fn find_case_sensitive(&self) -> bool {
+        self.find_case_sensitive
+    }
+
+    /// The active match (zero-based) and total matches.
+    pub fn find_position(&self) -> (usize, usize) {
+        (self.find_current, self.find_total)
+    }
+
+    /// Open the in-page find bar and focus its input.
+    pub fn open_find(&mut self) {
+        self.find_open = true;
+        self.find_focus = true;
+    }
+
+    /// Close the in-page find bar and clear page highlights.
+    pub fn close_find(&mut self) {
+        self.find_open = false;
+        self.find_query.clear();
+        self.find_focus = false;
+        self.find_current = 0;
+        self.find_total = 0;
+        if let Some(view) = &self.view {
+            let _ = view.evaluate_script("window.__danmoFind && window.__danmoFind.clear();");
+        }
+    }
+
+    fn drain_find_result(&mut self) {
+        if let Ok(mut slot) = self.find_result.lock() {
+            if let Some(result) = slot.take() {
+                self.find_current = result.current;
+                self.find_total = result.total;
+            }
+        }
+    }
+
+    fn eval_find_script(&mut self, ctx: &egui::Context, script: &str) {
+        let Some(view) = &self.view else {
+            self.find_current = 0;
+            self.find_total = 0;
+            return;
+        };
+        let slot = Arc::clone(&self.find_result);
+        let wake = ctx.clone();
+        let result = view.evaluate_script_with_callback(script, move |raw| {
+            if let Some(result) = parse_find_result(&raw) {
+                if let Ok(mut slot) = slot.lock() {
+                    *slot = Some(result);
+                }
+            }
+            wake.request_repaint();
+        });
+        match result {
+            Ok(()) => self.script_error = None,
+            Err(error) => {
+                self.script_error = Some(format!("页面脚本执行失败：{error}"));
+            }
+        }
+    }
+
+    fn run_find_query(&mut self, ctx: &egui::Context) {
+        let query = serde_json::to_string(&self.find_query).unwrap_or_else(|_| "\"\"".to_owned());
+        let case_sensitive = self.find_case_sensitive;
+        let script =
+            format!("{FIND_JS}\nwindow.__danmoFind.query({query}, false, {case_sensitive})");
+        self.eval_find_script(ctx, &script);
+    }
+
+    fn run_find_step(&mut self, ctx: &egui::Context, direction: i32) {
+        let script = format!("window.__danmoFind && window.__danmoFind.step({direction})");
+        self.eval_find_script(ctx, &script);
+    }
+
+    fn show_find_bar(&mut self, ui: &mut Ui) {
+        let theme = theme(ui.ctx());
+        let mut query = self.find_query.clone();
+        let mut changed = false;
+        let mut toggle_case = false;
+        let mut next = false;
+        let mut previous = false;
+        let mut close = false;
+        egui::Frame::new()
+            .fill(theme.palette.bg_page)
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let response = TextInput::new(&mut query)
+                        .placeholder("在页面中查找…")
+                        .accessible_name("页面内查找")
+                        .icon(Icon::Search)
+                        .width(210.0)
+                        .show(ui);
+                    if self.find_focus {
+                        response.request_focus();
+                        self.find_focus = false;
+                    }
+                    if response.changed() {
+                        changed = true;
+                    }
+                    let (enter, escape, shift) = ui.input(|input| {
+                        (
+                            input.key_pressed(egui::Key::Enter),
+                            input.key_pressed(egui::Key::Escape),
+                            input.modifiers.shift,
+                        )
+                    });
+                    if enter && response.has_focus() {
+                        if shift {
+                            previous = true;
+                        } else {
+                            next = true;
+                        }
+                    }
+                    if escape {
+                        close = true;
+                    }
+                    if !self.find_query.is_empty() {
+                        let label = if self.find_total == 0 {
+                            "无匹配".to_owned()
+                        } else {
+                            format!("{}/{}", self.find_current + 1, self.find_total)
+                        };
+                        ui.label(
+                            RichText::new(label)
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                        );
+                    }
+                    if Button::new("Aa")
+                        .size(ControlSize::Small)
+                        .selected(self.find_case_sensitive)
+                        .show(ui)
+                        .clicked()
+                    {
+                        toggle_case = true;
+                    }
+                    if IconButton::new(Icon::ChevronUp, "上一个匹配")
+                        .size(ControlSize::Small)
+                        .enabled(self.find_total > 0)
+                        .show(ui)
+                        .clicked()
+                    {
+                        previous = true;
+                    }
+                    if IconButton::new(Icon::ChevronDown, "下一个匹配")
+                        .size(ControlSize::Small)
+                        .enabled(self.find_total > 0)
+                        .show(ui)
+                        .clicked()
+                    {
+                        next = true;
+                    }
+                    if IconButton::new(Icon::Close, "关闭查找")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            });
+        if changed {
+            self.find_query = query;
+            self.find_current = 0;
+            self.find_total = 0;
+            self.run_find_query(ui.ctx());
+        }
+        if toggle_case {
+            self.find_case_sensitive = !self.find_case_sensitive;
+            self.find_current = 0;
+            self.find_total = 0;
+            if !self.find_query.is_empty() {
+                self.run_find_query(ui.ctx());
+            }
+        }
+        if next {
+            if self.find_total == 0 {
+                self.run_find_query(ui.ctx());
+            } else {
+                self.run_find_step(ui.ctx(), 1);
+            }
+        } else if previous {
+            if self.find_total == 0 {
+                self.run_find_query(ui.ctx());
+            } else {
+                self.run_find_step(ui.ctx(), -1);
+            }
+        }
+        if close {
+            self.close_find();
+        }
     }
 
     pub fn annotations(&self) -> &[Annotation] {
@@ -160,11 +445,7 @@ impl WebViewPanel {
         self.annotations.retain(|annotation| annotation.id != id);
         if self.shown_annotation == Some(id) {
             self.shown_annotation = None;
-            if let Some(view) = &self.view {
-                let _ = view.evaluate_script(
-                    "window.__danmoClearHighlight && window.__danmoClearHighlight();",
-                );
-            }
+            self.run_script("window.__danmoClearHighlight && window.__danmoClearHighlight();");
         }
     }
 
@@ -179,8 +460,20 @@ impl WebViewPanel {
             self.focus_draft = false;
         }
         self.shown_annotation = None;
-        if let Some(view) = &self.view {
-            let _ = view.evaluate_script(&self.annotate_script(picking));
+        let script = self.annotate_script(picking);
+        self.run_script(&script);
+    }
+
+    /// Inject `script` into the page, recording any failure instead of
+    /// swallowing it.
+    fn run_script(&mut self, script: &str) {
+        let result = self.view.as_ref().map(|view| view.evaluate_script(script));
+        match result {
+            Some(Ok(())) => self.script_error = None,
+            Some(Err(error)) => {
+                self.script_error = Some(format!("页面脚本执行失败：{error}"));
+            }
+            None => {}
         }
     }
 
@@ -514,9 +807,9 @@ impl WebViewPanel {
             return;
         }
         self.shown_annotation = hovered;
-        let Some(view) = &self.view else {
+        if self.view.is_none() {
             return;
-        };
+        }
         let script = hovered
             .and_then(|id| self.annotations.iter().find(|item| item.id == id))
             .and_then(|annotation| serde_json::to_string(&annotation.pick.selector).ok())
@@ -526,7 +819,7 @@ impl WebViewPanel {
             .unwrap_or_else(|| {
                 "window.__danmoClearHighlight && window.__danmoClearHighlight();".to_owned()
             });
-        let _ = view.evaluate_script(&script);
+        self.run_script(&script);
     }
 
     /// The annotation list as a prompt for the host composer.
@@ -560,6 +853,11 @@ impl WebViewPanel {
 
     /// Show the address bar and reserve the rest of `ui` for the web view.
     pub fn show(&mut self, ui: &mut Ui) {
+        self.drain_browser_events(ui.ctx());
+        self.drain_find_result();
+        if ui.input(|input| input.modifiers.command && input.key_pressed(egui::Key::F)) {
+            self.open_find();
+        }
         let theme = theme(ui.ctx());
         self.accent = hex(theme.palette.accent);
         self.dark = theme.mode.is_dark();
@@ -567,6 +865,9 @@ impl WebViewPanel {
         let mut stop = false;
         let mut copy = false;
         let mut external = false;
+        let mut toggle_find = false;
+        let mut print_page = false;
+        let mut zoom_request: Option<f64> = None;
 
         egui::Frame::new()
             .fill(theme.palette.bg_base)
@@ -605,9 +906,7 @@ impl WebViewPanel {
                         .clicked()
                     {
                         self.loading = true;
-                        if let Some(view) = &self.view {
-                            let _ = view.evaluate_script("location.reload()");
-                        }
+                        self.run_script("location.reload()");
                     }
                     if IconButton::new(Icon::Pointer, "批注元素")
                         .tooltip_above()
@@ -619,6 +918,14 @@ impl WebViewPanel {
                         .clicked()
                     {
                         self.set_picking(!self.picking);
+                    }
+                    if IconButton::new(Icon::Search, "页面内查找")
+                        .tooltip_above()
+                        .selected(self.find_open)
+                        .show(ui)
+                        .clicked()
+                    {
+                        toggle_find = true;
                     }
                     ui.add_space(4.0);
 
@@ -670,6 +977,21 @@ impl WebViewPanel {
                     {
                         go = true;
                     }
+                    MenuButton::new("页面缩放")
+                        .icon_only(true)
+                        .tooltip_above()
+                        .show(ui, |ui| {
+                            ui.label(format!("当前 {:.0}%", self.zoom * 100.0));
+                            if menu_item(ui, "放大", None, None, false).clicked() {
+                                zoom_request = Some((self.zoom + 0.1).min(3.0));
+                            }
+                            if menu_item(ui, "缩小", None, None, false).clicked() {
+                                zoom_request = Some((self.zoom - 0.1).max(0.5));
+                            }
+                            if menu_item(ui, "重置缩放", None, None, false).clicked() {
+                                zoom_request = Some(1.0);
+                            }
+                        });
                     MenuButton::new("浏览器操作")
                         .icon_only(true)
                         .tooltip_above()
@@ -689,14 +1011,33 @@ impl WebViewPanel {
                             {
                                 external = true;
                             }
+                            if menu_item(ui, "打印页面", Some(Icon::FileText), None, has_view)
+                                .clicked()
+                            {
+                                print_page = true;
+                            }
                         });
                 });
             });
 
-        if stop {
-            if let Some(view) = &self.view {
-                let _ = view.evaluate_script("window.stop()");
+        if let Some(zoom) = zoom_request {
+            self.set_zoom(zoom);
+        }
+        if toggle_find {
+            if self.find_open {
+                self.close_find();
+            } else {
+                self.open_find();
             }
+        }
+        if print_page {
+            self.print_page();
+        }
+        if self.find_open {
+            self.show_find_bar(ui);
+        }
+        if stop {
+            self.run_script("window.stop()");
             self.loading = false;
         }
         if go {
@@ -716,8 +1057,13 @@ impl WebViewPanel {
                 .open_url(egui::OpenUrl::new_tab(self.address.clone()));
         }
 
-        if let Some(error) = &self.error {
-            Notice::danger("无法打开页面").body(error.as_str()).show(ui);
+        if let Some(notice) = &self.notice {
+            Notice::info("浏览器提示").body(notice.as_str()).show(ui);
+        }
+        if let Some(error) = &self.script_error {
+            Notice::danger("页面脚本执行失败")
+                .body(error.as_str())
+                .show(ui);
         }
 
         self.drain_ipc(ui.ctx());
@@ -725,6 +1071,54 @@ impl WebViewPanel {
             ui.add_space(6.0);
             self.annotation_editor(ui);
             self.annotation_list(ui);
+        }
+
+        if let Some(error) = self.error.clone() {
+            self.placeholder = None;
+            let rect = ui.available_rect_before_wrap();
+            ui.allocate_exact_size(rect.size(), egui::Sense::hover());
+            let mut retry = false;
+            let mut open_external = false;
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::centered_and_justified(
+                        egui::Direction::TopDown,
+                    )),
+                |ui| {
+                    if EmptyState::new(Icon::Alert, "无法打开页面")
+                        .description(&error)
+                        .action("重试加载")
+                        .show(ui)
+                        .is_some_and(|response| response.clicked())
+                    {
+                        retry = true;
+                    }
+                    if address_allowed(&self.address) {
+                        ui.add_space(8.0);
+                        if Button::new("在系统浏览器中打开")
+                            .icon(Icon::ExternalLink)
+                            .variant(ButtonVariant::Secondary)
+                            .size(ControlSize::Small)
+                            .show(ui)
+                            .clicked()
+                        {
+                            open_external = true;
+                        }
+                    }
+                },
+            );
+            if retry {
+                let address = normalize_address(&self.address);
+                if !address.is_empty() && address_allowed(&address) {
+                    self.navigate(address);
+                }
+            }
+            if open_external {
+                ui.ctx()
+                    .open_url(egui::OpenUrl::new_tab(self.address.clone()));
+            }
+            return;
         }
 
         if self.address.is_empty() || self.address == "about:blank" {
@@ -781,15 +1175,13 @@ impl WebViewPanel {
             self.loading = false;
             self.record_navigation(url);
             if self.picking {
-                if let Some(view) = &self.view {
-                    let _ = view
-                        .evaluate_script(&format!("{ANNOTATE_JS};window.__danmoAnnotate(true);"));
-                }
+                self.run_script(&format!("{ANNOTATE_JS};window.__danmoAnnotate(true);"));
             }
             ctx.request_repaint();
         }
         self.drain_ipc(ctx);
-        if egui::Popup::is_any_open(ctx) {
+        self.drain_browser_events(ctx);
+        if self.error.is_some() || egui::Popup::is_any_open(ctx) {
             if let Some(view) = &self.view {
                 let _ = view.set_visible(false);
             }
@@ -803,6 +1195,14 @@ impl WebViewPanel {
             // one instead of waiting for unrelated input.
             let wake = ctx.clone();
             let wake_load = ctx.clone();
+            let browser_nav = Arc::clone(&self.browser);
+            let wake_nav = ctx.clone();
+            let browser_window = Arc::clone(&self.browser);
+            let wake_window = ctx.clone();
+            let browser_download = Arc::clone(&self.browser);
+            let wake_download = ctx.clone();
+            let browser_completed = Arc::clone(&self.browser);
+            let wake_completed = ctx.clone();
             let builder = wry::WebViewBuilder::new()
                 .with_ipc_handler(move |request| {
                     if let Ok(mut queue) = ipc.lock() {
@@ -817,6 +1217,58 @@ impl WebViewPanel {
                         }
                         wake_load.request_repaint();
                     }
+                })
+                .with_navigation_handler(move |url| {
+                    if navigation_allowed(&url) {
+                        true
+                    } else {
+                        push_browser_notice(
+                            &browser_nav,
+                            &wake_nav,
+                            format!("已拦截不支持的地址：{url}"),
+                        );
+                        false
+                    }
+                })
+                .with_new_window_req_handler(move |url, _features| {
+                    if external_open_allowed(&url) {
+                        if let Ok(mut events) = browser_window.lock() {
+                            events.external.push(url);
+                        }
+                    } else {
+                        push_browser_notice(
+                            &browser_window,
+                            &wake_window,
+                            format!("已拦截新窗口请求：{url}"),
+                        );
+                    }
+                    wake_window.request_repaint();
+                    wry::NewWindowResponse::Deny
+                })
+                .with_download_started_handler(move |url, _path| {
+                    if download_allowed(&url) {
+                        push_browser_notice(
+                            &browser_download,
+                            &wake_download,
+                            format!("开始下载：{url}"),
+                        );
+                        true
+                    } else {
+                        push_browser_notice(
+                            &browser_download,
+                            &wake_download,
+                            format!("已拦截下载：{url}"),
+                        );
+                        false
+                    }
+                })
+                .with_download_completed_handler(move |url, _path, success| {
+                    let message = if success {
+                        format!("下载完成：{url}")
+                    } else {
+                        format!("下载失败：{url}")
+                    };
+                    push_browser_notice(&browser_completed, &wake_completed, message);
                 });
             let builder = match &self.page {
                 Page::Url(url) => builder.with_url(url.clone()),
@@ -824,6 +1276,7 @@ impl WebViewPanel {
             };
             match builder.build_as_child(window) {
                 Ok(view) => {
+                    let _ = view.zoom(self.zoom);
                     self.view = Some(view);
                     self.error = None;
                 }
@@ -845,6 +1298,20 @@ impl WebViewPanel {
         let _ = view.set_visible(true);
     }
 
+    fn drain_browser_events(&mut self, ctx: &egui::Context) {
+        let (external, notice) = self
+            .browser
+            .lock()
+            .map(|mut events| (std::mem::take(&mut events.external), events.notice.take()))
+            .unwrap_or_default();
+        for url in external {
+            ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
+        if let Some(notice) = notice {
+            self.notice = Some(notice);
+        }
+    }
+
     /// Keep the address bar and history in step with a page the view loaded.
     fn record_navigation(&mut self, url: String) {
         self.address = url.clone();
@@ -861,6 +1328,10 @@ impl WebViewPanel {
         self.page = Page::Url(url.clone());
         self.loading = true;
         self.error = None;
+        self.script_error = None;
+        self.notice = None;
+        self.find_current = 0;
+        self.find_total = 0;
         self.picking = false;
         self.picked = None;
         if self.history.last() != Some(&url) {
@@ -884,7 +1355,9 @@ impl WebViewPanel {
             self.address = url.clone();
             self.loading = true;
             if let Some(view) = &self.view {
-                let _ = view.load_url(&url);
+                if let Err(error) = view.load_url(&url) {
+                    self.error = Some(format!("无法加载 {url}：{error}"));
+                }
             }
         }
     }
@@ -897,7 +1370,9 @@ impl WebViewPanel {
         self.address = url.clone();
         self.loading = true;
         if let Some(view) = &self.view {
-            let _ = view.load_url(&url);
+            if let Err(error) = view.load_url(&url) {
+                self.error = Some(format!("无法加载 {url}：{error}"));
+            }
         }
     }
 
@@ -905,6 +1380,32 @@ impl WebViewPanel {
     pub fn placeholder_rect(&self) -> Option<egui::Rect> {
         self.placeholder
     }
+}
+
+fn push_browser_notice(events: &Arc<Mutex<BrowserEvents>>, wake: &egui::Context, message: String) {
+    if let Ok(mut guard) = events.lock() {
+        guard.notice = Some(message);
+    }
+    wake.request_repaint();
+}
+
+/// Whether an in-page navigation may stay inside the embedded view.
+pub fn navigation_allowed(url: &str) -> bool {
+    address_allowed(url)
+}
+
+/// Whether a new-window request should be handed to the system browser.
+pub fn external_open_allowed(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    address_allowed(url)
+        && (lower.starts_with("http://")
+            || lower.starts_with("https://")
+            || lower.starts_with("mailto:"))
+}
+
+/// Whether a download request may proceed.
+pub fn download_allowed(url: &str) -> bool {
+    address_allowed(url)
 }
 
 /// An address as the web view takes it: a bare host gets `https://`, a file path
@@ -934,7 +1435,145 @@ pub fn normalize_address(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn annotate_script_passes_node_tests() {
+        let path =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/annotate.test.mjs");
+        let Ok(status) = std::process::Command::new("node")
+            .arg("--test")
+            .arg(&path)
+            .status()
+        else {
+            return;
+        };
+        assert!(status.success(), "annotate.js node tests failed");
+    }
+
     use super::*;
+
+    #[test]
+    fn find_script_passes_node_tests() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/find.test.mjs");
+        let Ok(status) = std::process::Command::new("node")
+            .arg("--test")
+            .arg(&path)
+            .status()
+        else {
+            return;
+        };
+        assert!(status.success(), "find.js node tests failed");
+    }
+
+    #[test]
+    fn print_without_view_reports_a_notice() {
+        let mut panel = WebViewPanel::new("https://a.dev");
+        panel.print_page();
+        assert!(panel
+            .notice
+            .as_deref()
+            .is_some_and(|notice| notice.contains("尚未加载")));
+    }
+
+    #[test]
+    fn parses_find_results() {
+        let result = parse_find_result(r#"{"index":1,"total":4}"#).expect("result");
+        assert_eq!(
+            result,
+            FindResult {
+                current: 1,
+                total: 4
+            }
+        );
+        let none = parse_find_result(r#"{"index":-1,"total":0}"#).expect("empty");
+        assert_eq!(
+            none,
+            FindResult {
+                current: 0,
+                total: 0
+            }
+        );
+        assert!(parse_find_result("not-json").is_none());
+    }
+
+    #[test]
+    fn find_bar_opens_types_and_closes() {
+        use egui::{Key, Modifiers, Role};
+        use egui_kittest::kittest::Queryable;
+        use egui_kittest::Harness;
+        let mut installed = false;
+        let panel = WebViewPanel::new("https://a.dev");
+        let mut harness = Harness::builder().with_size([760.0, 560.0]).build_ui_state(
+            move |ui, panel: &mut WebViewPanel| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                panel.show(ui);
+            },
+            panel,
+        );
+        harness.run_steps(2);
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
+        harness.run_steps(2);
+        assert!(harness.state().find_open());
+        harness
+            .get_by_role_and_label(Role::TextInput, "页面内查找")
+            .click();
+        harness.run_steps(1);
+        harness
+            .get_by_role_and_label(Role::TextInput, "页面内查找")
+            .type_text("hello");
+        harness.run_steps(2);
+        assert_eq!(harness.state().find_query(), "hello");
+        harness.get_by_label("Aa").click();
+        harness.run_steps(2);
+        assert!(harness.state().find_case_sensitive());
+        harness.get_by_label("关闭查找").click();
+        harness.run_steps(2);
+        assert!(!harness.state().find_open());
+        assert_eq!(harness.state().find_query(), "");
+    }
+
+    #[test]
+    fn zoom_is_clamped_and_tracked() {
+        let mut panel = WebViewPanel::new("https://a.dev");
+        assert_eq!(panel.zoom(), 1.0);
+        panel.set_zoom(1.5);
+        assert_eq!(panel.zoom(), 1.5);
+        panel.set_zoom(10.0);
+        assert_eq!(panel.zoom(), 3.0);
+        panel.set_zoom(0.1);
+        assert_eq!(panel.zoom(), 0.5);
+    }
+
+    #[test]
+    fn zoom_menu_updates_page_zoom() {
+        use egui_kittest::kittest::Queryable;
+        use egui_kittest::Harness;
+        let mut installed = false;
+        let panel = WebViewPanel::new("https://a.dev");
+        let mut harness = Harness::builder().with_size([640.0, 560.0]).build_ui_state(
+            move |ui, panel: &mut WebViewPanel| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                panel.show(ui);
+            },
+            panel,
+        );
+        harness.run_steps(2);
+        harness.get_by_label("页面缩放").click();
+        harness.run_steps(2);
+        harness.get_by_label("放大").click();
+        harness.run_steps(2);
+        assert!((harness.state().zoom() - 1.1).abs() < 1e-6);
+        harness.get_by_label("页面缩放").click();
+        harness.run_steps(2);
+        harness.get_by_label("重置缩放").click();
+        harness.run_steps(2);
+        assert!((harness.state().zoom() - 1.0).abs() < 1e-6);
+    }
 
     #[test]
     fn addresses_get_a_scheme() {
@@ -1222,5 +1861,104 @@ mod tests {
                 .is_some_and(|prompt| prompt.contains("把按钮文案改成「开始使用」")),
             "send request carries the notes: {prompt:?}"
         );
+    }
+
+    #[test]
+    fn browser_policies_block_dangerous_schemes() {
+        assert!(navigation_allowed("https://a.dev/page"));
+        assert!(navigation_allowed("file:///tmp/a.html"));
+        assert!(!navigation_allowed("javascript:alert(1)"));
+        assert!(external_open_allowed("https://a.dev"));
+        assert!(external_open_allowed("mailto:hi@a.dev"));
+        assert!(!external_open_allowed("file:///tmp/a.html"));
+        assert!(!external_open_allowed("javascript:alert(1)"));
+        assert!(download_allowed("https://a.dev/file.zip"));
+        assert!(!download_allowed("vbscript:msgbox(1)"));
+    }
+
+    #[test]
+    fn external_requests_and_notices_are_drained() {
+        use egui_kittest::kittest::Queryable;
+        use egui_kittest::Harness;
+        let panel = WebViewPanel::new("https://a.dev");
+        let browser = Arc::clone(&panel.browser);
+        let mut installed = false;
+        let mut harness = Harness::builder().with_size([640.0, 620.0]).build_ui_state(
+            move |ui, panel: &mut WebViewPanel| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                panel.show(ui);
+            },
+            panel,
+        );
+        harness.run_steps(2);
+        {
+            let mut events = browser.lock().unwrap();
+            events.external.push("https://b.dev/docs".to_owned());
+            events.notice = Some("开始下载：https://a.dev/file.zip".to_owned());
+        }
+        harness.step();
+        assert!(
+            harness
+                .query_all_by_label_contains("开始下载：https://a.dev/file.zip")
+                .next()
+                .is_some(),
+            "download notice is shown"
+        );
+        let opened = harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|command| match command {
+                egui::OutputCommand::OpenUrl(open) => Some((open.url.clone(), open.new_tab)),
+                _ => None,
+            });
+        assert_eq!(opened, Some(("https://b.dev/docs".to_owned(), true)));
+    }
+
+    #[test]
+    fn failure_page_offers_retry_and_external_open() {
+        use egui_kittest::kittest::Queryable;
+        use egui_kittest::Harness;
+        let mut panel = WebViewPanel::new("https://a.dev");
+        panel.error = Some("连接超时".to_owned());
+        let mut installed = false;
+        let mut harness = Harness::builder().with_size([640.0, 560.0]).build_ui_state(
+            move |ui, panel: &mut WebViewPanel| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                panel.show(ui);
+            },
+            panel,
+        );
+        harness.run_steps(2);
+        assert!(harness
+            .query_all_by_label_contains("无法打开页面")
+            .next()
+            .is_some());
+        assert!(harness
+            .query_all_by_label_contains("连接超时")
+            .next()
+            .is_some());
+        harness.get_by_label("在系统浏览器中打开").click();
+        harness.step();
+        let opened = harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|command| match command {
+                egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+                _ => None,
+            });
+        assert_eq!(opened.as_deref(), Some("https://a.dev"));
+        harness.get_by_label("重试加载").click();
+        harness.step();
+        assert!(harness.state().error().is_none());
     }
 }

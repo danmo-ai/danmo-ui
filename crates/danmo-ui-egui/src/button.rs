@@ -172,7 +172,11 @@ impl<'a> Button<'a> {
 
         // Colors are resolved after allocation; lay text out with the final ink.
         let base = button_base(&theme, self.variant, self.selected);
-        let text_color = if enabled { base.text } else { dim(base.text) };
+        let text_color = if enabled {
+            base.text
+        } else {
+            paint::dim(base.text)
+        };
 
         let galley = if self.label.is_empty() {
             None
@@ -225,12 +229,22 @@ impl<'a> Button<'a> {
         let hovered = enabled && enabled_response.hovered();
         let pressed = enabled && enabled_response.is_pointer_button_down_on();
         let hover_t = if enabled {
-            motion::hover(ui.ctx(), enabled_response.id.with("hover"), hovered)
+            motion::hover(
+                ui.ctx(),
+                enabled_response.id.with("hover"),
+                hovered,
+                theme.motion.hover,
+            )
         } else {
             0.0
         };
         let press_t = if enabled {
-            motion::press(ui.ctx(), enabled_response.id.with("press"), pressed)
+            motion::press(
+                ui.ctx(),
+                enabled_response.id.with("press"),
+                pressed,
+                theme.motion.press,
+            )
         } else {
             0.0
         };
@@ -305,7 +319,7 @@ impl<'a> Button<'a> {
             );
             let on_accent = self.variant == ButtonVariant::Primary && enabled;
             let chip_fill = if on_accent {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 34)
+                palette.contrast_chip
             } else {
                 palette.surface_inset
             };
@@ -325,10 +339,6 @@ impl<'a> Button<'a> {
                 galley,
                 chip_text,
             );
-        }
-
-        if enabled_response.has_focus() {
-            ui.ctx().request_repaint();
         }
 
         let mut response = enabled_response;
@@ -436,12 +446,22 @@ impl<'a> IconButton<'a> {
         let hovered = enabled && response.hovered();
         let pressed = enabled && response.is_pointer_button_down_on();
         let hover_t = if enabled {
-            motion::hover(ui.ctx(), response.id.with("hover"), hovered)
+            motion::hover(
+                ui.ctx(),
+                response.id.with("hover"),
+                hovered,
+                theme.motion.hover,
+            )
         } else {
             0.0
         };
         let press_t = if enabled {
-            motion::press(ui.ctx(), response.id.with("press"), pressed)
+            motion::press(
+                ui.ctx(),
+                response.id.with("press"),
+                pressed,
+                theme.motion.press,
+            )
         } else {
             0.0
         };
@@ -470,7 +490,7 @@ impl<'a> IconButton<'a> {
         self.icon.paint(
             ui.painter(),
             egui::Rect::from_center_size(rect.center(), Vec2::splat(icon_size)),
-            if enabled { ink } else { dim(ink) },
+            if enabled { ink } else { paint::dim(ink) },
         );
 
         let mut response = response;
@@ -588,7 +608,7 @@ fn paint_surface(
 ) {
     let base = button_base(theme, variant, selected);
     let palette = &theme.palette;
-    let dim_fill = |color: Color32| if enabled { color } else { dim(color) };
+    let dim_fill = |color: Color32| if enabled { color } else { paint::dim(color) };
     if base.shadow && enabled {
         paint::near_shadow(painter, rect, radius, theme);
     }
@@ -618,7 +638,7 @@ fn paint_surface(
                 if enabled {
                     stroke.color
                 } else {
-                    dim(stroke.color)
+                    paint::dim(stroke.color)
                 },
             ),
             StrokeKind::Inside,
@@ -627,9 +647,4 @@ fn paint_surface(
     if base.lit_top && enabled {
         paint::lit_top(painter, rect, radius, palette.elevation_lit);
     }
-}
-
-/// A disabled control is the whole button at 50% opacity (button-v2).
-fn dim(color: Color32) -> Color32 {
-    color.gamma_multiply(0.5)
 }

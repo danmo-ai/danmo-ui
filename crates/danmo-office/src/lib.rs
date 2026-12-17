@@ -45,7 +45,9 @@ pub use render::{
 pub use danmo_pdf::{PageText, PdfDocument, PdfError, RenderedPage};
 pub use danmo_sheet::{CellValue, Sheet, SheetError, Workbook};
 pub use danmo_slides::{Presentation, ShapeClip, ShapeSummary, Slide, SlidesError, StoryFace};
-pub use danmo_word::{WordBlock, WordDocument, WordError, WordParagraphInfo, WordRun};
+pub use danmo_word::{
+    WordBlock, WordDocument, WordError, WordParagraphInfo, WordRun, WordRunFormat,
+};
 
 // Formatting types the editing methods take, re-exported so hosts need only
 // this crate.

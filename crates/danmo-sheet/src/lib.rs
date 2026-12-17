@@ -7,12 +7,14 @@
 
 use std::collections::BTreeMap;
 
-use egui::{Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
+use egui::text::LayoutJob;
+use egui::{Color32, CornerRadius, RichText, Sense, Stroke, TextFormat, Vec2};
 
 use betteroffice_xlsx::{
     BorderLineStyle, BorderPatch, BorderPreset, CalculationOptions, CellRange,
-    CellRef as EngineCellRef, HorizontalAlignment, NumberFormatMutation, Op, SheetId, StylePatch,
-    XlsxAnchor, XlsxExportOptions, XlsxExportValue,
+    CellRef as EngineCellRef, DifferentialFormat, HorizontalAlignment, Hyperlink,
+    NumberFormatMutation, Op, SheetId, StylePatch, TextWrapping, VerticalAlignment, XlsxAnchor,
+    XlsxExportOptions, XlsxExportValue,
 };
 
 use danmo_document_core::{
@@ -20,9 +22,11 @@ use danmo_document_core::{
 };
 use danmo_ui_core::{Icon, TextRole, Theme};
 use danmo_ui_egui::{
-    menu_item, ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle, theme, MenuButton,
-    TabItem, Tabs,
+    menu_item, ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle, theme, Button,
+    ControlSize, IconButton, MenuButton, TabItem, Tabs, TextInput,
 };
+
+type ReplacementBatch = (usize, Vec<(u32, u32, String)>);
 
 const ROW_HEADER: f32 = 48.0;
 const COL_HEADER: f32 = 26.0;
@@ -40,6 +44,91 @@ impl std::fmt::Display for SheetError {
 }
 
 impl std::error::Error for SheetError {}
+
+/// Direction for filling a selected range from its first row or column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FillDirection {
+    Down,
+    Right,
+}
+
+/// Sort direction for a range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortOrder {
+    Ascending,
+    Descending,
+}
+
+fn sort_rank(value: &CellValue) -> u8 {
+    match value {
+        CellValue::Number(_) => 0,
+        CellValue::Formula {
+            cached: Some(_), ..
+        } => 0,
+        CellValue::Text(_) => 1,
+        CellValue::Formula { cached: None, .. } => 1,
+        CellValue::Bool(_) => 2,
+        CellValue::Empty => 3,
+    }
+}
+
+fn sort_number(value: &CellValue) -> Option<f64> {
+    match value {
+        CellValue::Number(number) => Some(*number),
+        CellValue::Formula {
+            cached: Some(number),
+            ..
+        } => Some(*number),
+        _ => None,
+    }
+}
+
+fn sort_text(value: &CellValue) -> Option<&str> {
+    match value {
+        CellValue::Text(text) => Some(text),
+        CellValue::Formula {
+            formula,
+            cached: None,
+        } => Some(formula),
+        _ => None,
+    }
+}
+
+fn compare_sort_values(
+    left: &CellValue,
+    right: &CellValue,
+    order: SortOrder,
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let left_rank = sort_rank(left);
+    let right_rank = sort_rank(right);
+    if left_rank == 3 || right_rank == 3 {
+        return left_rank.cmp(&right_rank);
+    }
+    let ascending = match left_rank.cmp(&right_rank) {
+        Ordering::Equal => match left_rank {
+            0 => sort_number(left)
+                .unwrap_or(0.0)
+                .total_cmp(&sort_number(right).unwrap_or(0.0)),
+            1 => {
+                let a = sort_text(left).unwrap_or_default();
+                let b = sort_text(right).unwrap_or_default();
+                a.to_lowercase()
+                    .cmp(&b.to_lowercase())
+                    .then_with(|| a.cmp(b))
+            }
+            _ => match (left, right) {
+                (CellValue::Bool(a), CellValue::Bool(b)) => a.cmp(b),
+                _ => Ordering::Equal,
+            },
+        },
+        other => other,
+    };
+    match order {
+        SortOrder::Ascending => ascending,
+        SortOrder::Descending => ascending.reverse(),
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CellValue {
@@ -92,12 +181,108 @@ fn format_number(value: f64) -> String {
     }
 }
 
+/// Resolved visual formatting for one cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CellVisualStyle {
+    pub bold: bool,
+    pub italic: bool,
+    pub strikethrough: bool,
+    pub font_size: Option<f32>,
+    pub text_color: Option<Color32>,
+    pub fill: Option<Color32>,
+    pub align: Option<HorizontalAlignment>,
+    pub valign: Option<VerticalAlignment>,
+    pub wrap: bool,
+}
+
+/// Operators accepted by a cell-value conditional format rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConditionalOperator {
+    GreaterThan,
+    LessThan,
+    GreaterThanOrEqual,
+    LessThanOrEqual,
+    Equal,
+    NotEqual,
+    Between,
+}
+
+impl ConditionalOperator {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::GreaterThan => "greaterThan",
+            Self::LessThan => "lessThan",
+            Self::GreaterThanOrEqual => "greaterThanOrEqual",
+            Self::LessThanOrEqual => "lessThanOrEqual",
+            Self::Equal => "equal",
+            Self::NotEqual => "notEqual",
+            Self::Between => "between",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::GreaterThan => "大于",
+            Self::LessThan => "小于",
+            Self::GreaterThanOrEqual => "大于等于",
+            Self::LessThanOrEqual => "小于等于",
+            Self::Equal => "等于",
+            Self::NotEqual => "不等于",
+            Self::Between => "介于",
+        }
+    }
+
+    pub fn needs_two_values(self) -> bool {
+        matches!(self, Self::Between)
+    }
+}
+
+/// A conditional format rule loaded from the workbook model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SheetConditionalFormat {
+    pub id: String,
+    pub top: u32,
+    pub left: u32,
+    pub bottom: u32,
+    pub right: u32,
+    pub operator: String,
+    pub formulas: Vec<String>,
+    pub priority: u32,
+    pub fill: Option<Color32>,
+    pub text_color: Option<Color32>,
+    pub bold: bool,
+}
+
+impl SheetConditionalFormat {
+    pub fn contains(&self, row: u32, col: u32) -> bool {
+        row >= self.top && row <= self.bottom && col >= self.left && col <= self.right
+    }
+}
+
+/// A hyperlink attached to a cell or range on a sheet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SheetHyperlink {
+    pub top: u32,
+    pub left: u32,
+    pub bottom: u32,
+    pub right: u32,
+    pub target: String,
+    pub tooltip: Option<String>,
+}
+
+impl SheetHyperlink {
+    pub fn contains(&self, row: u32, col: u32) -> bool {
+        row >= self.top && row <= self.bottom && col >= self.left && col <= self.right
+    }
+}
+
 /// A sheet's cells and the geometry the engine gave them.
 #[derive(Clone, Debug, Default)]
 pub struct Sheet {
     pub name: String,
     pub index: u32,
     rows: BTreeMap<u32, BTreeMap<u32, CellValue>>,
+    styles: BTreeMap<(u32, u32), CellVisualStyle>,
     /// The engine's formatting of each value, e.g. a date or a percentage.
     text: BTreeMap<u32, BTreeMap<u32, String>>,
     /// Used bounds, exclusive.
@@ -108,6 +293,10 @@ pub struct Sheet {
     /// Rows and columns pinned by the sheet's freeze pane.
     pub frozen_rows: u32,
     pub frozen_cols: u32,
+    /// Hyperlinks attached to cells on this sheet.
+    pub hyperlinks: Vec<SheetHyperlink>,
+    /// Conditional formatting rules loaded from the workbook model.
+    pub conditional_formats: Vec<SheetConditionalFormat>,
 }
 
 impl Sheet {
@@ -118,7 +307,94 @@ impl Sheet {
             .unwrap_or(&CellValue::Empty)
     }
 
-    /// What the engine would show for the cell, before clipping.
+    /// What the engine would show for the cell, before clipping. Conditional
+    /// formatting rules overlay the stored style, highest priority first.
+    pub fn cell_style(&self, row: u32, col: u32) -> CellVisualStyle {
+        let mut style = self.styles.get(&(row, col)).copied().unwrap_or_default();
+        if let Some(rule) = self.matching_conditional_format(row, col) {
+            if let Some(fill) = rule.fill {
+                style.fill = Some(fill);
+            }
+            if let Some(color) = rule.text_color {
+                style.text_color = Some(color);
+            }
+            if rule.bold {
+                style.bold = true;
+            }
+        }
+        style
+    }
+
+    /// The highest-priority conditional format matching a cell, if any.
+    pub fn matching_conditional_format(
+        &self,
+        row: u32,
+        col: u32,
+    ) -> Option<&SheetConditionalFormat> {
+        self.conditional_formats
+            .iter()
+            .filter(|rule| rule.contains(row, col) && self.conditional_matches(rule, row, col))
+            .min_by_key(|rule| rule.priority)
+    }
+
+    fn conditional_matches(&self, rule: &SheetConditionalFormat, row: u32, col: u32) -> bool {
+        let number = self.cell_number(row, col);
+        let first = rule.formulas.first().map(|value| value.trim());
+        let second = rule.formulas.get(1).map(|value| value.trim());
+        let formula_number = |text: Option<&str>| text.and_then(|text| text.parse::<f64>().ok());
+        match rule.operator.as_str() {
+            "greaterThan" => match (number, formula_number(first)) {
+                (Some(cell), Some(bound)) => cell > bound,
+                _ => false,
+            },
+            "lessThan" => match (number, formula_number(first)) {
+                (Some(cell), Some(bound)) => cell < bound,
+                _ => false,
+            },
+            "greaterThanOrEqual" => match (number, formula_number(first)) {
+                (Some(cell), Some(bound)) => cell >= bound,
+                _ => false,
+            },
+            "lessThanOrEqual" => match (number, formula_number(first)) {
+                (Some(cell), Some(bound)) => cell <= bound,
+                _ => false,
+            },
+            "between" => match (number, formula_number(first), formula_number(second)) {
+                (Some(cell), Some(low), Some(high)) => {
+                    cell >= low.min(high) && cell <= low.max(high)
+                }
+                _ => false,
+            },
+            "equal" | "notEqual" => {
+                let equal = match (number, formula_number(first)) {
+                    (Some(cell), Some(bound)) => (cell - bound).abs() < 1e-9,
+                    _ => {
+                        let text = self.cell_text(row, col);
+                        let target = first.unwrap_or_default().trim_matches('"');
+                        text.eq_ignore_ascii_case(target)
+                    }
+                };
+                if rule.operator == "equal" {
+                    equal
+                } else {
+                    !equal
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn cell_number(&self, row: u32, col: u32) -> Option<f64> {
+        match self.cell(row, col) {
+            CellValue::Number(value) => Some(*value),
+            CellValue::Formula {
+                cached: Some(value),
+                ..
+            } => Some(*value),
+            _ => None,
+        }
+    }
+
     pub fn cell_text(&self, row: u32, col: u32) -> String {
         self.text
             .get(&row)
@@ -140,6 +416,11 @@ impl Sheet {
     }
 
     /// The merged span containing the cell, when it is one.
+    /// The hyperlink covering a cell, when there is one.
+    pub fn hyperlink_at(&self, row: u32, col: u32) -> Option<&SheetHyperlink> {
+        self.hyperlinks.iter().find(|link| link.contains(row, col))
+    }
+
     pub fn merge_at(&self, row: u32, col: u32) -> Option<(u32, u32, u32, u32)> {
         self.merges
             .iter()
@@ -170,6 +451,7 @@ pub struct Workbook {
     pub title: String,
     engine: betteroffice_xlsx::Workbook,
     dirty: bool,
+    format_clip: Option<betteroffice_xlsx::CapturedFormat>,
 }
 
 impl Workbook {
@@ -182,6 +464,7 @@ impl Workbook {
             title: String::new(),
             engine,
             dirty: false,
+            format_clip: None,
         };
         workbook.reload()?;
         workbook.title = workbook
@@ -221,6 +504,7 @@ impl Workbook {
                     .collect(),
                 ..Default::default()
             };
+            let mut styles: BTreeMap<(u32, u32), CellVisualStyle> = BTreeMap::new();
             for cell in &exported.cells {
                 let a1 = match &cell.anchor {
                     XlsxAnchor::Cell { a1, .. } => a1.as_str(),
@@ -239,12 +523,77 @@ impl Workbook {
                     .entry(row)
                     .or_default()
                     .insert(col, cell.display_text.clone());
+                if let Ok(formatting) = self.engine.selection_formatting(
+                    SheetId(index as u32),
+                    CellRange::new(EngineCellRef::new(row, col), EngineCellRef::new(row, col)),
+                ) {
+                    let visual = cell_visual_style(&formatting);
+                    if visual != CellVisualStyle::default() {
+                        styles.insert((row, col), visual);
+                    }
+                }
                 sheet.max_row = sheet.max_row.max(row + 1);
                 sheet.max_col = sheet.max_col.max(col + 1);
             }
+            sheet.styles = styles;
             if let Ok(info) = self.engine.sheet_info_for(SheetId(index as u32)) {
                 sheet.frozen_rows = info.frozen_rows;
                 sheet.frozen_cols = info.frozen_cols;
+            }
+            for link in &exported.hyperlinks {
+                let range = match &link.anchor {
+                    XlsxAnchor::Cell { a1, .. } => {
+                        parse_cell_ref(a1).map(|(row, col)| (row, col, row, col))
+                    }
+                    XlsxAnchor::Range { a1, .. } => parse_range(a1),
+                    _ => None,
+                };
+                let Some((top, left, bottom, right)) = range else {
+                    continue;
+                };
+                let Some(target) = link
+                    .external_target
+                    .clone()
+                    .or_else(|| link.location.clone().map(|location| format!("#{location}")))
+                else {
+                    continue;
+                };
+                sheet.hyperlinks.push(SheetHyperlink {
+                    top,
+                    left,
+                    bottom,
+                    right,
+                    target,
+                    tooltip: link.tooltip.clone(),
+                });
+            }
+            if let Some(model_sheet) = self.engine.model().sheets.get(index) {
+                for group in &model_sheet.conditional_formats {
+                    let Some((top, left, bottom, right)) = parse_range(&group.sqref) else {
+                        continue;
+                    };
+                    for rule in &group.rules {
+                        if rule.rule_type != "cellIs" {
+                            continue;
+                        }
+                        let Some(operator) = rule.operator.clone() else {
+                            continue;
+                        };
+                        sheet.conditional_formats.push(SheetConditionalFormat {
+                            id: rule.id.clone(),
+                            top,
+                            left,
+                            bottom,
+                            right,
+                            operator,
+                            formulas: rule.formulas.clone(),
+                            priority: rule.priority,
+                            fill: rule.format.fill.as_deref().and_then(parse_hex_color),
+                            text_color: rule.format.font_color.as_deref().and_then(parse_hex_color),
+                            bold: rule.format.bold.unwrap_or(false),
+                        });
+                    }
+                }
             }
             sheets.push(sheet);
         }
@@ -615,6 +964,518 @@ impl Workbook {
         }])
     }
 
+    /// Set a row's height in points, or `None` to restore the default.
+    pub fn set_row_height(
+        &mut self,
+        sheet: usize,
+        row: u32,
+        height: Option<f64>,
+    ) -> Result<(), SheetError> {
+        if let Some(height) = height {
+            if !height.is_finite() || height <= 0.0 || height > 500.0 {
+                return Err(SheetError("行高超出范围".to_owned()));
+            }
+        }
+        self.apply(vec![Op::SetRowHeight {
+            sheet: SheetId(sheet as u32),
+            row,
+            height,
+        }])
+    }
+
+    /// Estimate column widths from the longest displayed text in each column,
+    /// applying all selected columns as one undoable engine edit.
+    pub fn autofit_columns(
+        &mut self,
+        sheet: usize,
+        left: u32,
+        right: u32,
+    ) -> Result<(), SheetError> {
+        if right < left {
+            return Err(SheetError("列范围无效".to_owned()));
+        }
+        let Some(data) = self.sheets.get(sheet) else {
+            return Err(SheetError("工作表不存在".to_owned()));
+        };
+        let rows = data.max_row.max(MIN_GRID_ROWS);
+        let mut ops = Vec::new();
+        for col in left..=right {
+            let mut max_width = 0usize;
+            for row in 0..rows {
+                let text = data.cell_text(row, col);
+                let width: usize = text
+                    .chars()
+                    .map(|ch| if ch.is_ascii() { 1 } else { 2 })
+                    .sum();
+                max_width = max_width.max(width);
+            }
+            let width = (max_width as f64 * 0.95 + 2.0).clamp(8.0, 80.0);
+            ops.push(Op::SetColWidth {
+                sheet: SheetId(sheet as u32),
+                col,
+                width: Some(width),
+            });
+        }
+        self.apply(ops)
+    }
+
+    /// Set a column's width in character units, or `None` to restore the default.
+    pub fn set_column_width(
+        &mut self,
+        sheet: usize,
+        col: u32,
+        width: Option<f64>,
+    ) -> Result<(), SheetError> {
+        if let Some(width) = width {
+            if !width.is_finite() || width <= 0.0 || width > 255.0 {
+                return Err(SheetError("列宽超出范围".to_owned()));
+            }
+        }
+        self.apply(vec![Op::SetColWidth {
+            sheet: SheetId(sheet as u32),
+            col,
+            width,
+        }])
+    }
+
+    /// Copy the selection's first row down or first column right over the
+    /// rest of the selection, translating relative formulas (one undo step).
+    pub fn fill_selection(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+        direction: FillDirection,
+    ) -> Result<(), SheetError> {
+        let (source, destination) = match direction {
+            FillDirection::Down => {
+                if bottom <= top {
+                    return Err(SheetError("请选择包含源行与下方目标行的区域".to_owned()));
+                }
+                (
+                    Self::range(top, left, top, right),
+                    Self::range(top, left, bottom, right),
+                )
+            }
+            FillDirection::Right => {
+                if right <= left {
+                    return Err(SheetError("请选择包含源列与右侧目标列的区域".to_owned()));
+                }
+                (
+                    Self::range(top, left, bottom, left),
+                    Self::range(top, left, bottom, right),
+                )
+            }
+        };
+        self.engine
+            .fill_range(
+                SheetId(sheet as u32),
+                source,
+                destination,
+                CalculationOptions::default(),
+            )
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    /// Sort rows `top..=bottom` by `key_col` within `left..=right`,
+    /// moving each row's values, formulas (translating relative references),
+    /// styles and blanks as one engine edit. Blanks stay last in both orders.
+    /// Merged cells, hyperlinks and array formulas in the range are refused
+    /// instead of being silently damaged.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sort_range(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+        key_col: u32,
+        order: SortOrder,
+    ) -> Result<(), SheetError> {
+        if top >= bottom {
+            return Err(SheetError("排序区域至少需要两行".to_owned()));
+        }
+        if left > right || key_col < left || key_col > right {
+            return Err(SheetError("排序列必须位于所选区域内".to_owned()));
+        }
+        let sheet_id = SheetId(sheet as u32);
+        let range = Self::range(top, left, bottom, right);
+        let (rows_states, order_rows) = {
+            let model_sheet = self
+                .engine
+                .model()
+                .sheet(sheet_id)
+                .ok_or_else(|| SheetError("工作表不存在".to_owned()))?;
+            if model_sheet
+                .merges
+                .iter()
+                .any(|merge| merge.overlaps(&range))
+            {
+                return Err(SheetError("排序区域包含合并单元格".to_owned()));
+            }
+            if model_sheet
+                .hyperlinks
+                .iter()
+                .any(|link| link.range.overlaps(&range))
+            {
+                return Err(SheetError("排序区域包含超链接".to_owned()));
+            }
+            if model_sheet
+                .array_formulas()
+                .any(|(_, spill)| spill.overlaps(&range))
+            {
+                return Err(SheetError("排序区域包含数组公式".to_owned()));
+            }
+            let cached_sheet = self
+                .sheets
+                .get(sheet)
+                .ok_or_else(|| SheetError("工作表不存在".to_owned()))?;
+            let row_count = (bottom - top + 1) as usize;
+            let mut indices: Vec<usize> = (0..row_count).collect();
+            let keys: Vec<CellValue> = indices
+                .iter()
+                .map(|offset| cached_sheet.cell(top + *offset as u32, key_col).clone())
+                .collect();
+            indices.sort_by(|&a, &b| {
+                compare_sort_values(&keys[a], &keys[b], order).then_with(|| a.cmp(&b))
+            });
+            let sorted_rows: Vec<usize> = indices.clone();
+            let mut states: Vec<((u32, u32), betteroffice_xlsx::CellState)> = Vec::new();
+            for (dest_offset, &source_offset) in indices.iter().enumerate() {
+                let dest_row = top + dest_offset as u32;
+                let source_row = top + source_offset as u32;
+                for col in left..=right {
+                    let dest_at = EngineCellRef::new(dest_row, col);
+                    let source_at = EngineCellRef::new(source_row, col);
+                    let desired = match model_sheet.cell(source_at) {
+                        Some(cell) => {
+                            let mut state = betteroffice_xlsx::CellState::from(cell);
+                            if let Some(formula) = &cell.formula {
+                                state.formula = Some(
+                                    betteroffice_xlsx::translate_formula(
+                                        formula, source_at, dest_at,
+                                    )
+                                    .map_err(|error| {
+                                        SheetError(format!("无法翻译公式：{error}"))
+                                    })?,
+                                );
+                            }
+                            state
+                        }
+                        None => betteroffice_xlsx::CellState::default(),
+                    };
+                    let current = model_sheet
+                        .cell(dest_at)
+                        .map(betteroffice_xlsx::CellState::from)
+                        .unwrap_or_default();
+                    if desired != current {
+                        states.push(((dest_row, col), desired));
+                    }
+                }
+            }
+            (states, sorted_rows)
+        };
+        if order_rows.iter().enumerate().all(|(i, row)| i == *row) {
+            return Ok(());
+        }
+        let ops = rows_states
+            .into_iter()
+            .map(|((row, col), cell)| Op::SetCell {
+                sheet: sheet_id,
+                at: EngineCellRef::new(row, col),
+                cell,
+            })
+            .collect();
+        self.apply(ops)
+    }
+
+    /// Capture the formatting of a rectangle for the format painter.
+    pub fn copy_format(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+    ) -> Result<(), SheetError> {
+        let captured = self
+            .engine
+            .capture_format(SheetId(sheet as u32), Self::range(top, left, bottom, right))
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.format_clip = Some(captured);
+        Ok(())
+    }
+
+    /// Apply the captured formatting to a rectangle, tiling as needed.
+    pub fn apply_copied_format(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+    ) -> Result<(), SheetError> {
+        let Some(format) = self.format_clip.clone() else {
+            return Err(SheetError("请先复制单元格格式".to_owned()));
+        };
+        self.engine
+            .apply_format(
+                SheetId(sheet as u32),
+                Self::range(top, left, bottom, right),
+                format,
+                CalculationOptions::default(),
+            )
+            .map_err(|error| SheetError(error.to_string()))?;
+        self.dirty = true;
+        self.reload()
+    }
+
+    /// Clear the format painter clipboard.
+    pub fn clear_copied_format(&mut self) {
+        self.format_clip = None;
+    }
+
+    /// Whether the format painter holds copied formatting.
+    pub fn has_copied_format(&self) -> bool {
+        self.format_clip.is_some()
+    }
+
+    /// The hyperlink covering a cell, when the cell has one.
+    pub fn hyperlink_at(&self, sheet: usize, row: u32, col: u32) -> Option<&SheetHyperlink> {
+        self.sheets.get(sheet)?.hyperlink_at(row, col)
+    }
+
+    /// Attach a hyperlink to a range of cells. Only http, https and mailto
+    /// targets are accepted.
+    pub fn set_hyperlink(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+        url: &str,
+    ) -> Result<(), SheetError> {
+        let target = url.trim();
+        if !sheet_link_allowed(target) {
+            return Err(SheetError(
+                "链接地址需以 http://、https:// 或 mailto: 开头".to_owned(),
+            ));
+        }
+        self.apply(vec![Op::SetHyperlink {
+            sheet: SheetId(sheet as u32),
+            hyperlink: Hyperlink {
+                range: Self::range(top, left, bottom, right),
+                external_target: Some(target.to_owned()),
+                location: None,
+                tooltip: None,
+                display: None,
+            },
+        }])
+    }
+
+    /// Remove hyperlinks covering a range of cells.
+    pub fn remove_hyperlink(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+    ) -> Result<(), SheetError> {
+        self.apply(vec![Op::RemoveHyperlink {
+            sheet: SheetId(sheet as u32),
+            range: Self::range(top, left, bottom, right),
+        }])
+    }
+
+    /// Add a cell-value conditional format rule over a range.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_conditional_format(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+        operator: ConditionalOperator,
+        values: &[&str],
+        fill: Option<&str>,
+        text_color: Option<&str>,
+        bold: bool,
+    ) -> Result<(), SheetError> {
+        let expected = if operator.needs_two_values() { 2 } else { 1 };
+        if values.len() != expected {
+            return Err(SheetError(format!(
+                "{}条件需要 {expected} 个比较值",
+                operator.label()
+            )));
+        }
+        let formulas: Vec<String> = values
+            .iter()
+            .map(|value| value.trim().trim_start_matches('=').to_owned())
+            .collect();
+        if formulas.iter().any(|value| value.is_empty()) {
+            return Err(SheetError("条件值不能为空".to_owned()));
+        }
+        let format = DifferentialFormat {
+            font_color: conditional_hex(text_color)?,
+            bold: bold.then_some(true),
+            italic: None,
+            fill: conditional_hex(fill)?,
+        };
+        if format.fill.is_none() && format.font_color.is_none() && format.bold.is_none() {
+            return Err(SheetError("条件格式至少指定一种样式".to_owned()));
+        }
+        self.apply(vec![Op::AddConditionalFormat {
+            sheet: SheetId(sheet as u32),
+            range: Self::range(top, left, bottom, right),
+            kind: "cellIs".to_owned(),
+            operator: Some(operator.as_str().to_owned()),
+            formulas,
+            format,
+        }])
+    }
+
+    /// Remove every conditional format rule from a sheet.
+    pub fn clear_conditional_formats(&mut self, sheet: usize) -> Result<(), SheetError> {
+        let Some(model_sheet) = self.engine.model().sheets.get(sheet) else {
+            return Err(SheetError("工作表不存在".to_owned()));
+        };
+        let ids: Vec<String> = model_sheet
+            .conditional_formats
+            .iter()
+            .flat_map(|group| group.rules.iter().map(|rule| rule.id.clone()))
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let sheet_id = SheetId(sheet as u32);
+        self.apply(
+            ids.into_iter()
+                .map(|id| Op::RemoveConditionalFormat {
+                    sheet: sheet_id,
+                    id,
+                })
+                .collect(),
+        )
+    }
+
+    /// Conditional format rules currently cached for a sheet.
+    pub fn conditional_formats(&self, sheet: usize) -> &[SheetConditionalFormat] {
+        self.sheets
+            .get(sheet)
+            .map(|data| data.conditional_formats.as_slice())
+            .unwrap_or_default()
+    }
+
+    /// Total number of conditional format rules on a sheet, including rules
+    /// whose operator this surface does not render.
+    pub fn conditional_rule_count(&self, sheet: usize) -> usize {
+        self.engine
+            .model()
+            .sheets
+            .get(sheet)
+            .map(|sheet| {
+                sheet
+                    .conditional_formats
+                    .iter()
+                    .map(|group| group.rules.len())
+                    .sum()
+            })
+            .unwrap_or(0)
+    }
+
+    /// Append a worksheet, generating a unique default name when none is given.
+    pub fn add_sheet(&mut self, name: Option<&str>) -> Result<usize, SheetError> {
+        let name = match name.map(str::trim).filter(|name| !name.is_empty()) {
+            Some(name) => name.to_owned(),
+            None => {
+                let mut ordinal = 1usize;
+                loop {
+                    let candidate = format!("Sheet{ordinal}");
+                    if !self
+                        .sheets
+                        .iter()
+                        .any(|sheet| sheet.name.eq_ignore_ascii_case(&candidate))
+                    {
+                        break candidate;
+                    }
+                    ordinal += 1;
+                }
+            }
+        };
+        if name.chars().count() > 31 {
+            return Err(SheetError("工作表名称不能超过 31 个字符".to_owned()));
+        }
+        if name.contains([':', '\\', '/', '?', '*', '[', ']']) {
+            return Err(SheetError("工作表名称包含不允许的字符".to_owned()));
+        }
+        if self
+            .sheets
+            .iter()
+            .any(|sheet| sheet.name.eq_ignore_ascii_case(&name))
+        {
+            return Err(SheetError("工作表名称已存在".to_owned()));
+        }
+        let index = self.sheets.len();
+        self.apply(vec![Op::AddSheet { index, name }])?;
+        Ok(index)
+    }
+
+    /// Rename an existing worksheet.
+    pub fn rename_sheet(&mut self, sheet: usize, name: &str) -> Result<(), SheetError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(SheetError("工作表名称不能为空".to_owned()));
+        }
+        if name.chars().count() > 31 {
+            return Err(SheetError("工作表名称不能超过 31 个字符".to_owned()));
+        }
+        if name.contains([':', '\\', '/', '?', '*', '[', ']']) {
+            return Err(SheetError("工作表名称包含不允许的字符".to_owned()));
+        }
+        if self
+            .sheets
+            .iter()
+            .enumerate()
+            .any(|(index, item)| index != sheet && item.name.eq_ignore_ascii_case(name))
+        {
+            return Err(SheetError("工作表名称已存在".to_owned()));
+        }
+        self.apply(vec![Op::RenameSheet {
+            sheet: SheetId(sheet as u32),
+            name: name.to_owned(),
+        }])
+    }
+
+    /// Delete a worksheet, keeping at least one sheet in the workbook.
+    pub fn delete_sheet(&mut self, sheet: usize) -> Result<(), SheetError> {
+        if self.sheets.len() <= 1 {
+            return Err(SheetError("工作簿至少保留一个工作表".to_owned()));
+        }
+        if sheet >= self.sheets.len() {
+            return Err(SheetError("工作表不存在".to_owned()));
+        }
+        self.apply(vec![Op::RemoveSheet { index: sheet }])
+    }
+
+    /// Move a worksheet to another tab position.
+    pub fn move_sheet(&mut self, from: usize, to: usize) -> Result<(), SheetError> {
+        if from >= self.sheets.len() || to >= self.sheets.len() {
+            return Err(SheetError("工作表不存在".to_owned()));
+        }
+        if from == to {
+            return Ok(());
+        }
+        self.apply(vec![Op::MoveSheet { from, to }])
+    }
+
     pub fn can_undo(&self) -> bool {
         self.engine.can_undo()
     }
@@ -641,6 +1502,90 @@ impl Workbook {
 
     pub fn is_dirty(&self) -> bool {
         self.dirty
+    }
+
+    /// Clear the dirty flag after the host has persisted the workbook.
+    pub fn mark_clean(&mut self) {
+        self.dirty = false;
+    }
+
+    /// Search formatted cell text across every sheet, case-insensitively.
+    /// Returns `(sheet index, row, column)` addresses in engine order.
+    pub fn search_text(&self, query: &str) -> Vec<(usize, u32, u32)> {
+        self.engine
+            .search_text(query, false, Some(500))
+            .into_iter()
+            .map(|found| {
+                (
+                    found.address.sheet.0 as usize,
+                    found.address.cell.row,
+                    found.address.cell.col,
+                )
+            })
+            .collect()
+    }
+
+    /// Replace matching text cells across every sheet (formula cells are
+    /// skipped). Returns the number of occurrences replaced.
+    pub fn replace_all(&mut self, query: &str, replacement: &str) -> Result<usize, SheetError> {
+        if query.trim().is_empty() {
+            return Err(SheetError("查找内容不能为空".to_owned()));
+        }
+        let mut pending: Vec<ReplacementBatch> = Vec::new();
+        let mut total = 0usize;
+        for sheet_index in 0..self.sheets.len() {
+            let Some(sheet) = self.sheets.get(sheet_index) else {
+                continue;
+            };
+            let mut edits = Vec::new();
+            for (row, col) in sheet.used_cell_addresses() {
+                if !matches!(sheet.cell(row, col), CellValue::Text(_)) {
+                    continue;
+                }
+                let input = self.cell_input(sheet_index, row, col);
+                let (updated, count) =
+                    replace_text_case_insensitive(&input, query, replacement, true);
+                if count > 0 {
+                    edits.push((row, col, updated));
+                    total += count;
+                }
+            }
+            if !edits.is_empty() {
+                pending.push((sheet_index, edits));
+            }
+        }
+        for (sheet_index, edits) in pending {
+            self.edit_cells(sheet_index, &edits)?;
+        }
+        Ok(total)
+    }
+
+    /// Replace text in one text cell, case-insensitively.
+    pub fn replace_in_cell(
+        &mut self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        query: &str,
+        replacement: &str,
+        all: bool,
+    ) -> Result<usize, SheetError> {
+        if query.trim().is_empty() {
+            return Err(SheetError("查找内容不能为空".to_owned()));
+        }
+        let Some(data) = self.sheets.get(sheet) else {
+            return Err(SheetError("工作表不存在".to_owned()));
+        };
+        if !matches!(data.cell(row, col), CellValue::Text(_)) {
+            return Ok(0);
+        }
+        let input = self.cell_input(sheet, row, col);
+        let (updated, count) = replace_text_case_insensitive(&input, query, replacement, all);
+        if count == 0 {
+            return Ok(0);
+        }
+        self.edit_cells(sheet, &[(row, col, updated)])?;
+        Ok(count)
     }
 
     /// The workbook as the engine saves it, for the host to write out.
@@ -726,6 +1671,26 @@ pub struct SheetView {
     editing: Option<Editing>,
     error: Option<String>,
     scroll_to: Option<(u32, u32)>,
+    search_open: bool,
+    search_query: String,
+    search_hits: Vec<(usize, u32, u32)>,
+    search_index: usize,
+    search_focus: bool,
+    replace_with: String,
+    replace_status: Option<String>,
+    hyperlink_open: bool,
+    hyperlink_text: String,
+    hyperlink_url: String,
+    hyperlink_status: Option<String>,
+    sheet_rename_open: bool,
+    sheet_rename_name: String,
+    sheet_rename_focus: bool,
+    conditional_open: bool,
+    conditional_operator: ConditionalOperator,
+    conditional_value: String,
+    conditional_value2: String,
+    conditional_color: u8,
+    conditional_status: Option<String>,
 }
 
 impl SheetView {
@@ -757,18 +1722,64 @@ impl SheetView {
             editing: None,
             error: None,
             scroll_to: None,
+            search_open: false,
+            search_query: String::new(),
+            search_hits: Vec::new(),
+            search_index: 0,
+            search_focus: false,
+            replace_with: String::new(),
+            replace_status: None,
+            hyperlink_open: false,
+            hyperlink_text: String::new(),
+            hyperlink_url: String::new(),
+            hyperlink_status: None,
+            sheet_rename_open: false,
+            sheet_rename_name: String::new(),
+            sheet_rename_focus: false,
+            conditional_open: false,
+            conditional_operator: ConditionalOperator::GreaterThan,
+            conditional_value: String::new(),
+            conditional_value2: String::new(),
+            conditional_color: 0,
+            conditional_status: None,
         }
     }
 
     /// Read-only workbook chrome: sheet tabs, selection and copy remain,
     /// while formatting, formula editing and cell mutation are disabled.
     pub fn read_only(mut self) -> Self {
-        self.meta.save_policy = SavePolicy::ReadOnly;
-        self.meta.capabilities.edit = false;
-        self.meta.capabilities.save = false;
-        self.meta.capabilities.save_copy = false;
-        self.editing = None;
+        self.set_read_only(true);
         self
+    }
+
+    /// Switch between read-only preview and editable mode (reveals the
+    /// formatting ribbon and formula bar when editable).
+    pub fn set_read_only(&mut self, read_only: bool) {
+        if read_only {
+            self.meta.save_policy = SavePolicy::ReadOnly;
+            self.meta.capabilities.edit = false;
+            self.meta.capabilities.save = false;
+            self.meta.capabilities.save_copy = false;
+            self.editing = None;
+            self.hyperlink_open = false;
+            self.sheet_rename_open = false;
+            self.conditional_open = false;
+        } else {
+            self.meta.save_policy = SavePolicy::Editable;
+            self.meta.capabilities.edit = true;
+            self.meta.capabilities.save = true;
+            self.meta.capabilities.save_copy = true;
+        }
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        !self.editable()
+    }
+
+    /// Clear the dirty flag after the host has persisted the workbook.
+    pub fn mark_clean(&mut self) {
+        self.workbook.mark_clean();
+        self.meta.dirty = false;
     }
 
     fn editable(&self) -> bool {
@@ -791,6 +1802,12 @@ impl SheetView {
         self.selected
     }
 
+    /// Select a rectangular block of cells, anchoring at its top-left corner.
+    pub fn select_range(&mut self, top: u32, left: u32, bottom: u32, right: u32) {
+        self.anchor = (top.min(bottom), left.min(right));
+        self.selected = (top.max(bottom), left.max(right));
+    }
+
     /// The selected rectangle: top row, left column, bottom row, right column.
     pub fn selection(&self) -> (u32, u32, u32, u32) {
         (
@@ -799,6 +1816,43 @@ impl SheetView {
             self.anchor.0.max(self.selected.0),
             self.anchor.1.max(self.selected.1),
         )
+    }
+
+    /// Copy the selected rectangle's formatting to the format painter.
+    pub fn copy_selection_format(&mut self) -> Result<(), SheetError> {
+        self.commit();
+        let (top, left, bottom, right) = self.selection();
+        let sheet = self.active_sheet;
+        self.workbook.copy_format(sheet, top, left, bottom, right)
+    }
+
+    /// Apply the format painter clipboard to the selected rectangle.
+    pub fn apply_copied_format_to_selection(&mut self) -> Result<(), SheetError> {
+        self.commit();
+        let (top, left, bottom, right) = self.selection();
+        let sheet = self.active_sheet;
+        self.workbook
+            .apply_copied_format(sheet, top, left, bottom, right)
+    }
+
+    /// Clear the format painter clipboard.
+    pub fn clear_copied_format(&mut self) {
+        self.workbook.clear_copied_format();
+    }
+
+    /// Whether the format painter clipboard holds a copied format.
+    pub fn has_copied_format(&self) -> bool {
+        self.workbook.has_copied_format()
+    }
+
+    /// Sort the selected rows by the active cell's column.
+    pub fn sort_selection(&mut self, order: SortOrder) -> Result<(), SheetError> {
+        self.commit();
+        let (top, left, bottom, right) = self.selection();
+        let key_col = self.selected.1.clamp(left, right);
+        let sheet = self.active_sheet;
+        self.workbook
+            .sort_range(sheet, top, left, bottom, right, key_col, order)
     }
 
     fn in_selection(&self, row: u32, col: u32) -> bool {
@@ -863,6 +1917,91 @@ impl SheetView {
         if let Err(error) = self.workbook.redo() {
             self.error = Some(error.to_string());
         }
+        self.refresh_search();
+    }
+
+    /// Whether the find bar is open.
+    pub fn search_open(&self) -> bool {
+        self.search_open
+    }
+
+    /// The current find query.
+    pub fn search(&self) -> &str {
+        &self.search_query
+    }
+
+    /// Number of matching cells across the workbook.
+    pub fn search_hits(&self) -> usize {
+        self.search_hits.len()
+    }
+
+    /// Zero-based index of the selected match.
+    pub fn search_index(&self) -> usize {
+        self.search_index
+    }
+
+    /// Open the find bar and focus its input.
+    pub fn open_search(&mut self) {
+        self.search_open = true;
+        self.search_focus = true;
+    }
+
+    /// Update the find query and jump to its first match.
+    pub fn set_search(&mut self, query: impl Into<String>) {
+        self.search_query = query.into();
+        self.search_hits = self.workbook.search_text(&self.search_query);
+        self.search_index = 0;
+        if let Some((sheet, row, col)) = self.search_hits.first().copied() {
+            self.focus_search_hit(sheet, row, col);
+        }
+    }
+
+    /// Jump to the next matching cell, wrapping at the end.
+    pub fn next_search_hit(&mut self) {
+        if self.search_hits.is_empty() {
+            return;
+        }
+        self.search_index = (self.search_index + 1) % self.search_hits.len();
+        let (sheet, row, col) = self.search_hits[self.search_index];
+        self.focus_search_hit(sheet, row, col);
+    }
+
+    /// Jump to the previous matching cell, wrapping at the start.
+    pub fn prev_search_hit(&mut self) {
+        if self.search_hits.is_empty() {
+            return;
+        }
+        self.search_index = if self.search_index == 0 {
+            self.search_hits.len() - 1
+        } else {
+            self.search_index - 1
+        };
+        let (sheet, row, col) = self.search_hits[self.search_index];
+        self.focus_search_hit(sheet, row, col);
+    }
+
+    fn refresh_search(&mut self) {
+        if self.search_query.is_empty() {
+            self.search_hits.clear();
+            self.search_index = 0;
+            return;
+        }
+        let active = self.search_hits.get(self.search_index).copied();
+        self.search_hits = self.workbook.search_text(&self.search_query);
+        self.search_index = active
+            .and_then(|hit| self.search_hits.iter().position(|item| *item == hit))
+            .unwrap_or(0);
+    }
+
+    fn focus_search_hit(&mut self, sheet: usize, row: u32, col: u32) {
+        self.commit();
+        if sheet < self.workbook.sheet_count() {
+            self.active_sheet = sheet;
+        }
+        self.selected = (row, col);
+        self.anchor = (row, col);
+        self.scroll_to = Some((row, col));
+        self.error = None;
     }
 
     /// The edited workbook as the engine saves it.
@@ -873,6 +2012,12 @@ impl SheetView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.handle_shortcuts(ui);
         let theme = theme(ui.ctx());
+        let mut sheet_action = None;
+        let mut format_action: Option<FormatAction> = None;
+        let editable = self.editable();
+        let can_delete_sheet = self.workbook.sheet_count() > 1;
+        let active_sheet = self.active_sheet;
+        let sheet_count = self.workbook.sheet_count();
         self.meta.dirty = self.workbook.is_dirty();
         egui::Frame::new()
             .fill(theme.palette.bg_base)
@@ -897,8 +2042,115 @@ impl SheetView {
                         self.anchor = (0, 0);
                         self.error = None;
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if IconButton::new(Icon::Search, "查找")
+                            .selected(self.search_open)
+                            .show(ui)
+                            .clicked()
+                        {
+                            if self.search_open {
+                                self.search_open = false;
+                            } else {
+                                self.open_search();
+                            }
+                        }
+                        if editable {
+                            MenuButton::new("工作表")
+                                .icon(Icon::List)
+                                .icon_only(true)
+                                .show(ui, |ui| {
+                                    if menu_item(ui, "新建工作表", None, None, false).clicked()
+                                    {
+                                        sheet_action = Some(SheetAction::Add);
+                                    }
+                                    if menu_item(ui, "重命名当前表", None, None, false).clicked()
+                                    {
+                                        sheet_action = Some(SheetAction::Rename);
+                                    }
+                                    if menu_item(ui, "向左移动", None, None, active_sheet == 0)
+                                        .clicked()
+                                        && active_sheet > 0
+                                    {
+                                        sheet_action = Some(SheetAction::MoveLeft);
+                                    }
+                                    if menu_item(
+                                        ui,
+                                        "向右移动",
+                                        None,
+                                        None,
+                                        active_sheet + 1 >= sheet_count,
+                                    )
+                                    .clicked()
+                                        && active_sheet + 1 < sheet_count
+                                    {
+                                        sheet_action = Some(SheetAction::MoveRight);
+                                    }
+                                    ui.separator();
+                                    if menu_item(ui, "删除当前表", None, None, !can_delete_sheet)
+                                        .clicked()
+                                        && can_delete_sheet
+                                    {
+                                        sheet_action = Some(SheetAction::Delete);
+                                    }
+                                });
+                        }
+                        if editable {
+                            MenuButton::new("格式刷")
+                                .icon(Icon::Palette)
+                                .icon_only(true)
+                                .show(ui, |ui| {
+                                    if menu_item(ui, "复制选区格式", None, None, false).clicked()
+                                    {
+                                        format_action = Some(FormatAction::Copy);
+                                    }
+                                    let has_clip = self.workbook.has_copied_format();
+                                    if menu_item(ui, "应用到选区", None, None, !has_clip).clicked()
+                                        && has_clip
+                                    {
+                                        format_action = Some(FormatAction::Paste);
+                                    }
+                                    ui.separator();
+                                    if menu_item(ui, "清除格式剪贴板", None, None, !has_clip)
+                                        .clicked()
+                                        && has_clip
+                                    {
+                                        format_action = Some(FormatAction::Clear);
+                                    }
+                                });
+                        }
+                    });
                 });
             });
+
+        if let Some(action) = format_action {
+            let result = match action {
+                FormatAction::Copy => self.copy_selection_format(),
+                FormatAction::Paste => self.apply_copied_format_to_selection(),
+                FormatAction::Clear => {
+                    self.clear_copied_format();
+                    Ok(())
+                }
+            };
+            match result {
+                Ok(()) => self.error = None,
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        if let Some(action) = sheet_action {
+            self.apply_sheet_action(action);
+        }
+        if self.sheet_rename_open {
+            self.show_sheet_rename_bar(ui);
+        }
+        if self.search_open {
+            self.show_search_bar(ui);
+        }
+        if self.hyperlink_open && self.editable() {
+            self.show_hyperlink_bar(ui);
+        }
+        if self.conditional_open && self.editable() {
+            self.show_conditional_bar(ui);
+        }
 
         if self.editable() {
             self.show_ribbon(ui);
@@ -911,7 +2163,11 @@ impl SheetView {
                 .inner_margin(egui::Margin::symmetric(10, 4))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(error).size(11.5).color(theme.palette.danger));
+                        ui.label(
+                            RichText::new(error)
+                                .font(theme.small_font())
+                                .color(theme.palette.danger),
+                        );
                         if ui.small_button("关闭").clicked() {
                             self.error = None;
                         }
@@ -922,8 +2178,545 @@ impl SheetView {
         self.show_grid(ui);
     }
 
+    fn apply_sheet_action(&mut self, action: SheetAction) {
+        if !self.editable() {
+            return;
+        }
+        self.commit();
+        match action {
+            SheetAction::Add => match self.workbook.add_sheet(None) {
+                Ok(index) => {
+                    self.active_sheet = index;
+                    self.selected = (0, 0);
+                    self.anchor = (0, 0);
+                    self.error = None;
+                }
+                Err(error) => self.error = Some(error.to_string()),
+            },
+            SheetAction::Rename => {
+                if let Some(sheet) = self.workbook.sheet(self.active_sheet) {
+                    self.sheet_rename_name = sheet.name.clone();
+                }
+                self.sheet_rename_open = true;
+                self.sheet_rename_focus = true;
+            }
+            SheetAction::MoveLeft if self.active_sheet > 0 => {
+                let from = self.active_sheet;
+                match self.workbook.move_sheet(from, from - 1) {
+                    Ok(()) => {
+                        self.active_sheet = from - 1;
+                        self.selected = (0, 0);
+                        self.anchor = (0, 0);
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(error.to_string()),
+                }
+            }
+            SheetAction::MoveRight if self.active_sheet + 1 < self.workbook.sheet_count() => {
+                let from = self.active_sheet;
+                match self.workbook.move_sheet(from, from + 1) {
+                    Ok(()) => {
+                        self.active_sheet = from + 1;
+                        self.selected = (0, 0);
+                        self.anchor = (0, 0);
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(error.to_string()),
+                }
+            }
+            SheetAction::Delete => {
+                let index = self.active_sheet;
+                match self.workbook.delete_sheet(index) {
+                    Ok(()) => {
+                        self.active_sheet =
+                            index.min(self.workbook.sheet_count().saturating_sub(1));
+                        self.selected = (0, 0);
+                        self.anchor = (0, 0);
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(error.to_string()),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn show_sheet_rename_bar(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        let mut name = std::mem::take(&mut self.sheet_rename_name);
+        let mut rename = false;
+        let mut close = false;
+        egui::Frame::new()
+            .fill(theme.palette.bg_page)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let response = TextInput::new(&mut name)
+                        .placeholder("工作表名称")
+                        .accessible_name("工作表名称")
+                        .width(180.0)
+                        .show(ui);
+                    if self.sheet_rename_focus {
+                        response.request_focus();
+                        self.sheet_rename_focus = false;
+                    }
+                    let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+                    let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+                    if (enter && response.has_focus()) || (escape && response.has_focus()) {
+                        if enter {
+                            rename = true;
+                        } else {
+                            close = true;
+                        }
+                    }
+                    if Button::new("重命名")
+                        .size(ControlSize::Small)
+                        .enabled(!name.trim().is_empty())
+                        .show(ui)
+                        .clicked()
+                    {
+                        rename = true;
+                    }
+                    if IconButton::new(Icon::Close, "关闭重命名")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            });
+        self.sheet_rename_name = name;
+        if rename {
+            self.commit();
+            let sheet = self.active_sheet;
+            match self.workbook.rename_sheet(sheet, &self.sheet_rename_name) {
+                Ok(()) => {
+                    self.sheet_rename_open = false;
+                    self.sheet_rename_name.clear();
+                    self.error = None;
+                }
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        if close {
+            self.sheet_rename_open = false;
+        }
+    }
+
+    fn show_conditional_bar(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        let mut operator = self.conditional_operator;
+        let mut value = std::mem::take(&mut self.conditional_value);
+        let mut value2 = std::mem::take(&mut self.conditional_value2);
+        let mut color_index = self.conditional_color;
+        let status = self.conditional_status.clone();
+        let sheet = self.active_sheet;
+        let has_rules = self.workbook.conditional_rule_count(sheet) > 0;
+        let mut apply = false;
+        let mut clear = false;
+        let mut close = false;
+        egui::Frame::new()
+            .fill(theme.palette.bg_page)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    MenuButton::new(operator.label())
+                        .icon(Icon::Sliders)
+                        .show(ui, |ui| {
+                            for option in [
+                                ConditionalOperator::GreaterThan,
+                                ConditionalOperator::LessThan,
+                                ConditionalOperator::GreaterThanOrEqual,
+                                ConditionalOperator::LessThanOrEqual,
+                                ConditionalOperator::Equal,
+                                ConditionalOperator::NotEqual,
+                                ConditionalOperator::Between,
+                            ] {
+                                if menu_item(ui, option.label(), None, None, false).clicked() {
+                                    operator = option;
+                                }
+                            }
+                        });
+                    TextInput::new(&mut value)
+                        .placeholder("条件值")
+                        .accessible_name("条件值")
+                        .width(88.0)
+                        .show(ui);
+                    if operator.needs_two_values() {
+                        TextInput::new(&mut value2)
+                            .placeholder("条件值 2")
+                            .accessible_name("条件值 2")
+                            .width(88.0)
+                            .show(ui);
+                    }
+                    MenuButton::new(color_label(color_index))
+                        .icon(Icon::Palette)
+                        .show(ui, |ui| {
+                            for (index, label) in
+                                [(0u8, "绿色"), (1, "红色"), (2, "黄色"), (3, "蓝色")]
+                            {
+                                if menu_item(ui, label, None, None, false).clicked() {
+                                    color_index = index;
+                                }
+                            }
+                        });
+                    let ready = !value.trim().is_empty()
+                        && (!operator.needs_two_values() || !value2.trim().is_empty());
+                    if Button::new("应用条件格式")
+                        .size(ControlSize::Small)
+                        .enabled(ready)
+                        .show(ui)
+                        .clicked()
+                    {
+                        apply = true;
+                    }
+                    if Button::new("清除规则")
+                        .size(ControlSize::Small)
+                        .enabled(has_rules)
+                        .show(ui)
+                        .clicked()
+                    {
+                        clear = true;
+                    }
+                    if IconButton::new(Icon::Close, "关闭条件格式")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                    if let Some(status) = &status {
+                        ui.label(
+                            RichText::new(status)
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                        );
+                    }
+                });
+            });
+        self.conditional_operator = operator;
+        self.conditional_value = value;
+        self.conditional_value2 = value2;
+        self.conditional_color = color_index;
+        if apply {
+            let (fill, text) = match color_index {
+                0 => (
+                    fill_hex(theme.palette.success_surface),
+                    fill_hex(theme.palette.success),
+                ),
+                1 => (
+                    fill_hex(theme.palette.danger_surface),
+                    fill_hex(theme.palette.danger),
+                ),
+                2 => (
+                    fill_hex(theme.palette.warning_surface),
+                    fill_hex(theme.palette.warning),
+                ),
+                _ => (
+                    fill_hex(theme.palette.accent_tint),
+                    fill_hex(theme.palette.accent),
+                ),
+            };
+            let (top, left, bottom, right) = self.selection();
+            let values: Vec<&str> = if operator.needs_two_values() {
+                vec![
+                    self.conditional_value.trim(),
+                    self.conditional_value2.trim(),
+                ]
+            } else {
+                vec![self.conditional_value.trim()]
+            };
+            match self.workbook.add_conditional_format(
+                sheet,
+                top,
+                left,
+                bottom,
+                right,
+                operator,
+                &values,
+                Some(&fill),
+                Some(&text),
+                true,
+            ) {
+                Ok(()) => {
+                    self.error = None;
+                    self.conditional_status = Some("已应用条件格式".to_owned());
+                }
+                Err(error) => self.conditional_status = Some(error.to_string()),
+            }
+        }
+        if clear {
+            match self.workbook.clear_conditional_formats(sheet) {
+                Ok(()) => {
+                    self.error = None;
+                    self.conditional_status = Some("已清除条件格式".to_owned());
+                }
+                Err(error) => self.conditional_status = Some(error.to_string()),
+            }
+        }
+        if close {
+            self.conditional_open = false;
+            self.conditional_status = None;
+        }
+    }
+
+    fn show_hyperlink_bar(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        let mut text = std::mem::take(&mut self.hyperlink_text);
+        let mut url = std::mem::take(&mut self.hyperlink_url);
+        let status = self.hyperlink_status.clone();
+        let sheet = self.active_sheet;
+        let (top, left, bottom, right) = self.selection();
+        let has_link = self.workbook.hyperlink_at(sheet, top, left).is_some();
+        let mut insert = false;
+        let mut remove = false;
+        let mut close = false;
+        egui::Frame::new()
+            .fill(theme.palette.bg_page)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    TextInput::new(&mut text)
+                        .placeholder("链接文字（可选）")
+                        .accessible_name("链接文字")
+                        .width(150.0)
+                        .show(ui);
+                    TextInput::new(&mut url)
+                        .placeholder("https://…")
+                        .accessible_name("链接地址")
+                        .width(220.0)
+                        .show(ui);
+                    if Button::new("插入链接")
+                        .size(ControlSize::Small)
+                        .enabled(!url.trim().is_empty())
+                        .show(ui)
+                        .clicked()
+                    {
+                        insert = true;
+                    }
+                    if Button::new("移除链接")
+                        .size(ControlSize::Small)
+                        .enabled(has_link)
+                        .show(ui)
+                        .clicked()
+                    {
+                        remove = true;
+                    }
+                    if IconButton::new(Icon::Close, "关闭超链接")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                    if let Some(status) = &status {
+                        ui.label(
+                            RichText::new(status)
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                        );
+                    }
+                });
+            });
+        self.hyperlink_text = text;
+        self.hyperlink_url = url;
+        if insert {
+            self.commit();
+            let label = self.hyperlink_text.trim().to_owned();
+            let target = self.hyperlink_url.trim().to_owned();
+            let result = (|| -> Result<(), SheetError> {
+                if !label.is_empty() {
+                    self.workbook.edit_cell(sheet, top, left, &label)?;
+                }
+                self.workbook
+                    .set_hyperlink(sheet, top, left, bottom, right, &target)
+            })();
+            match result {
+                Ok(()) => {
+                    self.error = None;
+                    self.hyperlink_status = Some("已插入链接（⌘ 点击打开）".to_owned());
+                    self.hyperlink_text.clear();
+                    self.hyperlink_url.clear();
+                }
+                Err(error) => self.hyperlink_status = Some(error.to_string()),
+            }
+        }
+        if remove {
+            match self
+                .workbook
+                .remove_hyperlink(sheet, top, left, bottom, right)
+            {
+                Ok(()) => {
+                    self.error = None;
+                    self.hyperlink_status = Some("已移除链接".to_owned());
+                }
+                Err(error) => self.hyperlink_status = Some(error.to_string()),
+            }
+        }
+        if close {
+            self.hyperlink_open = false;
+        }
+    }
+
+    /// The find bar: query, match count and previous / next navigation.
+    fn show_search_bar(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        let mut query = self.search_query.clone();
+        let mut replace_with = std::mem::take(&mut self.replace_with);
+        let status = self.replace_status.clone();
+        let mut query_changed = false;
+        let mut next = false;
+        let mut previous = false;
+        let mut replace_current = false;
+        let mut replace_all = false;
+        let mut close = false;
+        egui::Frame::new()
+            .fill(theme.palette.bg_page)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let response = TextInput::new(&mut query)
+                        .placeholder("查找单元格…")
+                        .accessible_name("查找单元格")
+                        .icon(Icon::Search)
+                        .width(200.0)
+                        .show(ui);
+                    if self.search_focus {
+                        response.request_focus();
+                        self.search_focus = false;
+                    }
+                    if response.changed() {
+                        query_changed = true;
+                    }
+                    let (enter, escape, shift) = ui.input(|input| {
+                        (
+                            input.key_pressed(egui::Key::Enter),
+                            input.key_pressed(egui::Key::Escape),
+                            input.modifiers.shift,
+                        )
+                    });
+                    if enter && response.has_focus() {
+                        if shift {
+                            previous = true;
+                        } else {
+                            next = true;
+                        }
+                    }
+                    if escape {
+                        close = true;
+                    }
+                    if !query.is_empty() {
+                        let label = if self.search_query != query || self.search_hits.is_empty() {
+                            "无匹配".to_owned()
+                        } else {
+                            format!("{}/{}", self.search_index + 1, self.search_hits.len())
+                        };
+                        ui.label(
+                            RichText::new(label)
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                        );
+                    }
+                    let can_navigate = !self.search_hits.is_empty() && !query_changed;
+                    if IconButton::new(Icon::ChevronLeft, "上一个匹配")
+                        .size(ControlSize::Small)
+                        .enabled(can_navigate)
+                        .show(ui)
+                        .clicked()
+                    {
+                        previous = true;
+                    }
+                    if IconButton::new(Icon::ChevronRight, "下一个匹配")
+                        .size(ControlSize::Small)
+                        .enabled(can_navigate)
+                        .show(ui)
+                        .clicked()
+                    {
+                        next = true;
+                    }
+                    ui.separator();
+                    TextInput::new(&mut replace_with)
+                        .placeholder("替换为…")
+                        .accessible_name("替换为")
+                        .width(170.0)
+                        .show(ui);
+                    let can_replace = !query.trim().is_empty();
+                    if Button::new("替换当前")
+                        .size(ControlSize::Small)
+                        .enabled(can_replace)
+                        .show(ui)
+                        .clicked()
+                    {
+                        replace_current = true;
+                    }
+                    if Button::new("全部替换")
+                        .size(ControlSize::Small)
+                        .enabled(can_replace)
+                        .show(ui)
+                        .clicked()
+                    {
+                        replace_all = true;
+                    }
+                    if IconButton::new(Icon::Close, "关闭查找")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                    if let Some(status) = &status {
+                        ui.label(
+                            RichText::new(status)
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                        );
+                    }
+                });
+            });
+        self.replace_with = replace_with;
+        if query_changed {
+            self.set_search(query);
+        }
+        if next {
+            self.next_search_hit();
+        } else if previous {
+            self.prev_search_hit();
+        }
+        if replace_current || replace_all {
+            let replace_result = if replace_all {
+                self.workbook
+                    .replace_all(&self.search_query, &self.replace_with)
+            } else {
+                let (row, col) = self.selected;
+                self.workbook.replace_in_cell(
+                    self.active_sheet,
+                    row,
+                    col,
+                    &self.search_query,
+                    &self.replace_with,
+                    false,
+                )
+            };
+            match replace_result {
+                Ok(0) => self.replace_status = Some("未找到可替换的文本".to_owned()),
+                Ok(count) => {
+                    self.replace_status = Some(format!("已替换 {count} 处"));
+                    self.refresh_search();
+                }
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        if close {
+            self.search_open = false;
+        }
+    }
+
     /// Common shortcuts: undo, redo, clear, copy and paste the selected cell.
     fn handle_shortcuts(&mut self, ui: &mut egui::Ui) {
+        if ui.input(|input| input.modifiers.command && input.key_pressed(egui::Key::F)) {
+            self.open_search();
+        }
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -981,14 +2774,27 @@ impl SheetView {
             .unwrap_or_default();
         let current_bold = formatting.bold.unwrap_or(false);
         let current_italic = formatting.italic.unwrap_or(false);
+        let current_strike = formatting.strikethrough.unwrap_or(false);
         let current_align = formatting.horizontal_alignment;
         let mut bold = None;
         let mut italic = None;
+        let mut strike = None;
         let mut fill = None;
+        let mut text_color = None;
+        let mut font_size = None;
         let mut align = None;
+        let mut valign = None;
+        let mut wrap = None;
         let mut merge: Option<bool> = None;
         let mut row_op: Option<RowOp> = None;
+        let mut row_height: Option<Option<f64>> = None;
+        let mut col_width: Option<Option<f64>> = None;
         let mut border: Option<BorderPreset> = None;
+        let mut fill_direction: Option<FillDirection> = None;
+        let mut autofit_columns = false;
+        let mut sort_order: Option<SortOrder> = None;
+        let mut toggle_hyperlink = false;
+        let mut toggle_conditional = false;
         egui::Frame::new()
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 4))
@@ -1010,10 +2816,15 @@ impl SheetView {
                             .show(ui, |ui| {
                                 for (label, format) in [
                                     ("自动", NumberFormatMutation::Automatic),
+                                    ("文本", NumberFormatMutation::PlainText),
                                     ("数字", NumberFormatMutation::Number),
                                     ("百分比", NumberFormatMutation::Percent),
+                                    ("科学", NumberFormatMutation::Scientific),
                                     ("货币", NumberFormatMutation::Currency),
                                     ("日期", NumberFormatMutation::Date),
+                                    ("时间", NumberFormatMutation::Time),
+                                    ("增加小数位", NumberFormatMutation::IncreaseDecimal),
+                                    ("减少小数位", NumberFormatMutation::DecreaseDecimal),
                                 ] {
                                     if menu_item(ui, label, None, None, false).clicked() {
                                         number_format = Some(format.clone());
@@ -1022,7 +2833,7 @@ impl SheetView {
                             });
                         ui.label(
                             RichText::new(number_format_label(formatting.number_format))
-                                .size(10.0)
+                                .font(theme.small_font())
                                 .color(theme.palette.label_tertiary),
                         );
                     });
@@ -1034,6 +2845,35 @@ impl SheetView {
                         if ribbon_toggle(ui, Icon::Italic, "倾斜", current_italic) {
                             italic = Some(!current_italic);
                         }
+                        if ribbon_toggle(ui, Icon::Minus, "删除线", current_strike) {
+                            strike = Some(!current_strike);
+                        }
+                        MenuButton::new("字号")
+                            .icon(Icon::TextBox)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for size in [9.0, 10.0, 11.0, 14.0, 18.0, 24.0] {
+                                    if menu_item(ui, &format!("{size:.0} pt"), None, None, false)
+                                        .clicked()
+                                    {
+                                        font_size = Some(size);
+                                    }
+                                }
+                            });
+                        MenuButton::new("文字颜色")
+                            .icon(Icon::Edit)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, color) in [
+                                    ("主要文字", fill_hex(theme.palette.label_primary)),
+                                    ("强调色", fill_hex(theme.palette.accent)),
+                                    ("危险色", fill_hex(theme.palette.danger)),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        text_color = Some(color);
+                                    }
+                                }
+                            });
                     });
                     ribbon_divider(ui);
                     ribbon_group(ui, "颜色", |ui| {
@@ -1082,6 +2922,25 @@ impl SheetView {
                                 align = Some(value);
                             }
                         }
+                        MenuButton::new("垂直对齐").icon_only(true).show(ui, |ui| {
+                            for (label, value) in [
+                                ("顶端对齐", VerticalAlignment::Top),
+                                ("垂直居中", VerticalAlignment::Middle),
+                                ("底端对齐", VerticalAlignment::Bottom),
+                            ] {
+                                if menu_item(ui, label, None, None, false).clicked() {
+                                    valign = Some(value);
+                                }
+                            }
+                        });
+                        MenuButton::new("文本换行").icon_only(true).show(ui, |ui| {
+                            if menu_item(ui, "自动换行", None, None, false).clicked() {
+                                wrap = Some(TextWrapping::Wrap);
+                            }
+                            if menu_item(ui, "溢出显示", None, None, false).clicked() {
+                                wrap = Some(TextWrapping::Overflow);
+                            }
+                        });
                     });
                     ribbon_divider(ui);
                     ribbon_group(ui, "合并", |ui| {
@@ -1123,19 +2982,105 @@ impl SheetView {
                                     }
                                 }
                             });
+                        MenuButton::new("行高")
+                            .icon(Icon::List)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, value) in [
+                                    ("行高 20", Some(20.0)),
+                                    ("行高 30", Some(30.0)),
+                                    ("行高 42", Some(42.0)),
+                                    ("重置行高", None),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        row_height = Some(value);
+                                    }
+                                }
+                            });
+                        MenuButton::new("列宽")
+                            .icon(Icon::Grid)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, value) in [
+                                    ("列宽 10", Some(10.0)),
+                                    ("列宽 16", Some(16.0)),
+                                    ("列宽 24", Some(24.0)),
+                                    ("重置列宽", None),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        col_width = Some(value);
+                                    }
+                                }
+                                ui.separator();
+                                if menu_item(ui, "自动调整列宽", None, None, false).clicked()
+                                {
+                                    autofit_columns = true;
+                                }
+                            });
                     });
                     ribbon_divider(ui);
                     ribbon_group(ui, "编辑", |ui| {
+                        if ribbon_action(ui, Icon::ExternalLink, "超链接", self.hyperlink_open) {
+                            toggle_hyperlink = true;
+                        }
+                        if ribbon_action(ui, Icon::Alert, "条件格式", self.conditional_open) {
+                            toggle_conditional = true;
+                        }
                         if ribbon_action(ui, Icon::Copy, "复制单元格", true) {
                             let text = self.selected_text();
                             if !text.is_empty() {
                                 ui.ctx().copy_text(text);
                             }
                         }
+                        let can_down = bottom > top;
+                        let can_right = right > left;
+                        MenuButton::new("填充")
+                            .icon(Icon::List)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                if menu_item(ui, "向下填充", None, None, !can_down).clicked()
+                                    && can_down
+                                {
+                                    fill_direction = Some(FillDirection::Down);
+                                }
+                                if menu_item(ui, "向右填充", None, None, !can_right).clicked()
+                                    && can_right
+                                {
+                                    fill_direction = Some(FillDirection::Right);
+                                }
+                            });
+                        let can_sort = bottom > top;
+                        MenuButton::new("排序")
+                            .icon(Icon::List)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                if menu_item(ui, "升序排列", None, None, !can_sort).clicked()
+                                    && can_sort
+                                {
+                                    sort_order = Some(SortOrder::Ascending);
+                                }
+                                if menu_item(ui, "降序排列", None, None, !can_sort).clicked()
+                                    && can_sort
+                                {
+                                    sort_order = Some(SortOrder::Descending);
+                                }
+                            });
                     });
                 });
             });
 
+        if let Some(order) = sort_order {
+            match self.sort_selection(order) {
+                Ok(()) => self.error = None,
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        if toggle_hyperlink {
+            self.hyperlink_open = !self.hyperlink_open;
+        }
+        if toggle_conditional {
+            self.conditional_open = !self.conditional_open;
+        }
         let (row, col) = self.selected;
         let sheet = self.active_sheet;
         if let Some(format) = number_format {
@@ -1161,6 +3106,33 @@ impl SheetView {
                 self.error = Some(error.to_string());
             }
         }
+        if let Some(value) = strike {
+            let patch = StylePatch {
+                strikethrough: Some(value),
+                ..Default::default()
+            };
+            if let Err(error) = self.workbook.patch_style(sheet, row, col, patch) {
+                self.error = Some(error.to_string());
+            }
+        }
+        if let Some(value) = font_size {
+            let patch = StylePatch {
+                font_size: Some(value),
+                ..Default::default()
+            };
+            if let Err(error) = self.workbook.patch_style(sheet, row, col, patch) {
+                self.error = Some(error.to_string());
+            }
+        }
+        if let Some(color) = text_color {
+            let patch = StylePatch {
+                text_color: Some(color),
+                ..Default::default()
+            };
+            if let Err(error) = self.workbook.patch_style(sheet, row, col, patch) {
+                self.error = Some(error.to_string());
+            }
+        }
         if let Some(color) = fill {
             let patch = StylePatch {
                 fill_color: Some(color),
@@ -1176,6 +3148,20 @@ impl SheetView {
                 ..Default::default()
             };
             if let Err(error) = self.workbook.patch_style(sheet, row, col, patch) {
+                self.error = Some(error.to_string());
+            }
+        }
+        let (top, left, bottom, right) = self.selection();
+        if valign.is_some() || wrap.is_some() {
+            let patch = StylePatch {
+                vertical_alignment: valign,
+                text_wrapping: wrap,
+                ..Default::default()
+            };
+            if let Err(error) = self
+                .workbook
+                .patch_style_range(sheet, top, left, bottom, right, patch)
+            {
                 self.error = Some(error.to_string());
             }
         }
@@ -1221,6 +3207,35 @@ impl SheetView {
                 self.error = Some(error.to_string());
             }
         }
+        if let Some(direction) = fill_direction {
+            if let Err(error) = self
+                .workbook
+                .fill_selection(sheet, top, left, bottom, right, direction)
+            {
+                self.error = Some(error.to_string());
+            }
+        }
+        if let Some(height) = row_height {
+            for row in top..=bottom {
+                if let Err(error) = self.workbook.set_row_height(sheet, row, height) {
+                    self.error = Some(error.to_string());
+                    break;
+                }
+            }
+        }
+        if let Some(width) = col_width {
+            for col in left..=right {
+                if let Err(error) = self.workbook.set_column_width(sheet, col, width) {
+                    self.error = Some(error.to_string());
+                    break;
+                }
+            }
+        }
+        if autofit_columns {
+            if let Err(error) = self.workbook.autofit_columns(sheet, left, right) {
+                self.error = Some(error.to_string());
+            }
+        }
     }
 
     fn show_formula_bar(&mut self, ui: &mut egui::Ui) {
@@ -1233,8 +3248,7 @@ impl SheetView {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(cell_ref)
-                            .size(11.5)
-                            .monospace()
+                            .font(theme.font_id(TextRole::MonoSmall))
                             .color(theme.palette.label_secondary),
                     );
                     ui.separator();
@@ -1334,7 +3348,7 @@ impl SheetView {
 
         let mut clicked = None;
         let mut header_frame = None;
-        self.scroll_to = None;
+        let mut open_url: Option<String> = None;
         egui::ScrollArea::both()
             .id_salt("sheet-grid")
             .auto_shrink([false, false])
@@ -1353,6 +3367,13 @@ impl SheetView {
                     viewport.max,
                 );
                 painter.rect_filled(rect, CornerRadius::ZERO, theme.palette.bg_page);
+                if let Some((row, col)) = self.scroll_to.take() {
+                    if let Some((x, y, w, h)) = self.workbook.cell_rect(sheet_index, row, col) {
+                        let target =
+                            egui::Rect::from_min_size(body + Vec2::new(x, y), Vec2::new(w, h));
+                        ui.scroll_to_rect(target, Some(egui::Align::Center));
+                    }
+                }
 
                 let first_col = self
                     .workbook
@@ -1402,8 +3423,21 @@ impl SheetView {
                             }
                         }
                         let selected = self.in_selection(row, col);
+                        let mut cell_style = sheet.cell_style(row, col);
+                        let is_link = sheet.hyperlink_at(row, col).is_some();
+                        if is_link && cell_style.text_color.is_none() {
+                            cell_style.text_color = Some(theme.palette.accent);
+                        }
+                        let search_hit = !self.search_query.is_empty()
+                            && self.search_hits.iter().any(|(sheet, hit_row, hit_col)| {
+                                *sheet == sheet_index && *hit_row == row && *hit_col == col
+                            });
                         let (fill, stroke) = if selected {
                             (theme.palette.accent_tint, theme.palette.border_hairline)
+                        } else if search_hit {
+                            (theme.palette.warning_surface, theme.palette.border_hairline)
+                        } else if let Some(custom) = cell_style.fill {
+                            (custom, theme.palette.border_hairline)
                         } else if row % 2 == 1 {
                             (theme.palette.surface_inset, theme.palette.border_hairline)
                         } else {
@@ -1436,21 +3470,44 @@ impl SheetView {
                         if !text.is_empty()
                             && self.editing.as_ref().map(|e| (e.row, e.col)) != Some((row, col))
                         {
-                            let galley = painter.layout_no_wrap(
-                                truncate(&text, 60),
-                                theme.font_id(TextRole::Caption),
-                                theme.palette.label_secondary,
-                            );
+                            let wrap_width = cell_style
+                                .wrap
+                                .then_some((draw_rect.width() - 8.0).max(16.0));
+                            let galley =
+                                cell_galley(&painter, &text, &theme, cell_style, wrap_width);
                             let clip =
                                 painter.with_clip_rect(draw_rect.shrink2(Vec2::new(3.0, 2.0)));
-                            clip.galley(
-                                egui::Pos2::new(
-                                    draw_rect.left() + 4.0,
-                                    draw_rect.center().y - galley.size().y / 2.0,
-                                ),
-                                galley,
-                                theme.palette.label_secondary,
-                            );
+                            let x = match cell_style.align {
+                                Some(HorizontalAlignment::Center) => {
+                                    draw_rect.center().x - galley.size().x / 2.0
+                                }
+                                Some(HorizontalAlignment::Right) => {
+                                    draw_rect.right() - 4.0 - galley.size().x
+                                }
+                                _ => draw_rect.left() + 4.0,
+                            }
+                            .max(draw_rect.left() + 4.0);
+                            let y = match cell_style.valign {
+                                Some(VerticalAlignment::Top) => draw_rect.top() + 3.0,
+                                Some(VerticalAlignment::Bottom) => {
+                                    draw_rect.bottom() - 3.0 - galley.size().y
+                                }
+                                _ => draw_rect.center().y - galley.size().y / 2.0,
+                            };
+                            let color = cell_style
+                                .text_color
+                                .unwrap_or(theme.palette.label_secondary);
+                            let size = galley.size();
+                            clip.galley(egui::Pos2::new(x, y), galley, color);
+                            if is_link {
+                                clip.line_segment(
+                                    [
+                                        egui::Pos2::new(x, y + size.y - 1.0),
+                                        egui::Pos2::new(x + size.x, y + size.y - 1.0),
+                                    ],
+                                    Stroke::new(1.0, color),
+                                );
+                            }
                         }
                     }
                 }
@@ -1487,15 +3544,27 @@ impl SheetView {
                     if let Some(pos) = response.interact_pointer_pos() {
                         if pos.x > rect.left() + ROW_HEADER && pos.y > rect.top() + COL_HEADER {
                             let (row, col) = pointer_cell(pos);
-                            let single = self.selection() == (row, col, row, col);
-                            if response.clicked() && single && self.selected == (row, col) {
-                                self.begin_edit(row, col);
+                            let open_link =
+                                response.clicked() && ui.input(|input| input.modifiers.command);
+                            if open_link {
+                                if let Some(link) =
+                                    self.workbook.hyperlink_at(sheet_index, row, col)
+                                {
+                                    if sheet_link_allowed(&link.target) {
+                                        open_url = Some(link.target.clone());
+                                    }
+                                }
                             } else {
-                                self.commit();
-                                self.anchor = (row, col);
-                                self.selected = (row, col);
+                                let single = self.selection() == (row, col, row, col);
+                                if response.clicked() && single && self.selected == (row, col) {
+                                    self.begin_edit(row, col);
+                                } else {
+                                    self.commit();
+                                    self.anchor = (row, col);
+                                    self.selected = (row, col);
+                                }
+                                clicked = Some((row, col));
                             }
-                            clicked = Some((row, col));
                         }
                     }
                 } else if response.dragged() {
@@ -1749,10 +3818,13 @@ impl SheetView {
             }
         }
 
+        if let Some(url) = open_url {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
         if let Some((row, col)) = clicked {
             self.selected = (row, col);
         }
-        if self.scroll_to.take().is_some() || clicked.is_some() {
+        if clicked.is_some() {
             ui.ctx().request_repaint();
         }
     }
@@ -1796,9 +3868,144 @@ enum RowOp {
     Unfreeze,
 }
 
+/// Worksheet tab actions offered by the sheet menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SheetAction {
+    Add,
+    Rename,
+    Delete,
+    MoveLeft,
+    MoveRight,
+}
+
+enum FormatAction {
+    Copy,
+    Paste,
+    Clear,
+}
+
+fn parse_hex_color(value: &str) -> Option<Color32> {
+    let hex = value.trim().trim_start_matches('#');
+    let hex = if hex.len() == 8 { &hex[2..] } else { hex };
+    if hex.len() != 6 {
+        return None;
+    }
+    let byte = |range: std::ops::Range<usize>| u8::from_str_radix(&hex[range], 16).ok();
+    Some(Color32::from_rgb(byte(0..2)?, byte(2..4)?, byte(4..6)?))
+}
+
+fn cell_visual_style(formatting: &betteroffice_xlsx::SelectionFormatting) -> CellVisualStyle {
+    CellVisualStyle {
+        bold: formatting.bold.unwrap_or(false),
+        italic: formatting.italic.unwrap_or(false),
+        strikethrough: formatting.strikethrough.unwrap_or(false),
+        font_size: formatting.font_size.map(|size| (size * 96.0 / 72.0) as f32),
+        text_color: formatting.text_color.as_deref().and_then(parse_hex_color),
+        fill: formatting.fill_color.as_deref().and_then(parse_hex_color),
+        align: formatting.horizontal_alignment,
+        valign: formatting.vertical_alignment,
+        wrap: formatting.text_wrapping == Some(TextWrapping::Wrap),
+    }
+}
+
+fn cell_galley(
+    painter: &egui::Painter,
+    text: &str,
+    theme: &Theme,
+    style: CellVisualStyle,
+    wrap_width: Option<f32>,
+) -> std::sync::Arc<egui::Galley> {
+    let color = style.text_color.unwrap_or(theme.palette.label_secondary);
+    let mut font = theme.font_id(TextRole::Caption);
+    if let Some(size) = style.font_size {
+        font.size = size.clamp(8.0, 28.0);
+    }
+    if style.bold {
+        font = theme.heading_font(font.size);
+    }
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = wrap_width.unwrap_or(f32::INFINITY);
+    job.wrap.break_anywhere = wrap_width.is_some();
+    job.append(
+        &truncate(text, 60),
+        0.0,
+        TextFormat {
+            font_id: font,
+            color,
+            italics: style.italic,
+            strikethrough: if style.strikethrough {
+                Stroke::new(1.0, color)
+            } else {
+                Stroke::NONE
+            },
+            ..Default::default()
+        },
+    );
+    painter.layout_job(job)
+}
+
 /// A palette colour as the `#rrggbb` an engine fill takes.
+fn conditional_hex(color: Option<&str>) -> Result<Option<String>, SheetError> {
+    let Some(color) = color else {
+        return Ok(None);
+    };
+    let value = color.trim().trim_start_matches('#');
+    if value.len() != 6 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(SheetError("条件格式颜色需为 #RRGGBB 格式".to_owned()));
+    }
+    Ok(Some(format!("#{}", value.to_ascii_uppercase())))
+}
+
+fn color_label(index: u8) -> &'static str {
+    match index {
+        0 => "绿色",
+        1 => "红色",
+        2 => "黄色",
+        _ => "蓝色",
+    }
+}
+
+fn sheet_link_allowed(url: &str) -> bool {
+    let url = url.trim();
+    !url.chars().any(char::is_whitespace)
+        && (url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:"))
+}
+
 fn fill_hex(color: Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+}
+
+fn replace_text_case_insensitive(
+    text: &str,
+    query: &str,
+    replacement: &str,
+    all: bool,
+) -> (String, usize) {
+    let needle: Vec<char> = query.chars().collect();
+    if needle.is_empty() {
+        return (text.to_owned(), 0);
+    }
+    let haystack: Vec<char> = text.chars().collect();
+    let mut output = String::new();
+    let mut index = 0usize;
+    let mut count = 0usize;
+    while index < haystack.len() {
+        let matches = index + needle.len() <= haystack.len()
+            && (0..needle.len()).all(|offset| {
+                haystack[index + offset]
+                    .to_lowercase()
+                    .eq(needle[offset].to_lowercase())
+            });
+        if matches && (all || count == 0) {
+            output.push_str(replacement);
+            index += needle.len();
+            count += 1;
+        } else {
+            output.push(haystack[index]);
+            index += 1;
+        }
+    }
+    (output, count)
 }
 
 fn truncate(text: &str, max: usize) -> String {
@@ -1904,6 +4111,72 @@ mod tests {
     }
 
     #[test]
+    fn wraps_and_vertically_aligns_cells() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .patch_style_range(
+                0,
+                0,
+                0,
+                0,
+                0,
+                StylePatch {
+                    text_wrapping: Some(TextWrapping::Wrap),
+                    vertical_alignment: Some(VerticalAlignment::Bottom),
+                    ..Default::default()
+                },
+            )
+            .expect("patch wrap/valign");
+        let formatting = workbook.formatting(0, 0, 0, 0, 0).expect("formatting");
+        assert_eq!(formatting.text_wrapping, Some(TextWrapping::Wrap));
+        assert_eq!(
+            formatting.vertical_alignment,
+            Some(VerticalAlignment::Bottom)
+        );
+        let style = workbook.sheet(0).expect("sheet").cell_style(0, 0);
+        assert!(style.wrap);
+        assert_eq!(style.valign, Some(VerticalAlignment::Bottom));
+    }
+
+    #[test]
+    fn sets_row_height_and_column_width() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        let (_, _, _, before_height) = workbook.cell_rect(0, 1, 0).expect("B1 rect");
+        workbook
+            .set_row_height(0, 1, Some(36.0))
+            .expect("row height");
+        let (_, _, _, after_height) = workbook.cell_rect(0, 1, 0).expect("B1 rect");
+        assert!(after_height > before_height);
+        workbook
+            .set_row_height(0, 1, None)
+            .expect("reset row height");
+        let (_, _, before_width, _) = workbook.cell_rect(0, 1, 1).expect("B2 rect");
+        workbook
+            .set_column_width(0, 1, Some(20.0))
+            .expect("column width");
+        let (_, _, after_width, _) = workbook.cell_rect(0, 1, 1).expect("B2 rect");
+        assert!(after_width > before_width);
+        workbook
+            .set_column_width(0, 1, None)
+            .expect("reset column width");
+        assert!(workbook.set_row_height(0, 1, Some(-1.0)).is_err());
+        assert!(workbook.set_column_width(0, 1, Some(300.0)).is_err());
+    }
+
+    #[test]
+    fn autofits_columns_to_their_displayed_text() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .edit_cell(0, 3, 5, "这是一段很长的测试文本")
+            .expect("long text");
+        let (_, _, before_width, _) = workbook.cell_rect(0, 3, 5).expect("cell rect");
+        workbook.autofit_columns(0, 5, 5).expect("autofit");
+        let (_, _, after_width, _) = workbook.cell_rect(0, 3, 5).expect("cell rect");
+        assert!(after_width > before_width);
+        assert!(workbook.autofit_columns(0, 2, 1).is_err());
+    }
+
+    #[test]
     fn pastes_tsv_and_clears_a_range() {
         let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
         workbook
@@ -1933,6 +4206,29 @@ mod tests {
             .expect("bold");
         let formatting = workbook.formatting(0, 0, 0, 0, 0).expect("formatting");
         assert_eq!(formatting.bold, Some(true));
+        workbook
+            .patch_style(
+                0,
+                2,
+                0,
+                StylePatch {
+                    bold: Some(true),
+                    italic: Some(true),
+                    font_size: Some(16.0),
+                    text_color: Some("#ff0000".to_owned()),
+                    fill_color: Some("#00ff00".to_owned()),
+                    horizontal_alignment: Some(HorizontalAlignment::Center),
+                    ..Default::default()
+                },
+            )
+            .expect("styled cell");
+        let style = workbook.sheet(0).expect("sheet").cell_style(2, 0);
+        assert!(style.bold);
+        assert!(style.italic);
+        assert_eq!(style.font_size, Some(16.0_f32 * 96.0 / 72.0));
+        assert_eq!(style.text_color, Some(Color32::from_rgb(255, 0, 0)));
+        assert_eq!(style.fill, Some(Color32::from_rgb(0, 255, 0)));
+        assert_eq!(style.align, Some(HorizontalAlignment::Center));
     }
 
     #[test]
@@ -1957,6 +4253,184 @@ mod tests {
             .expect("border");
         let formatting = workbook.formatting(0, 0, 0, 1, 1).expect("formatting");
         assert_eq!(formatting.border_preset, Some(BorderPreset::All));
+    }
+
+    #[test]
+    fn copies_and_applies_cell_formatting() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .edit_cells(
+                0,
+                &[
+                    (20, 0, "源".to_owned()),
+                    (20, 1, "目标".to_owned()),
+                    (21, 1, "目标 2".to_owned()),
+                ],
+            )
+            .expect("seed");
+        workbook
+            .patch_style(
+                0,
+                20,
+                0,
+                StylePatch {
+                    bold: Some(true),
+                    italic: Some(true),
+                    font_size: Some(16.0),
+                    fill_color: Some("#ffeeaa".to_owned()),
+                    text_color: Some("#112233".to_owned()),
+                    horizontal_alignment: Some(HorizontalAlignment::Center),
+                    vertical_alignment: Some(VerticalAlignment::Middle),
+                    ..Default::default()
+                },
+            )
+            .expect("style source");
+        assert!(!workbook.has_copied_format());
+        assert!(workbook.apply_copied_format(0, 20, 1, 21, 1).is_err());
+        workbook.copy_format(0, 20, 0, 20, 0).expect("copy format");
+        assert!(workbook.has_copied_format());
+        workbook
+            .apply_copied_format(0, 20, 1, 21, 1)
+            .expect("apply format");
+        let source = workbook.sheet(0).expect("sheet").cell_style(20, 0);
+        let target = workbook.sheet(0).expect("sheet").cell_style(21, 1);
+        assert!(target.bold && target.italic);
+        assert_eq!(target.font_size, source.font_size);
+        assert_eq!(target.text_color, source.text_color);
+        assert_eq!(target.fill, source.fill);
+        assert_eq!(target.align, source.align);
+        assert_eq!(target.valign, source.valign);
+        let reopened = Workbook::from_bytes(workbook.save_bytes().expect("save"))
+            .expect("reopen formatted workbook");
+        let style = reopened.sheet(0).expect("sheet").cell_style(20, 1);
+        assert!(style.bold && style.italic);
+        assert_eq!(style.fill, source.fill);
+        workbook.clear_copied_format();
+        assert!(!workbook.has_copied_format());
+        assert!(workbook.apply_copied_format(0, 20, 1, 21, 1).is_err());
+    }
+
+    #[test]
+    fn sorts_rows_by_key_preserving_styles_and_translating_formulas() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .edit_cells(
+                0,
+                &[
+                    (30, 0, "c".to_owned()),
+                    (30, 1, "3".to_owned()),
+                    (30, 2, "=B31*10".to_owned()),
+                    (31, 0, "a".to_owned()),
+                    (31, 1, "1".to_owned()),
+                    (31, 2, "=B32*10".to_owned()),
+                    (32, 0, "b".to_owned()),
+                    (32, 1, "2".to_owned()),
+                    (32, 2, "=B33*10".to_owned()),
+                ],
+            )
+            .expect("seed");
+        workbook
+            .patch_style(
+                0,
+                30,
+                0,
+                StylePatch {
+                    bold: Some(true),
+                    ..Default::default()
+                },
+            )
+            .expect("style c row");
+        workbook
+            .sort_range(0, 30, 0, 32, 2, 1, SortOrder::Ascending)
+            .expect("sort ascending");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(30, 0), "a");
+        assert_eq!(sheet.cell_text(31, 0), "b");
+        assert_eq!(sheet.cell_text(32, 0), "c");
+        assert_eq!(sheet.cell_text(30, 2), "10");
+        assert_eq!(sheet.cell_text(31, 2), "20");
+        assert_eq!(sheet.cell_text(32, 2), "30");
+        assert_eq!(
+            workbook.cell_input(0, 30, 2),
+            "=B31*10",
+            "moved formulas translate their relative row references"
+        );
+        assert!(sheet.cell_style(32, 0).bold);
+        assert!(!sheet.cell_style(30, 0).bold);
+        workbook
+            .sort_range(0, 30, 0, 32, 2, 1, SortOrder::Descending)
+            .expect("sort descending");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(30, 0), "c");
+        assert_eq!(sheet.cell_text(31, 0), "b");
+        assert_eq!(sheet.cell_text(32, 0), "a");
+        assert_eq!(sheet.cell_text(30, 2), "30");
+        assert!(sheet.cell_style(30, 0).bold);
+        workbook.undo().expect("undo");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(30, 0), "a");
+        assert_eq!(sheet.cell_text(32, 0), "c");
+    }
+
+    #[test]
+    fn sort_keeps_blanks_last_and_rejects_unsafe_ranges() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .edit_cells(
+                0,
+                &[
+                    (40, 0, "b".to_owned()),
+                    (41, 0, String::new()),
+                    (42, 0, "a".to_owned()),
+                ],
+            )
+            .expect("seed");
+        workbook
+            .sort_range(0, 40, 0, 42, 0, 0, SortOrder::Ascending)
+            .expect("ascending");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(40, 0), "a");
+        assert_eq!(sheet.cell_text(41, 0), "b");
+        assert_eq!(sheet.cell_text(42, 0), "");
+        workbook
+            .sort_range(0, 40, 0, 42, 0, 0, SortOrder::Descending)
+            .expect("descending");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(40, 0), "b");
+        assert_eq!(sheet.cell_text(41, 0), "a");
+        assert_eq!(sheet.cell_text(42, 0), "");
+        assert!(workbook
+            .sort_range(0, 40, 0, 40, 0, 0, SortOrder::Ascending)
+            .is_err());
+        assert!(workbook
+            .sort_range(0, 40, 0, 42, 0, 1, SortOrder::Ascending)
+            .is_err());
+        workbook.merge_cells(0, 50, 0, 51, 0).expect("merge");
+        assert!(workbook
+            .sort_range(0, 50, 0, 51, 0, 0, SortOrder::Ascending)
+            .is_err());
+    }
+
+    #[test]
+    fn sort_selection_uses_active_column() {
+        let mut view = SheetView::from_bytes(SAMPLE.to_vec()).expect("view");
+        view.workbook
+            .edit_cells(
+                0,
+                &[
+                    (60, 0, "b".to_owned()),
+                    (60, 1, "2".to_owned()),
+                    (61, 0, "a".to_owned()),
+                    (61, 1, "1".to_owned()),
+                ],
+            )
+            .expect("seed");
+        view.select_range(60, 0, 61, 1);
+        view.sort_selection(SortOrder::Ascending).expect("sort");
+        assert_eq!(view.selected_cell(), (61, 1));
+        let sheet = view.workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(60, 0), "a");
+        assert_eq!(sheet.cell_text(61, 0), "b");
     }
 
     #[test]
@@ -1986,6 +4460,103 @@ mod tests {
     }
 
     #[test]
+    fn fills_down_and_right_with_relative_formulas() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .edit_cells(
+                0,
+                &[
+                    (9, 0, "3".to_owned()),
+                    (10, 0, "4".to_owned()),
+                    (11, 0, "5".to_owned()),
+                    (12, 0, "6".to_owned()),
+                    (9, 1, "=A10*2".to_owned()),
+                ],
+            )
+            .expect("seed cells");
+        workbook
+            .fill_selection(0, 9, 1, 12, 1, FillDirection::Down)
+            .expect("fill down");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(9, 1), "6");
+        assert_eq!(sheet.cell_text(10, 1), "8");
+        assert_eq!(sheet.cell_text(11, 1), "10");
+        assert_eq!(sheet.cell_text(12, 1), "12");
+        assert!(sheet.cell(12, 1).formula().is_some());
+        workbook
+            .edit_cells(0, &[(8, 0, "2".to_owned()), (8, 1, "=A9*10".to_owned())])
+            .expect("seed horizontal formula");
+        workbook
+            .fill_selection(0, 8, 1, 8, 2, FillDirection::Right)
+            .expect("fill right");
+        let sheet = workbook.sheet(0).expect("sheet");
+        assert_eq!(sheet.cell_text(8, 1), "20");
+        assert_eq!(sheet.cell_text(8, 2), "200");
+        assert!(workbook
+            .fill_selection(0, 9, 0, 9, 0, FillDirection::Down)
+            .is_err());
+        assert!(workbook
+            .fill_selection(0, 9, 0, 9, 0, FillDirection::Right)
+            .is_err());
+    }
+
+    #[test]
+    fn searches_cells_and_navigates_matches() {
+        let mut view = SheetView::from_bytes(SAMPLE.to_vec()).expect("view");
+        view.set_search("claude");
+        assert!(view.search_hits() >= 1);
+        assert_eq!(view.active_sheet(), 0);
+        assert_eq!(view.selected_cell(), (2, 0));
+        view.set_search("e");
+        let total = view.search_hits();
+        assert!(total > 1, "sample workbook should have several 'e' cells");
+        view.next_search_hit();
+        assert_eq!(view.search_index(), 1);
+        view.prev_search_hit();
+        assert_eq!(view.search_index(), 0);
+        view.set_search("no-such-cell-xyz");
+        assert_eq!(view.search_hits(), 0);
+        assert_eq!(view.selected_cell(), (2, 0));
+    }
+
+    #[test]
+    fn replaces_text_cells_and_skips_formulas() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .edit_cells(
+                0,
+                &[
+                    (10, 0, "Hello hello".to_owned()),
+                    (10, 1, "HELLO".to_owned()),
+                    (10, 2, "=\"hello\"".to_owned()),
+                ],
+            )
+            .expect("seed cells");
+        assert_eq!(
+            workbook
+                .replace_in_cell(0, 10, 0, "hello", "HI", false)
+                .expect("replace first"),
+            1
+        );
+        assert_eq!(
+            workbook.sheet(0).expect("sheet").cell_text(10, 0),
+            "HI hello"
+        );
+        assert_eq!(
+            workbook
+                .replace_in_cell(0, 10, 0, "hello", "HI", true)
+                .expect("replace rest"),
+            1
+        );
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(10, 0), "HI HI");
+        assert_eq!(workbook.replace_all("hello", "ok").expect("replace all"), 1);
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(10, 1), "ok");
+        assert_eq!(workbook.cell_input(0, 10, 2), "=\"hello\"");
+        assert_eq!(workbook.replace_all("missing", "x").expect("no matches"), 0);
+        assert!(workbook.replace_all("  ", "x").is_err());
+    }
+
+    #[test]
     fn view_meta_is_editable() {
         let view = SheetView::from_bytes(SAMPLE.to_vec()).expect("view");
         assert_eq!(view.meta().save_policy, SavePolicy::Editable);
@@ -1995,5 +4566,141 @@ mod tests {
             .read_only();
         assert_eq!(read_only.meta().save_policy, SavePolicy::ReadOnly);
         assert!(!read_only.meta().capabilities.edit);
+    }
+
+    #[test]
+    fn conditional_formats_highlight_and_persist() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook.edit_cell(0, 20, 0, "5").expect("positive");
+        workbook.edit_cell(0, 21, 0, "-2").expect("negative");
+        let base_fill = workbook.sheet(0).expect("sheet").cell_style(20, 0).fill;
+        assert!(workbook
+            .add_conditional_format(
+                0,
+                20,
+                0,
+                21,
+                0,
+                ConditionalOperator::GreaterThan,
+                &["0", "1"],
+                Some("#ccffcc"),
+                Some("#006600"),
+                true,
+            )
+            .is_err());
+        assert!(workbook
+            .add_conditional_format(
+                0,
+                20,
+                0,
+                21,
+                0,
+                ConditionalOperator::Between,
+                &["0"],
+                Some("#ccffcc"),
+                None,
+                false,
+            )
+            .is_err());
+        workbook
+            .add_conditional_format(
+                0,
+                20,
+                0,
+                21,
+                0,
+                ConditionalOperator::GreaterThan,
+                &["0"],
+                Some("#ccffcc"),
+                Some("#006600"),
+                true,
+            )
+            .expect("positive rule");
+        workbook
+            .add_conditional_format(
+                0,
+                20,
+                0,
+                21,
+                0,
+                ConditionalOperator::LessThan,
+                &["0"],
+                Some("#ffcccc"),
+                Some("#990000"),
+                false,
+            )
+            .expect("negative rule");
+        assert_eq!(workbook.conditional_formats(0).len(), 2);
+        let positive = workbook.sheet(0).expect("sheet").cell_style(20, 0);
+        assert_eq!(positive.fill, Some(Color32::from_rgb(0xcc, 0xff, 0xcc)));
+        assert_eq!(positive.text_color, Some(Color32::from_rgb(0, 0x66, 0)));
+        assert!(positive.bold);
+        let negative = workbook.sheet(0).expect("sheet").cell_style(21, 0);
+        assert_eq!(negative.fill, Some(Color32::from_rgb(0xff, 0xcc, 0xcc)));
+        assert!(!negative.bold);
+        let mut reopened =
+            Workbook::from_bytes(workbook.save_bytes().expect("save")).expect("reopen");
+        assert_eq!(reopened.conditional_formats(0).len(), 2);
+        assert_eq!(
+            reopened.sheet(0).expect("sheet").cell_style(20, 0).fill,
+            Some(Color32::from_rgb(0xcc, 0xff, 0xcc))
+        );
+        reopened.clear_conditional_formats(0).expect("clear rules");
+        assert!(reopened.conditional_formats(0).is_empty());
+        assert_eq!(
+            reopened.sheet(0).expect("sheet").cell_style(20, 0).fill,
+            base_fill
+        );
+    }
+
+    #[test]
+    fn hyperlinks_round_trip_and_validate() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        assert!(workbook
+            .set_hyperlink(0, 0, 0, 0, 0, "javascript:alert(1)")
+            .is_err());
+        workbook
+            .set_hyperlink(0, 0, 0, 0, 0, "https://example.com/docs")
+            .expect("set link");
+        assert_eq!(
+            workbook
+                .hyperlink_at(0, 0, 0)
+                .map(|link| link.target.as_str()),
+            Some("https://example.com/docs")
+        );
+        let reopened = Workbook::from_bytes(workbook.save_bytes().expect("save")).expect("reopen");
+        assert_eq!(
+            reopened
+                .hyperlink_at(0, 0, 0)
+                .map(|link| link.target.as_str()),
+            Some("https://example.com/docs")
+        );
+        let mut reopened = reopened;
+        reopened
+            .remove_hyperlink(0, 0, 0, 0, 0)
+            .expect("remove link");
+        assert!(reopened.hyperlink_at(0, 0, 0).is_none());
+    }
+
+    #[test]
+    fn adds_renames_moves_and_deletes_sheets() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        let original = workbook.sheet_count();
+        let added = workbook.add_sheet(None).expect("add sheet");
+        assert_eq!(added, original);
+        assert_eq!(workbook.sheet_count(), original + 1);
+        workbook.rename_sheet(added, "汇总").expect("rename sheet");
+        assert_eq!(workbook.sheet(added).expect("sheet").name, "汇总");
+        assert!(workbook.rename_sheet(added, "汇总").is_ok());
+        assert!(workbook.rename_sheet(added, "  ").is_err());
+        assert!(workbook.add_sheet(Some("汇总")).is_err());
+        workbook.move_sheet(added, 0).expect("move sheet");
+        assert_eq!(workbook.sheet(0).expect("sheet").name, "汇总");
+        workbook.delete_sheet(0).expect("delete sheet");
+        assert_eq!(workbook.sheet_count(), original);
+        while workbook.sheet_count() > 1 {
+            workbook.delete_sheet(0).expect("delete extra sheet");
+        }
+        assert!(workbook.delete_sheet(0).is_err());
     }
 }

@@ -154,6 +154,7 @@ impl<'a> Slider<'a> {
                 ui.ctx(),
                 response.id.with("hover"),
                 response.hovered() || response.dragged(),
+                theme.motion.hover,
             )
         } else {
             0.0
@@ -163,6 +164,7 @@ impl<'a> Slider<'a> {
                 ui.ctx(),
                 response.id.with("press"),
                 response.dragged() || response.is_pointer_button_down_on(),
+                theme.motion.press,
             )
         } else {
             0.0

@@ -466,8 +466,18 @@ pub(crate) fn row_background(
     theme: &Theme,
 ) {
     let radius = CornerRadius::same(theme.radius.button);
-    let hover_t = crate::motion::hover(ui.ctx(), id.with("row-hover"), hovered && !selected);
-    let select_t = crate::motion::toggle(ui.ctx(), id.with("row-selected"), selected, 0.14);
+    let hover_t = crate::motion::hover(
+        ui.ctx(),
+        id.with("row-hover"),
+        hovered && !selected,
+        theme.motion.hover,
+    );
+    let select_t = crate::motion::toggle(
+        ui.ctx(),
+        id.with("row-selected"),
+        selected,
+        theme.motion.control,
+    );
     let painter = ui.painter();
     if hover_t > 0.0 {
         painter.rect_filled(

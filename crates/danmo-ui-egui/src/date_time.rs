@@ -209,12 +209,13 @@ impl<'a> DateTimeField<'a> {
                                             ui.ctx(),
                                             response.id.with("selected"),
                                             is_selected,
-                                            0.12,
+                                            theme.motion.control,
                                         );
                                         let hover_t = crate::motion::hover(
                                             ui.ctx(),
                                             response.id.with("hover"),
                                             response.hovered() && !is_selected,
+                                            theme.motion.hover,
                                         );
                                         if is_selected || select_t > 0.0 {
                                             let fill = if is_selected {

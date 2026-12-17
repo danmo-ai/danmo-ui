@@ -66,14 +66,39 @@ impl<'a> Dialog<'a> {
         content: impl FnOnce(&mut Ui) -> R,
     ) -> Option<R> {
         let fade_id = Id::unique((self.id_salt, "fade"));
+        let previous_focus_key = fade_id.with("previous-focus");
+        let was_open_key = fade_id.with("was-open");
+        let was_open = ctx
+            .data(|data| data.get_temp::<bool>(was_open_key))
+            .unwrap_or(false);
+        let opening = *open && !was_open;
+        if opening {
+            let previous = ctx.memory(|memory| memory.focused());
+            ctx.data_mut(|data| {
+                data.insert_temp(previous_focus_key, previous);
+                data.insert_temp(was_open_key, true);
+            });
+        }
         if !*open {
+            if was_open {
+                let previous = ctx
+                    .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
+                    .flatten();
+                if let Some(previous) = previous {
+                    ctx.memory_mut(|memory| memory.request_focus(previous));
+                }
+                ctx.data_mut(|data| {
+                    data.insert_temp(was_open_key, false);
+                    data.insert_temp(previous_focus_key, None::<Id>);
+                });
+            }
             // Forget the last fade so the next opening starts from zero.
             motion::forget(ctx, fade_id);
             return None;
         }
         let theme = theme(ctx);
         // The dialog and its scrim ease in together.
-        let fade = motion::appear(ctx, fade_id, 0.16);
+        let fade = motion::appear(ctx, fade_id, theme.motion.control);
         // The reference dialog: layer-01, 12 pt corners, overlay elevation, 16 in.
         let frame = egui::Frame::new()
             .fill(theme.palette.bg_base)
@@ -103,8 +128,12 @@ impl<'a> Dialog<'a> {
                     let (rect, response) =
                         ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::click());
                     let painter = ui.painter();
-                    let hover_t =
-                        motion::hover(ui.ctx(), response.id.with("hover"), response.hovered());
+                    let hover_t = motion::hover(
+                        ui.ctx(),
+                        response.id.with("hover"),
+                        response.hovered(),
+                        theme.motion.hover,
+                    );
                     if hover_t > 0.0 {
                         painter.rect_filled(
                             rect,
@@ -124,6 +153,9 @@ impl<'a> Dialog<'a> {
                     response.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::Role::Button, true, "关闭")
                     });
+                    if opening {
+                        response.request_focus();
+                    }
                     if response.clicked() {
                         close_clicked = true;
                     }

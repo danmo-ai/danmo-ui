@@ -31,3 +31,6 @@ tree-sitter = [
   "dep:tree-sitter-python",
   "dep:tree-sitter-json",
 ]
+
+[dev-dependencies]
+egui_kittest.workspace = true

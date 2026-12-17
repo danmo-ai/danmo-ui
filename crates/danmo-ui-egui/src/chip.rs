@@ -114,7 +114,12 @@ impl<'a> StatusChip<'a> {
             Sense::hover()
         });
         if self.actionable {
-            let hover_t = motion::hover(ui.ctx(), response.id.with("hover"), response.hovered());
+            let hover_t = motion::hover(
+                ui.ctx(),
+                response.id.with("hover"),
+                response.hovered(),
+                theme.motion.hover,
+            );
             if response.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }

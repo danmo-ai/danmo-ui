@@ -1,6 +1,10 @@
 (() => {
   if (window.__danmoAnnotate) return;
 
+  const prefersReducedMotion =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   const state = {
     active: false,
     locked: false,
@@ -32,7 +36,9 @@
     border: '1.5px solid',
     borderRadius: '3px',
     boxShadow: '0 0 0 9999px rgba(8, 10, 16, 0.42)',
-    transition: 'left 70ms ease, top 70ms ease, width 70ms ease, height 70ms ease',
+    transition: prefersReducedMotion
+      ? 'none'
+      : 'left 70ms ease, top 70ms ease, width 70ms ease, height 70ms ease',
     pointerEvents: 'none',
     display: 'none'
   });
@@ -90,7 +96,9 @@
     display: 'none',
     borderRadius: '3px',
     pointerEvents: 'none',
-    transition: 'left 90ms ease, top 90ms ease, width 90ms ease, height 90ms ease'
+    transition: prefersReducedMotion
+      ? 'none'
+      : 'left 90ms ease, top 90ms ease, width 90ms ease, height 90ms ease'
   });
 
   const host = document.createElement('div');
@@ -367,4 +375,8 @@
     const el = elementAt(window.innerWidth / 2, window.innerHeight / 2);
     if (el) showSpotlight(el, false);
   };
+  // Pure helpers exposed for the Node test harness (inactive in the webview).
+  if (typeof globalThis !== 'undefined' && globalThis.__DANMO_ANNOTATE_TEST__) {
+    globalThis.__danmoAnnotateTest = { selector, describe, fade };
+  }
 })();

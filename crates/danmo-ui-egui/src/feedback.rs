@@ -527,9 +527,18 @@ impl CountBadge {
         };
         let theme = theme(ui.ctx());
         let (fill, fg) = match self.tone {
-            Tone::Danger => (theme.palette.danger, Color32::WHITE),
-            Tone::Warning => (theme.palette.warning, theme.palette.label_on_accent),
-            Tone::Success => (theme.palette.success, theme.palette.label_on_accent),
+            Tone::Danger => (
+                theme.palette.danger,
+                theme.palette.ink_on(theme.palette.danger),
+            ),
+            Tone::Warning => (
+                theme.palette.warning,
+                theme.palette.ink_on(theme.palette.warning),
+            ),
+            Tone::Success => (
+                theme.palette.success,
+                theme.palette.ink_on(theme.palette.success),
+            ),
             Tone::Accent => (theme.palette.accent, theme.palette.label_on_accent),
             Tone::Neutral => (theme.palette.fill_tertiary, theme.palette.label_primary),
         };
@@ -583,10 +592,7 @@ impl DiffChanges {
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let (add_font, del_font): (egui::FontId, egui::FontId) = if self.compact {
-            (
-                egui::FontId::proportional(spec::UI_MICRO.size),
-                egui::FontId::proportional(spec::UI_MICRO.size),
-            )
+            (theme.small_font(), theme.small_font())
         } else {
             (theme.font_id(TextRole::Mono), theme.font_id(TextRole::Mono))
         };

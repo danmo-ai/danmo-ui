@@ -34,7 +34,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 | `border` / `border_subtle` / `border_strong` / `border_hairline` | 分隔与描边 |
 | `surface_inset` / `surface_inset_hover` / `row_active` | overlay 悬停、按下、列表行高亮 |
 | `accent` / `accent_tint` / `accent_border` | 选中、强调、焦点外强调 |
-| `contrast` / `label_contrast` / `overlay_contrast_*` | 主按钮的对比表面 |
+| `contrast` / `label_contrast` / `contrast_chip` / `overlay_contrast_*` | 主按钮的对比表面、文字与其上的低透明度 chip |
 | `success/warning/danger` + `*_surface/*_border` | 语义状态 |
 | `diff_add` / `diff_del` | 代码 diff 的增删色 |
 | `avatars` / `avatar_fg` | 项目与账号标识 |
@@ -45,6 +45,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 悬停 overlay 用 `surface_inset`；按下用 `surface_inset_hover`；列表行悬停用 `row_active`（暗色比 overlay 更强）。
 - 选中态用 `accent` 或 `accent_tint`，不要整块高饱和蓝。
 - 禁用态优先整体 50% 透明度，而不是换一套灰色。
+- 语义实心徽标（CountBadge 的 danger / warning / success）前景用 `Palette::ink_on(fill)` 按相对亮度选择，不用裸白色。
 
 ### 3.2 排版
 
@@ -63,7 +64,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 规则：
 
-- 新组件优先用 `spec::*` 常量；旧组件通过 `TextRole` 对齐同一张表。
+- 新组件优先用 `spec::*` 常量；旧组件通过 `TextRole` 对齐同一张表；11 pt 常规提示 / 描述文字统一用 `Theme::small_font()`，不在组件内直接构造 `FontId::proportional`。
 - 强调靠 530 / 600 字重，不靠更大字号。
 - 标签、按钮、菜单行禁止使用 14 pt 正文尺寸。
 - 文档正文可用 14 / 22.4；UI 正文保持 13 / 20。
@@ -97,7 +98,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ### 3.6 动效
 
-- 悬停：100ms cubic-out 渐入/渐出；按下：80ms；弹层入场：140–160ms；折叠/展开：180ms；指示器滑动：`motion::SNAPPY` 临界阻尼弹簧。
+- 时长单一来源是 `Theme.motion`：`hover` 100ms、`press` 80ms、`overlay` 140ms、`control` 160ms、`disclosure` 180ms；缓动均为 cubic-out，widget 通过 `danmo_ui_egui::motion` 传入对应时长。指示器滑动用 `core::motion::SNAPPY` 临界阻尼弹簧。
 - 悬停与按下 overlay 交叉淡入（按下覆盖悬停），不同时叠加；只动 opacity、位移和颜色；不做弹跳。
 - 折叠箭头、Select 下拉箭头、树/表格排序箭头随状态旋转；Tabs 下划线、PillTabs/SectionTabs 选中块、Segmented 滑块随选中项平滑滑动。
 - Loader/Spinner 以 900ms 周期旋转 1/3 弧（20% 轨道、圆头端点），30fps 采样；Skeleton 以 2s 周期在 1.0→0.5→1.0 间呼吸，30fps 采样；Progress/ProgressCircle 数值变化用 `motion::SMOOTH` 过渡。
@@ -142,13 +143,14 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - ghost 触发器：28 高 / 6 圆角 / 左 11 / 右 7 / gap 4 / 13/440。
 - 选择器弹层：半径 8、4 inset、行 28 / 4 圆角 / 行距 2、左 12 / 右 6、最大 192、右对齐。
 - Menu 表面：半径 6、2 inset、行 28 / 4 圆角 / 左 12 / 右 6 / gap 8；行文字 13/440；勾选列 16；分组和快捷键 11/530。
-- 菜单项、选择项必须有可见的悬停/焦点高亮（100ms 淡入）；Select 触发器箭头随展开旋转 180°；弹层展开时 140ms 淡入。Escape 关闭并把焦点还给触发器。
+- 菜单项、选择项必须有可见的悬停/焦点高亮（100ms 淡入）；Select 触发器箭头随展开旋转 180°；弹层展开时 140ms 淡入。Select 触发器聚焦后 Enter / Space 打开；弹层内方向键移动行焦点（2px 焦点环 + 自动滚入视野）、Home / End 跳到首尾、Enter / Space 选择；Escape 关闭并把焦点还给触发器。
 
 ### 4.5 Tabs
 
 - 高度 32；左右内边距 8；文字 13/440；选中 13/530。
 - 下划线 1px（选中指示 2px，底部 2px 内缩 10）；图标 16；计数徽标 11/530。
 - 下划线、PillTabs / SectionTabs 选中块与 Segmented 滑块使用 `motion::SNAPPY` 弹簧滑动；悬停块 100ms 淡入。
+- 键盘：Tabs / PillTabs / SectionTabs 与 Segmented 采用 roving focus（只有当前选中项可 Tab 聚焦），方向键循环切换、Home / End 跳到首尾，并把焦点带到新选中项。
 - PillTabs 使用同一类型与高度，不单独发明字号。
 
 ### 4.6 Dialog
@@ -177,28 +179,30 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **Keycap**：最小 14×14、圆角 2、11/530 uppercase；多个键 gap 2。
 - **Avatar**：16/20/28；人像圆形，项目 4/6 圆角；首字母 11/530；未读点 6。
 - **DiffChanges**：`+N` success、`−N` danger，11/440，gap 8。
+- **Image / Frame**：`ImageView` 聚焦后 `+/- =` 缩放、`0` 原始尺寸、`F` 适应、方向键平移；可访问角色为 Image 并描述操作。`FrameView` 复用纹理绘制连续帧，暴露 `Role::Image`「实时帧 N」。
+- **Charts**：Bar / Line / Stacked 暴露 `Role::Image` 可访问摘要（类型、序列名、数据点数、最大值）；StackedBarChart 在图表下方渲染系列圆点 + 名称图例。
 - **ProgressCircle**：track `fill_quaternary`，progress `label_secondary`；默认 14 直径；进度值弹簧过渡。
 - **TextShimmer**：13/530，透明度 0.45–1.0 平滑呼吸，30fps；Reduce Motion 固定为 0.85；流式结束立即停止。
 - **Spinner / Loader**：900ms 一圈、1/3 弧、20% 轨道、圆头端点，30fps；Reduce Motion 停在起始姿态。
 - **Skeleton**：2s 周期 1.0→0.5→1.0 呼吸，30fps；Reduce Motion 保持 1.0。
 - **Collapse**：表头 30 高、左右 12、13/440、右侧 14px chevron；内容 12 内边距。
-- **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中 `row_active` 或 accent tint；不画重边框。
+- **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中 `row_active` 或 accent tint；不画重边框。Tree / Table 行支持键盘：方向键移动行焦点并同步选中、Tree 的 Left / Right 折叠 / 展开、Enter / Space 激活，聚焦行画 2px 内焦点环；Table 可排序表头聚焦后 Enter / Space 切换排序方向，并通过 `selected` + `value` 暴露当前排序状态。
 - **Scrollbar**：4px thumb / 8px gutter；Native egui 静止 4、悬停 6（`bar_width` 同时是命中区）；悬停只换 thumb 色为 `scrollbar_thumb_hover`，不画轨道背景。
 
 ## 5. 文档 Surface
 
-- Markdown：正文 14/22.4；标题使用 600 字重；代码块 Mono 14/21。
+- Markdown：正文 14/22.4；标题使用 600 字重；代码块 Mono 14/21。图片失败 / 离线占位使用 `surface_inset` + `border_subtle` 卡片（图标随失败类型变化），远程图片失败提供 small「重试加载图片」按钮。
 - Code / Diff：行高与 UI 一致（默认 21）；语法色只从 `SyntaxPalette`；diff 增删用 `diff_add/diff_del`。
-- Image：默认适应窗口；支持 10%–800% 缩放、拖拽平移、双击切换适应/原始；元信息使用 Caption，stage 使用 `surface_inset`。
+- Image：默认适应窗口；支持 10%–800% 缩放、拖拽平移、双击切换适应/原始；聚焦后可用 `+/-/=` 缩放、`0` 原始尺寸、`F` 适应与方向键平移；元信息使用 Caption，stage 使用 `surface_inset`。
 - PDF / Word / Sheet / Slides：只读优先；页面 chrome、缩放、工具栏沿用同一套控件尺寸与字体。
 - 文档表面不感知产品会话；编辑写回通过 host 的 `SavePolicy`。
-- WebView：地址栏使用共享 TextInput，站点图标（HTTPS/HTTP/本地）在输入框内，提示朝上；导航/停止/复制/外部打开属于通用 chrome。
+- WebView：地址栏使用共享 TextInput，站点图标（HTTPS/HTTP/本地）在输入框内，提示朝上；导航/停止/复制/外部打开属于通用 chrome。注入脚本失败显示 Notice；`annotate.js` 的聚光灯 / 高亮过渡尊重 `prefers-reduced-motion`。
 - 元素批注：选择模式在页面内画暗底 + 聚光灯 + 元素标签 + 顶部提示条；选中后页面保持压暗并高亮，IPC 回传 selector/文本/位置。面板内的批注卡片（元素徽标 + 快捷意图 + 多行输入 + 快捷键）与批注列表（序号、备注、悬停即时页面高亮、删除）属于通用 chrome；「填入输入框」交回 host，不感知产品会话。
 
 ## 6. 可访问性与 CJK
 
 - 所有控件有可访问名称；图标按钮必须有 label；危险/成功不能只靠颜色。
-- 键盘：Tab 顺序稳定；Escape 关闭浮层；输入框与菜单行有清晰焦点环。
+- 键盘：Tab 顺序稳定（复合控件使用 roving focus）；方向键 / Home / End / Enter / Space 语义符合 WAI-ARIA；Escape 关闭浮层并归还焦点；输入框、菜单行、Select 选项与 ImageView 有清晰焦点环。
 - CJK：Inter 永远带 CJK fallback；中文不使用 `mono`；截断使用省略号，不硬切半个字。
 - 焦点环不能被裁切；滚动容器要为焦点环留出空间。
 
@@ -215,8 +219,9 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`
 - `cargo check -p web-demo --target wasm32-unknown-unknown`
+- 键盘与动效：`cargo test -p danmo-ui-egui --test keyboard`、`cargo test -p component-gallery --test motion`。
 - 视觉：`cargo test -p component-gallery --test preview_extra -- --ignored --nocapture`，再看 `target/preview-*.png`。
-- 视觉变更后更新 a11y golden 与 kit 快照（见 `AGENTS.md`）。
+- 视觉变更后更新 a11y golden 与 kit 快照（`kit_diff` 覆盖 10 深色 + 8 浅色分区）。
 
 ## 9. 归属
 

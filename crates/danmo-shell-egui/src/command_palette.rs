@@ -56,14 +56,38 @@ impl<'a> CommandPalette<'a> {
     /// Show the palette. Returns the command chosen this frame, if any.
     pub fn show(self, ctx: &egui::Context, registry: &CommandRegistry) -> Option<CommandId> {
         let fade_id = Id::unique("danmo-command-palette-fade");
+        let previous_focus_key = fade_id.with("previous-focus");
+        let was_open_key = fade_id.with("was-open");
+        let was_open = ctx
+            .data(|data| data.get_temp::<bool>(was_open_key))
+            .unwrap_or(false);
         if !self.state.open {
+            if was_open {
+                let previous = ctx
+                    .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
+                    .flatten();
+                if let Some(previous) = previous {
+                    ctx.memory_mut(|memory| memory.request_focus(previous));
+                }
+                ctx.data_mut(|data| {
+                    data.insert_temp(was_open_key, false);
+                    data.insert_temp(previous_focus_key, None::<Id>);
+                });
+            }
             // Forget the last fade so the next opening starts from zero.
             motion::forget(ctx, fade_id);
             return None;
         }
+        if !was_open {
+            let previous = ctx.memory(|memory| memory.focused());
+            ctx.data_mut(|data| {
+                data.insert_temp(previous_focus_key, previous);
+                data.insert_temp(was_open_key, true);
+            });
+        }
         let theme = theme(ctx);
         // The palette and its scrim ease in together, like the dialogs.
-        let fade = motion::appear(ctx, fade_id, 0.14);
+        let fade = motion::appear(ctx, fade_id, theme.motion.overlay);
 
         let mut step: i32 = 0;
         let mut activate = false;
@@ -104,6 +128,16 @@ impl<'a> CommandPalette<'a> {
         }
         if close {
             self.state.open = false;
+            let previous = ctx
+                .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
+                .flatten();
+            if let Some(previous) = previous {
+                ctx.memory_mut(|memory| memory.request_focus(previous));
+            }
+            ctx.data_mut(|data| {
+                data.insert_temp(was_open_key, false);
+                data.insert_temp(previous_focus_key, None::<Id>);
+            });
             return chosen;
         }
 
@@ -181,8 +215,12 @@ impl<'a> CommandPalette<'a> {
                         self.state.selected = index;
                     }
                     let selected = index == self.state.selected;
-                    let selected_t =
-                        motion::toggle(ui.ctx(), response.id.with("selected"), selected, 0.12);
+                    let selected_t = motion::toggle(
+                        ui.ctx(),
+                        response.id.with("selected"),
+                        selected,
+                        theme.motion.control,
+                    );
                     if selected_t > 0.0 {
                         ui.painter().rect_filled(
                             rect,

@@ -89,11 +89,11 @@ fn pdf_search_finds_pages() {
     harness.step();
     harness.step();
 
-    let search = harness.get_by_role(Role::TextInput);
+    let search = harness.get_by_role_and_label(Role::TextInput, "搜索 PDF 文本");
     search.click();
     harness.step();
     harness
-        .get_by_role(Role::TextInput)
+        .get_by_role_and_label(Role::TextInput, "搜索 PDF 文本")
         .type_text("DANMO-UI-PDF-SEARCH-TOKEN");
     harness.step();
     harness.step();

@@ -62,3 +62,8 @@ pub(crate) fn sheen(
     };
     painter.rect_filled(band, corners, top.gamma_multiply(0.75));
 }
+
+/// A disabled control is painted at 50% opacity.
+pub(crate) fn dim(color: Color32) -> Color32 {
+    color.gamma_multiply(0.5)
+}

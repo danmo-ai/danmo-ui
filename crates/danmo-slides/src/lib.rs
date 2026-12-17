@@ -4,10 +4,10 @@
 //! text for copy and the thumbnail strip, and paints rendered slides as egui
 //! textures. Editing and write-back stay out of scope.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use egui::{
-    Color32, CornerRadius, RichText, ScrollArea, Sense, TextureHandle, TextureOptions, Vec2,
+    Color32, CornerRadius, RichText, ScrollArea, Sense, TextureHandle, TextureOptions, Ui, Vec2,
 };
 
 use betteroffice_pptx::{
@@ -24,13 +24,46 @@ use danmo_document_core::{
 use danmo_ui_core::Icon;
 use danmo_ui_egui::{
     menu_item, ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle, theme, Button,
-    ControlSize, IconButton, MenuButton,
+    ButtonVariant, ControlSize, IconButton, MenuButton, TextInput,
 };
 
 const DEFAULT_ASPECT: f32 = 16.0 / 9.0;
 
 /// Rendered slides (canvas and thumbnails) kept as GPU textures.
 const MAX_CACHED_SLIDES: usize = 48;
+
+fn replace_text_case_insensitive(
+    text: &str,
+    query: &str,
+    replacement: &str,
+    all: bool,
+) -> (String, usize) {
+    let needle: Vec<char> = query.chars().collect();
+    if needle.is_empty() {
+        return (text.to_owned(), 0);
+    }
+    let haystack: Vec<char> = text.chars().collect();
+    let mut output = String::new();
+    let mut index = 0usize;
+    let mut count = 0usize;
+    while index < haystack.len() {
+        let matches = index + needle.len() <= haystack.len()
+            && (0..needle.len()).all(|offset| {
+                haystack[index + offset]
+                    .to_lowercase()
+                    .eq(needle[offset].to_lowercase())
+            });
+        if matches && (all || count == 0) {
+            output.push_str(replacement);
+            index += needle.len();
+            count += 1;
+        } else {
+            output.push(haystack[index]);
+            index += 1;
+        }
+    }
+    (output, count)
+}
 
 #[derive(Debug)]
 pub struct SlidesError(pub String);
@@ -48,6 +81,7 @@ pub struct Slide {
     pub index: usize,
     pub title: String,
     pub body: Vec<String>,
+    pub notes: String,
 }
 
 impl Slide {
@@ -66,17 +100,50 @@ impl Slide {
     }
 }
 
+/// One review comment anchored on a slide.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlideComment {
+    pub id: String,
+    pub slide: usize,
+    pub author: String,
+    pub text: String,
+    pub resolved: bool,
+    pub created: Option<String>,
+}
+
 /// Bytes and content type of an image the host picks.
 pub type ImageSource = (Vec<u8>, String);
 
 type ImagePicker = Box<dyn Fn() -> Option<ImageSource>>;
 
-/// A shape copied for pasting: its preset geometry, rect and resolved fill.
+/// Alignment of one shape against the slide bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShapeAlignment {
+    Left,
+    HorizontalCenter,
+    Right,
+    Top,
+    VerticalCenter,
+    Bottom,
+}
+
+/// One slide layout a deck offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlideLayoutInfo {
+    pub part_path: String,
+    pub name: String,
+    pub layout_type: Option<String>,
+}
+
+/// A shape copied for pasting: geometry, rect, fill, stroke and text-box text.
 #[derive(Clone)]
 pub struct ShapeClip {
     pub geometry: String,
     pub rect: (f32, f32, f32, f32),
     pub fill: Option<String>,
+    pub stroke: Option<(Option<String>, f64)>,
+    pub text_box: bool,
+    pub text: Option<String>,
 }
 
 /// What a shape's text story looks like, for the toolbar's toggle states.
@@ -85,6 +152,7 @@ pub struct StoryFace {
     pub style: TextStyle,
     pub length: u32,
     pub alignment: Option<String>,
+    pub bullets: bool,
 }
 
 /// A shape as an outline lists it: identity, preset geometry, rect in CSS
@@ -144,7 +212,12 @@ fn build_slides(snapshot: &betteroffice_pptx::DeckSnapshot) -> Vec<Slide> {
         if title.is_empty() && !body.is_empty() {
             title = body.remove(0);
         }
-        slides.push(Slide { index, title, body });
+        slides.push(Slide {
+            index,
+            title,
+            body,
+            notes: slide.notes.clone(),
+        });
     }
     slides
 }
@@ -177,7 +250,7 @@ impl Presentation {
         self.slides.get(index)
     }
 
-    /// The shape under a slide-space point, with its first text story when it has one.
+    /// The shape under a slide-space point, with the text story that was hit.
     pub fn shape_at(
         &self,
         index: usize,
@@ -185,22 +258,95 @@ impl Presentation {
         y: f32,
     ) -> Option<(String, Option<(String, String)>)> {
         let hit = self.engine.hit_test(index, x, y).ok().flatten()?;
-        let shape_id = match hit {
-            betteroffice_pptx::HitTestResult::Text { shape_id, .. }
-            | betteroffice_pptx::HitTestResult::Shape { shape_id } => shape_id,
+        let (shape_id, hit_story) = match hit {
+            betteroffice_pptx::HitTestResult::Text {
+                shape_id, story_id, ..
+            } => (shape_id, Some(story_id)),
+            betteroffice_pptx::HitTestResult::Shape { shape_id } => (shape_id, None),
         };
-        let snapshot = self.snapshot.as_ref()?;
-        let shape = snapshot
-            .slides
-            .get(index)?
-            .shapes
-            .iter()
-            .find(|shape| shape.id == shape_id)?;
-        let story = shape
-            .text_stories
-            .first()
+        let shape = self.shape_snapshot(index, &shape_id)?;
+        let story = hit_story
+            .and_then(|story_id| shape.text_stories.iter().find(|story| story.id == story_id))
+            .or_else(|| shape.text_stories.first())
             .map(|story| (story.id.clone(), story.plain_text()));
         Some((shape_id, story))
+    }
+
+    fn shape_snapshot(
+        &self,
+        slide: usize,
+        shape_id: &str,
+    ) -> Option<&betteroffice_pptx::ShapeSnapshot> {
+        self.snapshot
+            .as_ref()?
+            .slides
+            .get(slide)?
+            .shapes
+            .iter()
+            .find(|shape| shape.id == shape_id)
+    }
+
+    /// A table shape's dimensions as `(rows, columns)`.
+    pub fn table_dimensions(&self, slide: usize, shape_id: &str) -> Option<(usize, usize)> {
+        let shape = self.shape_snapshot(slide, shape_id)?;
+        let betteroffice_pptx::GraphicFrameData::Table(table) = shape.graphic.as_ref()? else {
+            return None;
+        };
+        Some((table.rows.len(), table.grid.len()))
+    }
+
+    /// The row and column of a table cell by its text story id.
+    pub fn table_cell_of_story(
+        &self,
+        slide: usize,
+        shape_id: &str,
+        story_id: &str,
+    ) -> Option<(usize, usize)> {
+        let (_, columns) = self.table_dimensions(slide, shape_id)?;
+        if columns == 0 {
+            return None;
+        }
+        let shape = self.shape_snapshot(slide, shape_id)?;
+        let index = shape
+            .text_stories
+            .iter()
+            .position(|story| story.id == story_id)?;
+        Some((index / columns, index % columns))
+    }
+
+    /// The text story of table cell `(row, column)` as `(story_id, text)`.
+    pub fn table_cell_story(
+        &self,
+        slide: usize,
+        shape_id: &str,
+        row: usize,
+        column: usize,
+    ) -> Option<(String, String)> {
+        let (rows, columns) = self.table_dimensions(slide, shape_id)?;
+        if row >= rows || column >= columns {
+            return None;
+        }
+        let shape = self.shape_snapshot(slide, shape_id)?;
+        let story = shape.text_stories.get(row * columns + column)?;
+        Some((story.id.clone(), story.plain_text()))
+    }
+
+    /// The table cell under a slide-space point as `(shape_id, story_id, row, column)`.
+    pub fn table_cell_at(
+        &self,
+        slide: usize,
+        x: f32,
+        y: f32,
+    ) -> Option<(String, String, usize, usize)> {
+        let hit = self.engine.hit_test(slide, x, y).ok().flatten()?;
+        let betteroffice_pptx::HitTestResult::Text {
+            shape_id, story_id, ..
+        } = hit
+        else {
+            return None;
+        };
+        let (row, column) = self.table_cell_of_story(slide, &shape_id, &story_id)?;
+        Some((shape_id, story_id, row, column))
     }
 
     /// The text story of the shape under a slide-space point, and its text.
@@ -282,6 +428,39 @@ impl Presentation {
             .map_or(0, |slide| slide.shapes.len())
     }
 
+    /// A shape's preset geometry name.
+    pub fn shape_geometry(&self, slide: usize, shape_id: &str) -> Option<String> {
+        self.shape_snapshot(slide, shape_id)
+            .map(|shape| shape.geometry.clone())
+    }
+
+    /// A shape's current preset adjustment values.
+    pub fn shape_adjustments(&self, slide: usize, shape_id: &str) -> Option<BTreeMap<String, f64>> {
+        self.shape_snapshot(slide, shape_id)
+            .map(|shape| shape.adjust_values.clone())
+    }
+
+    /// Apply preset adjustment values to a shape (engine clamps them).
+    pub fn set_shape_adjustments(
+        &mut self,
+        slide: usize,
+        shape_id: &str,
+        adjustments: &BTreeMap<String, f64>,
+    ) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(slide)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        self.engine
+            .set_shape_adjust(
+                &EditCtx::local("danmo-ui"),
+                &slide_id,
+                shape_id,
+                adjustments,
+            )
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
     /// A shape's rectangle in CSS pixels.
     pub fn shape_rect(&self, slide: usize, shape_id: &str) -> Option<(f32, f32, f32, f32)> {
         let shape = self
@@ -326,6 +505,182 @@ impl Presentation {
                     .map(|story| (story.id.clone(), story.plain_text())),
             })
             .collect()
+    }
+
+    /// Insert a table row before or after `row`, filling new cells with `cells`.
+    pub fn insert_table_row(
+        &mut self,
+        slide: usize,
+        shape_id: &str,
+        row: usize,
+        after: bool,
+        cells: &[String],
+    ) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(slide)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        let position = if after {
+            betteroffice_pptx::TableInsertPosition::After
+        } else {
+            betteroffice_pptx::TableInsertPosition::Before
+        };
+        self.engine
+            .insert_table_row(
+                &EditCtx::local("danmo-ui"),
+                &slide_id,
+                shape_id,
+                row as u32,
+                position,
+                cells,
+            )
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Delete table row `row`; the last remaining row cannot be removed.
+    pub fn delete_table_row(
+        &mut self,
+        slide: usize,
+        shape_id: &str,
+        row: usize,
+    ) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(slide)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        self.engine
+            .delete_table_row(&EditCtx::local("danmo-ui"), &slide_id, shape_id, row as u32)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Insert a table column before or after `column`, filling new cells with `cells`.
+    pub fn insert_table_column(
+        &mut self,
+        slide: usize,
+        shape_id: &str,
+        column: usize,
+        after: bool,
+        cells: &[String],
+    ) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(slide)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        let position = if after {
+            betteroffice_pptx::TableInsertPosition::After
+        } else {
+            betteroffice_pptx::TableInsertPosition::Before
+        };
+        self.engine
+            .insert_table_column(
+                &EditCtx::local("danmo-ui"),
+                &slide_id,
+                shape_id,
+                column as u32,
+                position,
+                cells,
+            )
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Delete table column `column`; the last remaining column cannot be removed.
+    pub fn delete_table_column(
+        &mut self,
+        slide: usize,
+        shape_id: &str,
+        column: usize,
+    ) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(slide)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        self.engine
+            .delete_table_column(
+                &EditCtx::local("danmo-ui"),
+                &slide_id,
+                shape_id,
+                column as u32,
+            )
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Every slide layout the deck carries.
+    pub fn slide_layouts(&self) -> Vec<SlideLayoutInfo> {
+        self.engine
+            .layouts()
+            .iter()
+            .map(|layout| SlideLayoutInfo {
+                part_path: layout.part_path.clone(),
+                name: layout
+                    .name
+                    .clone()
+                    .filter(|name| !name.trim().is_empty())
+                    .or_else(|| layout.layout_type.clone())
+                    .unwrap_or_else(|| layout.part_path.clone()),
+                layout_type: layout.layout_type.clone(),
+            })
+            .collect()
+    }
+
+    /// The part path of the layout assigned to a slide.
+    pub fn current_layout(&self, slide: usize) -> Option<String> {
+        self.snapshot
+            .as_ref()?
+            .slides
+            .get(slide)?
+            .layout_part_path
+            .clone()
+    }
+
+    /// Change a slide's layout, matching its placeholders to the target
+    /// layout's placeholders by type / index.
+    pub fn set_slide_layout(
+        &mut self,
+        slide: usize,
+        layout_part_path: &str,
+    ) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(slide)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        let target_placeholders = {
+            let layout = self
+                .engine
+                .layouts()
+                .iter()
+                .find(|layout| layout.part_path == layout_part_path)
+                .ok_or_else(|| SlidesError("幻灯片版式不存在".to_owned()))?;
+            let mut collected = Vec::new();
+            collect_layout_placeholders(&layout.shapes, &mut collected);
+            collected
+        };
+        let mut source_shapes = Vec::new();
+        if let Some(snapshot) = self.snapshot.as_ref() {
+            if let Some(source) = snapshot.slides.get(slide) {
+                collect_snapshot_placeholders(&source.shapes, &mut source_shapes);
+            }
+        }
+        let mut used = vec![false; target_placeholders.len()];
+        let mut mapping = Vec::new();
+        for (shape_id, placeholder) in source_shapes {
+            let Some(index) = target_placeholders.iter().enumerate().position(
+                |(candidate_index, (_, target))| {
+                    !used[candidate_index] && placeholder.matches(target)
+                },
+            ) else {
+                continue;
+            };
+            used[index] = true;
+            mapping.push((shape_id, target_placeholders[index].0));
+        }
+        self.engine
+            .set_slide_layout(
+                &EditCtx::local("danmo-ui"),
+                &slide_id,
+                layout_part_path,
+                &mapping,
+            )
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
     }
 
     /// Add a preset shape (rect, ellipse, roundRect, line…) over a rect in CSS pixels.
@@ -402,6 +757,8 @@ impl Presentation {
             style,
             length: story.length,
             alignment: paragraph.and_then(|paragraph| paragraph.alignment.clone()),
+            bullets: paragraph
+                .is_some_and(|paragraph| bullet_active(paragraph.bullet_json.as_deref())),
         })
     }
 
@@ -442,6 +799,148 @@ impl Presentation {
                 story.length,
                 patch,
             )
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Search every shape's text across all slides, case-insensitively.
+    /// Returns `(slide index, shape id)` hits in slide order.
+    pub fn search_text(&self, query: &str) -> Vec<(usize, String)> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let Some(snapshot) = &self.snapshot else {
+            return Vec::new();
+        };
+        let mut hits = Vec::new();
+        for (index, slide) in snapshot.slides.iter().enumerate() {
+            for shape in &slide.shapes {
+                let matched = shape
+                    .text_stories
+                    .iter()
+                    .any(|story| story.plain_text().to_lowercase().contains(&needle));
+                if matched {
+                    hits.push((index, shape.id.clone()));
+                    if hits.len() >= 500 {
+                        return hits;
+                    }
+                }
+            }
+        }
+        hits
+    }
+
+    /// Replace case-insensitive matches in one story, keeping every paragraph's
+    /// alignment, bullets and run styles. `all` replaces every match; otherwise
+    /// only the first match in the story is replaced.
+    pub fn replace_in_story(
+        &mut self,
+        story_id: &str,
+        query: &str,
+        replacement: &str,
+        all: bool,
+    ) -> Result<usize, SlidesError> {
+        if query.trim().is_empty() {
+            return Err(SlidesError("查找内容不能为空".to_owned()));
+        }
+        let story = self
+            .engine
+            .story(story_id)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        let mut total = 0usize;
+        let mut changed = false;
+        let mut drafts = Vec::with_capacity(story.paragraphs.len());
+        for paragraph in &story.paragraphs {
+            let mut paragraph_changed = false;
+            let mut runs = Vec::with_capacity(paragraph.runs.len());
+            for run in &paragraph.runs {
+                let (text, count) = if all || total == 0 {
+                    replace_text_case_insensitive(&run.text, query, replacement, all)
+                } else {
+                    (run.text.clone(), 0)
+                };
+                if count > 0 {
+                    paragraph_changed = true;
+                    total += count;
+                }
+                runs.push(TextRunDraft {
+                    text,
+                    style: run.style.clone(),
+                });
+            }
+            if paragraph_changed {
+                changed = true;
+            }
+            drafts.push(TextParagraphDraft {
+                alignment: paragraph.alignment.clone(),
+                bullet: None,
+                runs,
+            });
+        }
+        if changed {
+            self.engine
+                .set_story_paragraphs(&EditCtx::local("danmo-ui"), story_id, &drafts)
+                .map_err(|error| SlidesError(error.to_string()))?;
+            self.refresh()?;
+        }
+        Ok(total)
+    }
+
+    /// Replace text across every shape on every slide. Returns the number of
+    /// occurrences replaced.
+    pub fn replace_all(&mut self, query: &str, replacement: &str) -> Result<usize, SlidesError> {
+        if query.trim().is_empty() {
+            return Err(SlidesError("查找内容不能为空".to_owned()));
+        }
+        let stories: Vec<String> = self
+            .snapshot
+            .as_ref()
+            .map(|snapshot| {
+                snapshot
+                    .slides
+                    .iter()
+                    .flat_map(|slide| slide.shapes.iter())
+                    .flat_map(|shape| shape.text_stories.iter())
+                    .map(|story| story.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut total = 0usize;
+        for story_id in stories {
+            total += self.replace_in_story(&story_id, query, replacement, true)?;
+        }
+        if total > 0 {
+            self.refresh()?;
+        }
+        Ok(total)
+    }
+
+    /// Turn bullets on or off for every paragraph of a story while keeping
+    /// its run styles and alignment.
+    pub fn set_story_bullets(&mut self, story_id: &str, bullet: bool) -> Result<(), SlidesError> {
+        let story = self
+            .engine
+            .story(story_id)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        let drafts: Vec<TextParagraphDraft> = story
+            .paragraphs
+            .iter()
+            .map(|paragraph| TextParagraphDraft {
+                alignment: paragraph.alignment.clone(),
+                bullet: Some(bullet),
+                runs: paragraph
+                    .runs
+                    .iter()
+                    .map(|run| TextRunDraft {
+                        text: run.text.clone(),
+                        style: run.style.clone(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        self.engine
+            .set_story_paragraphs(&EditCtx::local("danmo-ui"), story_id, &drafts)
             .map_err(|error| SlidesError(error.to_string()))?;
         self.refresh()
     }
@@ -494,6 +993,25 @@ impl Presentation {
         self.refresh()
     }
 
+    /// A shape's outline colour and width in points, when it has an explicit
+    /// or resolved outline.
+    pub fn shape_stroke(&self, slide: usize, shape_id: &str) -> Option<(Option<String>, f64)> {
+        let snapshot = self.snapshot.as_ref()?;
+        let shape = snapshot
+            .slides
+            .get(slide)?
+            .shapes
+            .iter()
+            .find(|shape| shape.id == shape_id)?;
+        let outline = shape.outline.as_ref()?;
+        let color = shape
+            .resolved_outline_color
+            .clone()
+            .or_else(|| outline.color.as_ref().and_then(|color| color.rgb.clone()))?;
+        let width_pt = outline.width.map(|width| width / 12_700.0).unwrap_or(1.0);
+        Some((Some(color), width_pt))
+    }
+
     /// A shape's preset geometry, rect and resolved fill, for a copy.
     pub fn shape_copy(&self, slide: usize, shape_id: &str) -> Option<ShapeClip> {
         let shape = self
@@ -505,10 +1023,19 @@ impl Presentation {
             .iter()
             .find(|shape| shape.id == shape_id)?;
         let rect = self.shape_rect(slide, shape_id)?;
+        let stroke = self.shape_stroke(slide, shape_id);
+        let text = shape
+            .text_stories
+            .first()
+            .map(|story| story.plain_text())
+            .filter(|text| !text.is_empty());
         Some(ShapeClip {
             geometry: shape.geometry.clone(),
             rect,
             fill: shape.resolved_fill_color.clone(),
+            stroke,
+            text_box: shape.text_box,
+            text,
         })
     }
 
@@ -519,6 +1046,123 @@ impl Presentation {
             .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
         self.engine
             .delete_slide(&EditCtx::local("danmo-ui"), &slide_id)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Comments across the deck, mapped onto slide indexes.
+    pub fn comments(&self) -> Vec<SlideComment> {
+        let Some(snapshot) = &self.snapshot else {
+            return Vec::new();
+        };
+        snapshot
+            .comments
+            .iter()
+            .filter_map(|comment| {
+                let slide = snapshot
+                    .slides
+                    .iter()
+                    .position(|slide| slide.id == comment.slide_id)?;
+                Some(SlideComment {
+                    id: comment.id.clone(),
+                    slide,
+                    author: comment.author.clone(),
+                    text: comment.text.clone(),
+                    resolved: comment.resolved,
+                    created: comment.created.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Add a top-level comment anchored at the slide's top-left corner.
+    pub fn add_slide_comment(
+        &mut self,
+        index: usize,
+        author: &str,
+        text: &str,
+    ) -> Result<String, SlidesError> {
+        let slide_id = self
+            .slide_id(index)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        let initials: String = author.chars().take(2).collect();
+        if matches!(
+            self.engine.comment_flavor(),
+            Ok(betteroffice_pptx::CommentFlavor::Legacy)
+        ) {
+            self.engine
+                .set_comment_flavor(
+                    &EditCtx::local("danmo-ui"),
+                    betteroffice_pptx::CommentFlavor::Modern,
+                )
+                .map_err(|error| SlidesError(error.to_string()))?;
+        }
+        let receipt = self
+            .engine
+            .add_comment(
+                &EditCtx::local("danmo-ui"),
+                &slide_id,
+                author,
+                &initials,
+                text,
+                "2026-01-01T00:00:00Z",
+                0,
+                0,
+            )
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()?;
+        Ok(receipt.comment_id)
+    }
+
+    /// Set a slide's background fill to a solid `#rrggbb`, or clear it with `None`.
+    pub fn set_slide_background(
+        &mut self,
+        index: usize,
+        color: Option<&str>,
+    ) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(index)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        let fill = color.map(|color| betteroffice_pptx::ShapeFill {
+            fill_type: "solid".to_owned(),
+            color: Some(betteroffice_pptx::ColorValue::from_attribute(
+                color.trim_start_matches('#'),
+            )),
+            gradient: None,
+        });
+        self.engine
+            .set_slide_background(&EditCtx::local("danmo-ui"), &slide_id, fill.as_ref())
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Mark a comment resolved or reopen it.
+    pub fn set_comment_resolved(
+        &mut self,
+        comment_id: &str,
+        resolved: bool,
+    ) -> Result<(), SlidesError> {
+        self.engine
+            .set_comment_status(&EditCtx::local("danmo-ui"), comment_id, resolved)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Remove a comment from the deck.
+    pub fn remove_comment(&mut self, comment_id: &str) -> Result<(), SlidesError> {
+        self.engine
+            .remove_comment(&EditCtx::local("danmo-ui"), comment_id)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Set a slide's speaker notes; empty text clears them.
+    pub fn set_slide_notes(&mut self, index: usize, text: &str) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(index)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        self.engine
+            .set_slide_notes(&EditCtx::local("danmo-ui"), &slide_id, text)
             .map_err(|error| SlidesError(error.to_string()))?;
         self.refresh()
     }
@@ -583,6 +1227,29 @@ impl Presentation {
         self.refresh()
     }
 
+    /// Move a shape one step forward (later) or backward (earlier) in paint order.
+    pub fn arrange_shape_step(
+        &mut self,
+        slide: usize,
+        shape_id: &str,
+        forward: bool,
+    ) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(slide)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        let context = EditCtx::local("danmo-ui");
+        if forward {
+            self.engine
+                .bring_shape_forward(&context, &slide_id, shape_id)
+                .map_err(|error| SlidesError(error.to_string()))?;
+        } else {
+            self.engine
+                .send_shape_backward(&context, &slide_id, shape_id)
+                .map_err(|error| SlidesError(error.to_string()))?;
+        }
+        self.refresh()
+    }
+
     /// Insert an image over a rect in CSS pixels.
     pub fn add_picture(
         &mut self,
@@ -608,6 +1275,31 @@ impl Presentation {
         Ok(receipt.shape_id)
     }
 
+    /// Paste a copied shape at `clip.rect` offset by `offset`, keeping fill,
+    /// stroke and (for text boxes) the text content.
+    pub fn paste_shape(
+        &mut self,
+        slide: usize,
+        clip: &ShapeClip,
+        offset: (f32, f32),
+    ) -> Result<String, SlidesError> {
+        let moved = (
+            clip.rect.0 + offset.0,
+            clip.rect.1 + offset.1,
+            clip.rect.2,
+            clip.rect.3,
+        );
+        let shape_id = if clip.text_box {
+            self.add_text_box(slide, moved, clip.text.as_deref().unwrap_or(""))?
+        } else {
+            self.add_shape(slide, &clip.geometry, moved, clip.fill.as_deref())?
+        };
+        if let Some((color, width)) = &clip.stroke {
+            self.set_shape_stroke(slide, &shape_id, color.as_deref(), Some(*width))?;
+        }
+        Ok(shape_id)
+    }
+
     /// Move a shape to an absolute position in slide pixels.
     pub fn move_shape(
         &mut self,
@@ -630,6 +1322,28 @@ impl Presentation {
             )
             .map_err(|error| SlidesError(error.to_string()))?;
         self.refresh()
+    }
+
+    /// Align a shape to an edge or the center of its slide in slide pixels.
+    pub fn align_shape(
+        &mut self,
+        slide: usize,
+        shape_id: &str,
+        alignment: ShapeAlignment,
+    ) -> Result<(), SlidesError> {
+        let Some((x, y, width, height)) = self.shape_rect(slide, shape_id) else {
+            return Err(SlidesError("形状不存在".to_owned()));
+        };
+        let (slide_w, slide_h) = self.slide_size();
+        let (x, y) = match alignment {
+            ShapeAlignment::Left => (0.0, y),
+            ShapeAlignment::HorizontalCenter => (((slide_w - width) / 2.0).max(0.0), y),
+            ShapeAlignment::Right => ((slide_w - width).max(0.0), y),
+            ShapeAlignment::Top => (x, 0.0),
+            ShapeAlignment::VerticalCenter => (x, ((slide_h - height) / 2.0).max(0.0)),
+            ShapeAlignment::Bottom => (x, (slide_h - height).max(0.0)),
+        };
+        self.move_shape(slide, shape_id, x, y)
     }
 
     /// Resize a shape in slide pixels.
@@ -716,6 +1430,17 @@ impl Presentation {
         let (width, height) = image.dimensions();
         Ok((image.into_raw(), width, height))
     }
+}
+
+/// A table structure action from the ribbon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TableAction {
+    InsertRowBefore,
+    InsertRowAfter,
+    DeleteRow,
+    InsertColumnBefore,
+    InsertColumnAfter,
+    DeleteColumn,
 }
 
 /// What a click or drag on the canvas does.
@@ -869,6 +1594,93 @@ struct SlideEditing {
     focus: bool,
 }
 
+fn shape_adjustment_presets(geometry: &str) -> Vec<(&'static str, Vec<(&'static str, f64)>)> {
+    match geometry {
+        "roundRect" => vec![
+            ("直角", vec![("adj", 0.0)]),
+            ("小圆角", vec![("adj", 0.08)]),
+            ("中圆角", vec![("adj", 0.16)]),
+            ("大圆角", vec![("adj", 0.3)]),
+            ("胶囊", vec![("adj", 0.5)]),
+        ],
+        "star5" => vec![
+            ("尖锐五角星", vec![("adj", 0.1)]),
+            ("标准五角星", vec![("adj", 0.19)]),
+            ("圆润五角星", vec![("adj", 0.3)]),
+            ("饱满五角星", vec![("adj", 0.45)]),
+        ],
+        "rightArrow" => vec![
+            ("细箭头", vec![("adj1", 0.25), ("adj2", 0.5)]),
+            ("标准箭头", vec![("adj1", 0.5), ("adj2", 0.5)]),
+            ("粗箭头", vec![("adj1", 0.75), ("adj2", 0.5)]),
+            ("短箭头", vec![("adj1", 0.5), ("adj2", 0.25)]),
+            ("长箭头", vec![("adj1", 0.5), ("adj2", 0.75)]),
+        ],
+        "triangle" => vec![
+            ("左偏三角形", vec![("adj", 0.2)]),
+            ("等腰三角形", vec![("adj", 0.5)]),
+            ("右偏三角形", vec![("adj", 0.8)]),
+        ],
+        "chevron" => vec![
+            ("浅燕尾", vec![("adj", 0.25)]),
+            ("标准燕尾", vec![("adj", 0.5)]),
+            ("深燕尾", vec![("adj", 0.8)]),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn collect_layout_placeholders(
+    shapes: &[betteroffice_pptx::ShapeNode],
+    out: &mut Vec<(u32, betteroffice_pptx::Placeholder)>,
+) {
+    for shape in shapes {
+        match shape {
+            betteroffice_pptx::ShapeNode::Shape(shape) => {
+                if let Some(placeholder) = &shape.base.placeholder {
+                    out.push((shape.base.id, placeholder.clone()));
+                }
+            }
+            betteroffice_pptx::ShapeNode::Picture(shape) => {
+                if let Some(placeholder) = &shape.base.placeholder {
+                    out.push((shape.base.id, placeholder.clone()));
+                }
+            }
+            betteroffice_pptx::ShapeNode::GraphicFrame(shape) => {
+                if let Some(placeholder) = &shape.base.placeholder {
+                    out.push((shape.base.id, placeholder.clone()));
+                }
+            }
+            betteroffice_pptx::ShapeNode::Group(group) => {
+                if let Some(placeholder) = &group.base.placeholder {
+                    out.push((group.base.id, placeholder.clone()));
+                }
+                collect_layout_placeholders(&group.children, out);
+            }
+        }
+    }
+}
+
+fn collect_snapshot_placeholders(
+    shapes: &[betteroffice_pptx::ShapeSnapshot],
+    out: &mut Vec<(String, betteroffice_pptx::Placeholder)>,
+) {
+    for shape in shapes {
+        if let Some(placeholder) = &shape.placeholder {
+            out.push((shape.id.clone(), placeholder.clone()));
+        }
+        collect_snapshot_placeholders(&shape.children, out);
+    }
+}
+
+fn bullet_active(json: Option<&str>) -> bool {
+    let Some(json) = json else {
+        return false;
+    };
+    let compact = json.replace(' ', "");
+    !compact.is_empty() && compact != "null" && !compact.contains("\"type\":\"none\"")
+}
+
 /// A palette colour as the `#rrggbb` an engine fill takes.
 fn fill_hex(color: Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
@@ -888,6 +1700,8 @@ pub struct SlidesView {
     error: Option<String>,
     tool: Tool,
     selected: Option<String>,
+    /// Row and column of the active table cell on the selected table shape.
+    selected_cell: Option<(usize, usize)>,
     drag: Option<DragShape>,
     /// A shape copied within this view, pasted 24px down the diagonal.
     copied: Option<ShapeClip>,
@@ -895,6 +1709,18 @@ pub struct SlidesView {
     image_picker: Option<ImagePicker>,
     /// A thumbnail being dragged to a new position.
     thumb_drag: Option<usize>,
+    notes_open: bool,
+    notes_slide: usize,
+    notes_draft: String,
+    notes_dirty: bool,
+    comments_open: bool,
+    search_open: bool,
+    search: String,
+    search_hits: Vec<(usize, String)>,
+    search_index: usize,
+    replace_open: bool,
+    replace_with: String,
+    replace_status: Option<String>,
 }
 
 impl SlidesView {
@@ -931,11 +1757,24 @@ impl SlidesView {
             error: None,
             tool: Tool::Select,
             selected: None,
+            selected_cell: None,
             drag: None,
             copied: None,
             transform: None,
             image_picker: None,
             thumb_drag: None,
+            notes_open: false,
+            notes_slide: 0,
+            notes_draft: String::new(),
+            notes_dirty: false,
+            comments_open: false,
+            search_open: false,
+            search: String::new(),
+            search_hits: Vec::new(),
+            search_index: 0,
+            replace_open: false,
+            replace_with: String::new(),
+            replace_status: None,
         }
     }
 
@@ -948,15 +1787,38 @@ impl SlidesView {
     /// Read-only deck chrome: slide navigation, thumbnails and text copy stay
     /// available, while shape/story editing and slide reordering are disabled.
     pub fn read_only(mut self) -> Self {
-        self.meta.save_policy = SavePolicy::ReadOnly;
-        self.meta.capabilities.edit = false;
-        self.meta.capabilities.save = false;
-        self.meta.capabilities.save_copy = false;
-        self.editing = None;
-        self.selected = None;
-        self.thumb_drag = None;
-        self.transform = None;
+        self.set_read_only(true);
         self
+    }
+
+    /// Switch between read-only preview and editable mode (reveals the
+    /// editing ribbon when editable).
+    pub fn set_read_only(&mut self, read_only: bool) {
+        if read_only {
+            self.meta.save_policy = SavePolicy::ReadOnly;
+            self.meta.capabilities.edit = false;
+            self.meta.capabilities.save = false;
+            self.meta.capabilities.save_copy = false;
+            self.editing = None;
+            self.selected = None;
+            self.thumb_drag = None;
+            self.transform = None;
+        } else {
+            self.meta.save_policy = SavePolicy::Editable;
+            self.meta.capabilities.edit = true;
+            self.meta.capabilities.save = true;
+            self.meta.capabilities.save_copy = true;
+        }
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        !self.editable()
+    }
+
+    /// Clear the dirty flag after the host has persisted the deck.
+    pub fn mark_clean(&mut self) {
+        self.dirty = false;
+        self.meta.dirty = false;
     }
 
     fn editable(&self) -> bool {
@@ -975,13 +1837,190 @@ impl SlidesView {
         self.current
     }
 
+    /// Select a shape on a slide, clearing any active table cell.
+    pub fn select_shape(&mut self, slide: usize, shape_id: &str) {
+        self.current = slide.min(self.presentation.slide_count().saturating_sub(1));
+        self.selected = Some(shape_id.to_owned());
+        self.selected_cell = None;
+        self.editing = None;
+    }
+
+    /// Row and column of the active table cell on the selected shape.
+    pub fn selected_table_cell(&self) -> Option<(usize, usize)> {
+        self.selected_cell
+    }
+
+    pub fn notes_open(&self) -> bool {
+        self.notes_open
+    }
+
+    pub fn set_notes_open(&mut self, open: bool) {
+        if open && !self.notes_open {
+            self.sync_notes();
+        }
+        self.notes_open = open;
+    }
+
+    pub fn comments_open(&self) -> bool {
+        self.comments_open
+    }
+
+    pub fn set_comments_open(&mut self, open: bool) {
+        self.comments_open = open;
+    }
+
+    fn sync_notes(&mut self) {
+        self.notes_slide = self.current;
+        self.notes_draft = self
+            .presentation
+            .slide(self.current)
+            .map(|slide| slide.notes.clone())
+            .unwrap_or_default();
+        self.notes_dirty = false;
+    }
+
     pub fn set_current(&mut self, index: usize) {
         self.current = index.min(self.presentation.slide_count().saturating_sub(1));
+        self.selected_cell = None;
+    }
+
+    /// Whether the toolbar search field is open.
+    pub fn search_open(&self) -> bool {
+        self.search_open
+    }
+
+    /// Open the toolbar search field.
+    pub fn open_search(&mut self) {
+        self.search_open = true;
+    }
+
+    /// The current slide text search query.
+    pub fn search(&self) -> &str {
+        &self.search
+    }
+
+    /// Number of matching shapes across the deck.
+    pub fn search_hits(&self) -> usize {
+        self.search_hits.len()
+    }
+
+    /// Zero-based index of the active search hit.
+    pub fn search_index(&self) -> usize {
+        self.search_index
+    }
+
+    /// The selected shape id, including a shape chosen by search.
+    pub fn selected_shape(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
+    /// Whether the replace field is shown alongside search.
+    pub fn replace_open(&self) -> bool {
+        self.replace_open
+    }
+
+    /// Replace matching text in the selected shape when `all` is false, or
+    /// across every slide when true.
+    pub fn replace_text(
+        &mut self,
+        query: &str,
+        replacement: &str,
+        all: bool,
+    ) -> Result<usize, SlidesError> {
+        let count = if all {
+            self.presentation.replace_all(query, replacement)?
+        } else {
+            let story_id = self
+                .selected
+                .as_deref()
+                .and_then(|shape| {
+                    self.presentation
+                        .shape_story(self.current, shape)
+                        .map(|story| story.id)
+                })
+                .or_else(|| {
+                    self.search_hits
+                        .get(self.search_index)
+                        .and_then(|(slide, shape)| {
+                            self.presentation
+                                .shape_story(*slide, shape)
+                                .map(|story| story.id)
+                        })
+                });
+            match story_id {
+                Some(story_id) => {
+                    self.presentation
+                        .replace_in_story(&story_id, query, replacement, false)?
+                }
+                None => return Ok(0),
+            }
+        };
+        if count > 0 {
+            self.dirty = true;
+            self.textures.clear();
+            self.order.clear();
+            self.editing = None;
+            self.search_hits = self.presentation.search_text(&self.search);
+            if self.search_hits.is_empty() {
+                self.search_index = 0;
+            } else {
+                self.search_index = self.search_index.min(self.search_hits.len() - 1);
+                let (slide, shape) = self.search_hits[self.search_index].clone();
+                self.focus_search_hit(slide, shape);
+            }
+        }
+        Ok(count)
+    }
+
+    /// Update the search query and select its first matching shape.
+    pub fn set_search(&mut self, query: impl Into<String>) {
+        self.search = query.into();
+        self.search_hits = self.presentation.search_text(&self.search);
+        self.search_index = 0;
+        if let Some((slide, shape)) = self.search_hits.first().cloned() {
+            self.focus_search_hit(slide, shape);
+        }
+    }
+
+    /// Jump to the next matching shape, wrapping at the end.
+    pub fn next_search_hit(&mut self) {
+        if self.search_hits.is_empty() {
+            return;
+        }
+        self.search_index = (self.search_index + 1) % self.search_hits.len();
+        let (slide, shape) = self.search_hits[self.search_index].clone();
+        self.focus_search_hit(slide, shape);
+    }
+
+    /// Jump to the previous matching shape, wrapping at the start.
+    pub fn prev_search_hit(&mut self) {
+        if self.search_hits.is_empty() {
+            return;
+        }
+        self.search_index = if self.search_index == 0 {
+            self.search_hits.len() - 1
+        } else {
+            self.search_index - 1
+        };
+        let (slide, shape) = self.search_hits[self.search_index].clone();
+        self.focus_search_hit(slide, shape);
+    }
+
+    fn focus_search_hit(&mut self, slide: usize, shape: String) {
+        self.editing = None;
+        self.current = slide.min(self.presentation.slide_count().saturating_sub(1));
+        self.selected = Some(shape);
+        self.selected_cell = None;
+        self.error = None;
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         self.handle_shortcuts(ui);
         let theme = theme(ui.ctx());
+        let mut do_replace = false;
+        let mut do_replace_all = false;
+        let mut replace = self.replace_with.clone();
+        let replace_status = self.replace_status.clone();
         egui::Frame::new()
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 7))
@@ -1000,7 +2039,7 @@ impl SlidesView {
                             self.current + 1,
                             self.presentation.slide_count()
                         ))
-                        .size(12.0)
+                        .font(theme.font_id(danmo_ui_core::TextRole::Caption))
                         .color(theme.palette.label_secondary),
                     );
                     if IconButton::new(Icon::ChevronRight, "下一页")
@@ -1017,6 +2056,102 @@ impl SlidesView {
                     {
                         self.show_thumbnails = !self.show_thumbnails;
                     }
+                    if IconButton::new(Icon::Search, "搜索幻灯片")
+                        .selected(self.search_open)
+                        .show(ui)
+                        .clicked()
+                    {
+                        if self.search_open {
+                            self.search_open = false;
+                            self.replace_open = false;
+                            self.replace_status = None;
+                            self.search.clear();
+                            self.search_hits.clear();
+                            self.search_index = 0;
+                        } else {
+                            self.search_open = true;
+                        }
+                    }
+                    if self.search_open {
+                        let mut query = self.search.clone();
+                        let search_response = TextInput::new(&mut query)
+                            .placeholder("搜索幻灯片…")
+                            .accessible_name("搜索幻灯片")
+                            .icon(Icon::Search)
+                            .width(140.0)
+                            .show(ui);
+                        if search_response.changed() {
+                            self.set_search(query);
+                        }
+                        if !self.search.is_empty() {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{}/{}",
+                                    if self.search_hits.is_empty() {
+                                        0
+                                    } else {
+                                        self.search_index + 1
+                                    },
+                                    self.search_hits.len()
+                                ))
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                            );
+                            if IconButton::new(Icon::ChevronUp, "上一个命中")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.prev_search_hit();
+                            }
+                            if IconButton::new(Icon::ChevronDown, "下一个命中")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.next_search_hit();
+                            }
+                        }
+                        if IconButton::new(Icon::Edit, "替换")
+                            .size(ControlSize::Small)
+                            .selected(self.replace_open)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.replace_open = !self.replace_open;
+                        }
+                        if self.replace_open {
+                            TextInput::new(&mut replace)
+                                .placeholder("替换为…")
+                                .accessible_name("替换为")
+                                .width(120.0)
+                                .show(ui);
+                            let can_replace = self.editable() && !self.search.trim().is_empty();
+                            if Button::new("替换")
+                                .size(ControlSize::Small)
+                                .enabled(can_replace)
+                                .show(ui)
+                                .clicked()
+                            {
+                                do_replace = true;
+                            }
+                            if Button::new("全部替换")
+                                .size(ControlSize::Small)
+                                .enabled(can_replace)
+                                .show(ui)
+                                .clicked()
+                            {
+                                do_replace_all = true;
+                            }
+                            if let Some(status) = &replace_status {
+                                ui.label(
+                                    RichText::new(status)
+                                        .font(theme.small_font())
+                                        .color(theme.palette.label_tertiary),
+                                );
+                            }
+                        }
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if Button::new("复制本页文本")
                             .icon(Icon::Copy)
@@ -1028,10 +2163,45 @@ impl SlidesView {
                                 ui.ctx().copy_text(slide.plain_text());
                             }
                         }
+                        ui.add_space(4.0);
+                        if Button::new("演讲者备注")
+                            .icon(Icon::FileText)
+                            .size(ControlSize::Small)
+                            .selected(self.notes_open)
+                            .show(ui)
+                            .clicked()
+                        {
+                            let open = !self.notes_open;
+                            self.set_notes_open(open);
+                        }
+                        ui.add_space(4.0);
+                        if Button::new("批注")
+                            .icon(Icon::List)
+                            .size(ControlSize::Small)
+                            .selected(self.comments_open)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.comments_open = !self.comments_open;
+                        }
                     });
                 });
             });
 
+        self.replace_with = replace;
+        if do_replace || do_replace_all {
+            let query = self.search.clone();
+            let replacement = self.replace_with.clone();
+            match self.replace_text(&query, &replacement, do_replace_all) {
+                Ok(0) => self.replace_status = Some("未找到匹配".to_owned()),
+                Ok(count) => self.replace_status = Some(format!("已替换 {count} 处")),
+                Err(error) => self.replace_status = Some(error.to_string()),
+            }
+        }
+
+        if self.notes_open && self.notes_slide != self.current {
+            self.sync_notes();
+        }
         if self.editable() {
             self.show_tools(ui);
         }
@@ -1042,7 +2212,11 @@ impl SlidesView {
                 .inner_margin(egui::Margin::symmetric(10, 4))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(error).size(11.5).color(theme.palette.danger));
+                        ui.label(
+                            RichText::new(error)
+                                .font(theme.small_font())
+                                .color(theme.palette.danger),
+                        );
                         if ui.small_button("关闭").clicked() {
                             self.error = None;
                         }
@@ -1050,17 +2224,245 @@ impl SlidesView {
                 });
         }
 
-        ui.horizontal_top(|ui| {
-            if self.show_thumbnails {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(148.0, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| self.thumbnails(ui),
+        let notes_height = if self.notes_open { 150.0 } else { 0.0 };
+        let main_height = (ui.available_height() - notes_height).max(160.0);
+        let total_width = ui.available_width();
+        let comments_width = 260.0_f32.min((total_width * 0.34).max(180.0));
+        let thumbnails_width = if self.show_thumbnails { 158.0 } else { 0.0 };
+        let canvas_width = (total_width
+            - thumbnails_width
+            - if self.comments_open {
+                comments_width + 12.0
+            } else {
+                0.0
+            })
+        .max(220.0);
+        ui.allocate_ui_with_layout(
+            Vec2::new(total_width, main_height),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.horizontal_top(|ui| {
+                    if self.show_thumbnails {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(148.0, ui.available_height()),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| self.thumbnails(ui),
+                        );
+                        ui.add_space(10.0);
+                    }
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(canvas_width, ui.available_height()),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| self.canvas(ui),
+                    );
+                    if self.comments_open {
+                        ui.add_space(8.0);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(comments_width, ui.available_height()),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| self.show_comments(ui),
+                        );
+                    }
+                });
+            },
+        );
+        if self.notes_open {
+            self.show_notes(ui);
+        }
+    }
+
+    fn show_notes(&mut self, ui: &mut Ui) {
+        let theme = theme(ui.ctx());
+        let editable = self.editable();
+        let mut save = false;
+        let mut close = false;
+        egui::Frame::new()
+            .fill(theme.palette.bg_base)
+            .stroke(egui::Stroke::new(1.0, theme.palette.border_hairline))
+            .inner_margin(egui::Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("备注")
+                            .font(theme.font_id(danmo_ui_core::TextRole::Caption))
+                            .color(theme.palette.label_secondary),
+                    );
+                    if !editable {
+                        ui.label(
+                            RichText::new("只读")
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if IconButton::new(Icon::Close, "关闭备注")
+                            .size(ControlSize::Small)
+                            .show(ui)
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                        if editable
+                            && Button::new(if self.notes_dirty {
+                                "保存备注 *"
+                            } else {
+                                "保存备注"
+                            })
+                            .variant(ButtonVariant::Primary)
+                            .size(ControlSize::Small)
+                            .show(ui)
+                            .clicked()
+                        {
+                            save = true;
+                        }
+                    });
+                });
+                ui.add_space(4.0);
+                let response = ui.add_enabled(
+                    editable,
+                    egui::TextEdit::multiline(&mut self.notes_draft)
+                        .id(egui::Id::unique("slides-notes"))
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("为当前幻灯片添加演讲者备注…")
+                        .font(theme.font_id(danmo_ui_core::TextRole::Body))
+                        .text_color(theme.palette.label_primary),
                 );
-                ui.add_space(10.0);
+                if response.changed() {
+                    self.notes_dirty = true;
+                }
+            });
+        if save {
+            match self
+                .presentation
+                .set_slide_notes(self.current, &self.notes_draft)
+            {
+                Ok(()) => {
+                    self.notes_dirty = false;
+                    self.dirty = true;
+                }
+                Err(error) => self.error = Some(error.to_string()),
             }
-            self.canvas(ui);
-        });
+        }
+        if close {
+            self.notes_open = false;
+        }
+    }
+
+    fn show_comments(&mut self, ui: &mut Ui) {
+        let theme = theme(ui.ctx());
+        let comments: Vec<SlideComment> = self
+            .presentation
+            .comments()
+            .into_iter()
+            .filter(|comment| comment.slide == self.current)
+            .collect();
+        let mut resolve_action: Option<(String, bool)> = None;
+        let mut delete_action: Option<String> = None;
+        egui::Frame::new()
+            .fill(theme.palette.bg_base)
+            .stroke(egui::Stroke::new(1.0, theme.palette.border_hairline))
+            .corner_radius(CornerRadius::same(theme.radius.control))
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.label(
+                    RichText::new(format!("批注 ({})", comments.len()))
+                        .font(theme.font_id(danmo_ui_core::TextRole::Nav))
+                        .color(theme.palette.label_primary),
+                );
+                ui.add_space(6.0);
+                ScrollArea::vertical()
+                    .id_salt("slides-comments")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        if comments.is_empty() {
+                            ui.label(
+                                RichText::new("本页没有批注")
+                                    .font(theme.small_font())
+                                    .color(theme.palette.label_quaternary),
+                            );
+                        }
+                        for (position, comment) in comments.iter().enumerate() {
+                            egui::Frame::new()
+                                .fill(theme.palette.surface_inset)
+                                .stroke(egui::Stroke::new(1.0, theme.palette.border_subtle))
+                                .corner_radius(CornerRadius::same(theme.radius.button))
+                                .inner_margin(egui::Margin::same(8))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    let mut meta = comment.author.clone();
+                                    if comment.resolved {
+                                        meta.push_str(" · 已解决");
+                                    }
+                                    if !meta.is_empty() {
+                                        ui.label(
+                                            RichText::new(meta)
+                                                .font(theme.small_font())
+                                                .color(theme.palette.label_tertiary),
+                                        );
+                                    }
+                                    let text = if comment.text.is_empty() {
+                                        "（无正文）"
+                                    } else {
+                                        comment.text.as_str()
+                                    };
+                                    ui.label(
+                                        RichText::new(text)
+                                            .font(theme.font_id(danmo_ui_core::TextRole::Caption))
+                                            .color(theme.palette.label_secondary),
+                                    );
+                                    if self.editable() {
+                                        ui.add_space(4.0);
+                                        ui.horizontal(|ui| {
+                                            let toggle = if comment.resolved {
+                                                "重新打开"
+                                            } else {
+                                                "标记已解决"
+                                            };
+                                            let toggle_label =
+                                                format!("{toggle}：{}", comment.author);
+                                            if Button::new(&toggle_label)
+                                                .size(ControlSize::Small)
+                                                .show(ui)
+                                                .clicked()
+                                            {
+                                                resolve_action =
+                                                    Some((comment.id.clone(), !comment.resolved));
+                                            }
+                                            let delete_label =
+                                                format!("删除批注：{}", comment.author);
+                                            if IconButton::new(Icon::Trash, &delete_label)
+                                                .size(ControlSize::Small)
+                                                .show(ui)
+                                                .clicked()
+                                            {
+                                                delete_action = Some(comment.id.clone());
+                                            }
+                                        });
+                                    }
+                                });
+                            let _ = position;
+                            ui.add_space(6.0);
+                        }
+                    });
+            });
+        if let Some((comment_id, resolved)) = resolve_action {
+            match self
+                .presentation
+                .set_comment_resolved(&comment_id, resolved)
+            {
+                Ok(()) => self.dirty = true,
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        if let Some(comment_id) = delete_action {
+            match self.presentation.remove_comment(&comment_id) {
+                Ok(()) => self.dirty = true,
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
     }
 
     fn thumbnails(&mut self, ui: &mut egui::Ui) {
@@ -1138,6 +2540,7 @@ impl SlidesView {
                             );
                             if response.clicked() {
                                 self.current = index;
+                                self.selected_cell = None;
                             }
                             response.widget_info(|| {
                                 egui::WidgetInfo::selected(
@@ -1177,6 +2580,7 @@ impl SlidesView {
         let mut add: Option<(Tool, (f32, f32, f32, f32))> = None;
         let mut open_story: Option<(String, String)> = None;
         let mut select: Option<Option<String>> = None;
+        let mut click_cell: Option<Option<(usize, usize)>> = None;
         ScrollArea::vertical()
             .id_salt("slides-canvas")
             .auto_shrink([false, false])
@@ -1332,12 +2736,21 @@ impl SlidesView {
                                     self.presentation.shape_at(current, x, y)
                                 {
                                     self.selected = Some(shape_id);
+                                    self.selected_cell = self
+                                        .presentation
+                                        .table_cell_at(current, x, y)
+                                        .map(|(_, _, row, column)| (row, column));
                                     open_story = story;
                                 }
                             }
                         } else if response.clicked() {
                             if let Some(pos) = response.interact_pointer_pos() {
                                 let (x, y) = to_slide(pos);
+                                click_cell = Some(
+                                    self.presentation
+                                        .table_cell_at(current, x, y)
+                                        .map(|(_, _, row, column)| (row, column)),
+                                );
                                 select = Some(
                                     self.presentation
                                         .shape_at(current, x, y)
@@ -1381,6 +2794,7 @@ impl SlidesView {
 
         if let Some(selection) = select {
             self.selected = selection;
+            self.selected_cell = click_cell.flatten();
             self.editing = None;
         }
         if let Some((story_id, text)) = open_story {
@@ -1587,6 +3001,7 @@ impl SlidesView {
         let theme = theme(ui.ctx());
         let mut invalidate = false;
         let mut insert_slide = false;
+        let mut duplicate_slide = false;
         let mut delete_slide = false;
         let mut insert_image = false;
         let face = self
@@ -1606,14 +3021,52 @@ impl SlidesView {
             .and_then(|face| face.style.underline.clone())
             .is_some_and(|value| value != "none");
         let alignment = face.as_ref().and_then(|face| face.alignment.clone());
+        let bullets = face.as_ref().is_some_and(|face| face.bullets);
+        let strike = face
+            .as_ref()
+            .and_then(|face| face.style.strike.as_deref())
+            .is_some_and(|value| matches!(value, "sngStrike" | "dblStrike"));
         let size = face
             .as_ref()
             .and_then(|face| face.style.font_size_pt)
             .unwrap_or(18.0);
         let shape_id = self.selected.clone();
+        let current_stroke = shape_id
+            .as_ref()
+            .and_then(|id| self.presentation.shape_stroke(self.current, id));
+        let current_stroke_color = current_stroke
+            .as_ref()
+            .and_then(|(color, _)| color.clone())
+            .unwrap_or_else(|| fill_hex(theme.palette.label_secondary));
+        let current_stroke_width = current_stroke
+            .as_ref()
+            .map(|(_, width)| *width)
+            .unwrap_or(1.0);
         let mut fill_choice: Option<Option<String>> = None;
-        let mut stroke_choice: Option<Option<f64>> = None;
+        let mut stroke_choice: Option<Option<(String, f64)>> = None;
         let mut arrange: Option<bool> = None;
+        let mut arrange_step: Option<bool> = None;
+        let mut align_shape: Option<ShapeAlignment> = None;
+        let mut background_choice: Option<Option<String>> = None;
+        let mut layout_choice: Option<String> = None;
+        let mut adjustment_choice: Option<Vec<(&'static str, f64)>> = None;
+        let layouts = self.presentation.slide_layouts();
+        let adjustment_presets = shape_id
+            .as_deref()
+            .and_then(|id| self.presentation.shape_geometry(self.current, id))
+            .map(|geometry| shape_adjustment_presets(&geometry))
+            .unwrap_or_default();
+        let mut table_action: Option<TableAction> = None;
+        let table_dims = shape_id
+            .as_deref()
+            .and_then(|id| self.presentation.table_dimensions(self.current, id));
+        let table_cell = match (table_dims, self.selected_cell) {
+            (Some((rows, columns)), Some((row, column))) => (
+                row.min(rows.saturating_sub(1)),
+                column.min(columns.saturating_sub(1)),
+            ),
+            _ => (0, 0),
+        };
 
         egui::Frame::new()
             .fill(theme.palette.bg_base)
@@ -1639,6 +3092,9 @@ impl SlidesView {
                         if ribbon_action(ui, Icon::Plus, "新建幻灯片", true) {
                             insert_slide = true;
                         }
+                        if ribbon_action(ui, Icon::Copy, "复制幻灯片", true) {
+                            duplicate_slide = true;
+                        }
                         if ribbon_action(
                             ui,
                             Icon::Trash,
@@ -1647,6 +3103,29 @@ impl SlidesView {
                         ) {
                             delete_slide = true;
                         }
+                        MenuButton::new("幻灯片设置")
+                            .icon(Icon::Palette)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for layout in &layouts {
+                                    if menu_item(ui, &layout.name, None, None, false).clicked() {
+                                        layout_choice = Some(layout.part_path.clone());
+                                    }
+                                }
+                                ui.separator();
+                                if menu_item(ui, "默认背景", None, None, false).clicked() {
+                                    background_choice = Some(None);
+                                }
+                                for (label, color) in [
+                                    ("强调色", fill_hex(theme.palette.accent)),
+                                    ("浅强调", fill_hex(theme.palette.accent_tint)),
+                                    ("深色", fill_hex(theme.palette.label_primary)),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        background_choice = Some(Some(color));
+                                    }
+                                }
+                            });
                     });
                     ribbon_divider(ui);
                     ribbon_group(ui, "工具", |ui| {
@@ -1725,6 +3204,21 @@ impl SlidesView {
                                 invalidate = true;
                             }
                         }
+                        if ribbon_toggle(ui, Icon::Minus, "删除线", strike) && enabled {
+                            if let Some(face) = &face {
+                                let patch = betteroffice_pptx::TextStylePatch {
+                                    strike: Some(
+                                        if strike { "noStrike" } else { "sngStrike" }.to_owned(),
+                                    ),
+                                    ..Default::default()
+                                };
+                                if let Err(error) = self.presentation.format_story(&face.id, &patch)
+                                {
+                                    self.error = Some(error.to_string());
+                                }
+                                invalidate = true;
+                            }
+                        }
                         if ribbon_action(ui, Icon::Minus, "减小字号", enabled) {
                             if let Some(face) = &face {
                                 let patch = betteroffice_pptx::TextStylePatch {
@@ -1740,7 +3234,7 @@ impl SlidesView {
                         }
                         let _ = ui.label(
                             RichText::new(format!("{size:.0}"))
-                                .size(11.0)
+                                .font(theme.small_font())
                                 .color(theme.palette.label_secondary),
                         );
                         if ribbon_action(ui, Icon::Plus, "增大字号", enabled) {
@@ -1756,6 +3250,92 @@ impl SlidesView {
                                 invalidate = true;
                             }
                         }
+                        MenuButton::new("字号预设")
+                            .icon(Icon::TextBox)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for preset in [
+                                    10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0,
+                                    40.0, 48.0, 54.0, 60.0, 72.0,
+                                ] {
+                                    if menu_item(
+                                        ui,
+                                        &format!("{preset:.0} pt"),
+                                        None,
+                                        None,
+                                        !enabled,
+                                    )
+                                    .clicked()
+                                        && enabled
+                                    {
+                                        if let Some(face) = &face {
+                                            let patch = betteroffice_pptx::TextStylePatch {
+                                                font_size_pt: Some(preset),
+                                                ..Default::default()
+                                            };
+                                            if let Err(error) =
+                                                self.presentation.format_story(&face.id, &patch)
+                                            {
+                                                self.error = Some(error.to_string());
+                                            }
+                                            invalidate = true;
+                                        }
+                                    }
+                                }
+                            });
+                        MenuButton::new("文字颜色")
+                            .icon(Icon::Palette)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, color) in [
+                                    ("主要文字", fill_hex(theme.palette.label_primary)),
+                                    ("强调色", fill_hex(theme.palette.accent)),
+                                    ("危险色", fill_hex(theme.palette.danger)),
+                                    ("白色", "#ffffff".to_owned()),
+                                ] {
+                                    if menu_item(ui, label, None, None, !enabled).clicked()
+                                        && enabled
+                                    {
+                                        if let Some(face) = &face {
+                                            let patch = betteroffice_pptx::TextStylePatch {
+                                                color: Some(color),
+                                                ..Default::default()
+                                            };
+                                            if let Err(error) =
+                                                self.presentation.format_story(&face.id, &patch)
+                                            {
+                                                self.error = Some(error.to_string());
+                                            }
+                                            invalidate = true;
+                                        }
+                                    }
+                                }
+                            });
+                        MenuButton::new("文字位置")
+                            .icon(Icon::MoreHorizontal)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, value) in
+                                    [("正常", 0.0), ("上标", 30.0), ("下标", -25.0)]
+                                {
+                                    if menu_item(ui, label, None, None, !enabled).clicked()
+                                        && enabled
+                                    {
+                                        if let Some(face) = &face {
+                                            let patch = betteroffice_pptx::TextStylePatch {
+                                                baseline_pct: Some(value),
+                                                ..Default::default()
+                                            };
+                                            if let Err(error) =
+                                                self.presentation.format_story(&face.id, &patch)
+                                            {
+                                                self.error = Some(error.to_string());
+                                            }
+                                            invalidate = true;
+                                        }
+                                    }
+                                }
+                            });
                     });
                     ribbon_divider(ui);
                     ribbon_group(ui, "文本", |ui| {
@@ -1777,6 +3357,41 @@ impl SlidesView {
                                 }
                             }
                         }
+                        if ribbon_toggle(ui, Icon::List, "项目符号", bullets) && enabled {
+                            if let Some(face) = &face {
+                                if let Err(error) =
+                                    self.presentation.set_story_bullets(&face.id, !bullets)
+                                {
+                                    self.error = Some(error.to_string());
+                                }
+                                invalidate = true;
+                            }
+                        }
+                    });
+                    ribbon_divider(ui);
+                    ribbon_group(ui, "表格", |ui| {
+                        let enabled = table_dims.is_some();
+                        MenuButton::new("表格行列")
+                            .icon(Icon::Grid)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                let rows = table_dims.map_or(0, |(rows, _)| rows);
+                                let columns = table_dims.map_or(0, |(_, columns)| columns);
+                                for (label, action, allowed) in [
+                                    ("上方插入行", TableAction::InsertRowBefore, enabled),
+                                    ("下方插入行", TableAction::InsertRowAfter, enabled),
+                                    ("删除行", TableAction::DeleteRow, enabled && rows > 1),
+                                    ("左侧插入列", TableAction::InsertColumnBefore, enabled),
+                                    ("右侧插入列", TableAction::InsertColumnAfter, enabled),
+                                    ("删除列", TableAction::DeleteColumn, enabled && columns > 1),
+                                ] {
+                                    if menu_item(ui, label, None, None, !allowed).clicked()
+                                        && allowed
+                                    {
+                                        table_action = Some(action);
+                                    }
+                                }
+                            });
                     });
                     ribbon_divider(ui);
                     ribbon_group(ui, "形状", |ui| {
@@ -1804,9 +3419,24 @@ impl SlidesView {
                                 if menu_item(ui, "无边框", None, None, false).clicked() {
                                     stroke_choice = Some(None);
                                 }
+                                for (label, color) in [
+                                    ("主题描边", fill_hex(theme.palette.label_secondary)),
+                                    ("强调色", fill_hex(theme.palette.accent)),
+                                    ("危险色", fill_hex(theme.palette.danger)),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        stroke_choice = Some(Some((color, current_stroke_width)));
+                                    }
+                                }
+                            });
+                        MenuButton::new("边框粗细")
+                            .icon(Icon::MoreHorizontal)
+                            .icon_only(true)
+                            .show(ui, |ui| {
                                 for (label, width) in [("1 磅", 1.0), ("2 磅", 2.0)] {
                                     if menu_item(ui, label, None, None, false).clicked() {
-                                        stroke_choice = Some(Some(width));
+                                        stroke_choice =
+                                            Some(Some((current_stroke_color.clone(), width)));
                                     }
                                 }
                             });
@@ -1821,6 +3451,13 @@ impl SlidesView {
                                     arrange = Some(false);
                                 }
                                 ui.separator();
+                                if menu_item(ui, "上移一层", None, None, false).clicked() {
+                                    arrange_step = Some(true);
+                                }
+                                if menu_item(ui, "下移一层", None, None, false).clicked() {
+                                    arrange_step = Some(false);
+                                }
+                                ui.separator();
                                 if menu_item(ui, "复制图形", None, None, false).clicked() {
                                     if let Some(shape_id) = shape_id.clone() {
                                         self.copied =
@@ -1831,17 +3468,10 @@ impl SlidesView {
                                     .clicked()
                                 {
                                     if let Some(clip) = self.copied.clone() {
-                                        let moved = (
-                                            clip.rect.0 + 24.0,
-                                            clip.rect.1 + 24.0,
-                                            clip.rect.2,
-                                            clip.rect.3,
-                                        );
-                                        match self.presentation.add_shape(
+                                        match self.presentation.paste_shape(
                                             self.current,
-                                            &clip.geometry,
-                                            moved,
-                                            clip.fill.as_deref(),
+                                            &clip,
+                                            (24.0, 24.0),
                                         ) {
                                             Ok(shape_id) => self.selected = Some(shape_id),
                                             Err(error) => self.error = Some(error.to_string()),
@@ -1859,11 +3489,95 @@ impl SlidesView {
                                         invalidate = true;
                                     }
                                 }
+                                ui.separator();
+                                if adjustment_presets.is_empty() {
+                                    menu_item(ui, "形状无可调参数", None, None, true);
+                                } else {
+                                    for (label, adjustments) in &adjustment_presets {
+                                        if menu_item(ui, label, None, None, false).clicked() {
+                                            adjustment_choice = Some(adjustments.clone());
+                                        }
+                                    }
+                                }
+                            });
+                        MenuButton::new("对齐幻灯片")
+                            .icon(Icon::AlignCenter)
+                            .icon_only(true)
+                            .show(ui, |ui| {
+                                for (label, value) in [
+                                    ("左对齐", ShapeAlignment::Left),
+                                    ("水平居中", ShapeAlignment::HorizontalCenter),
+                                    ("右对齐", ShapeAlignment::Right),
+                                    ("顶部对齐", ShapeAlignment::Top),
+                                    ("垂直居中", ShapeAlignment::VerticalCenter),
+                                    ("底部对齐", ShapeAlignment::Bottom),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        align_shape = Some(value);
+                                    }
+                                }
                             });
                     });
                 });
             });
 
+        if let (Some(shape_id), Some(action), Some((rows, columns))) =
+            (&shape_id, table_action, table_dims)
+        {
+            let (row, column) = table_cell;
+            let result = match action {
+                TableAction::InsertRowBefore => self.presentation.insert_table_row(
+                    self.current,
+                    shape_id,
+                    row,
+                    false,
+                    &vec![String::new(); columns],
+                ),
+                TableAction::InsertRowAfter => self.presentation.insert_table_row(
+                    self.current,
+                    shape_id,
+                    row,
+                    true,
+                    &vec![String::new(); columns],
+                ),
+                TableAction::DeleteRow => {
+                    self.presentation
+                        .delete_table_row(self.current, shape_id, row)
+                }
+                TableAction::InsertColumnBefore => self.presentation.insert_table_column(
+                    self.current,
+                    shape_id,
+                    column,
+                    false,
+                    &vec![String::new(); rows],
+                ),
+                TableAction::InsertColumnAfter => self.presentation.insert_table_column(
+                    self.current,
+                    shape_id,
+                    column,
+                    true,
+                    &vec![String::new(); rows],
+                ),
+                TableAction::DeleteColumn => {
+                    self.presentation
+                        .delete_table_column(self.current, shape_id, column)
+                }
+            };
+            match result {
+                Ok(()) => {
+                    self.selected_cell = Some(match action {
+                        TableAction::InsertRowBefore => (row + 1, column),
+                        TableAction::InsertRowAfter => (row, column),
+                        TableAction::DeleteRow => (row.min(rows.saturating_sub(2)), column),
+                        TableAction::InsertColumnBefore => (row, column + 1),
+                        TableAction::InsertColumnAfter => (row, column),
+                        TableAction::DeleteColumn => (row, column.min(columns.saturating_sub(2))),
+                    });
+                    invalidate = true;
+                }
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
         if let Some(shape_id) = &shape_id {
             if let Some(fill) = &fill_choice {
                 if let Err(error) =
@@ -1874,8 +3588,7 @@ impl SlidesView {
                 }
                 invalidate = true;
             }
-            if let Some(width) = stroke_choice {
-                let stroke = width.map(|width| (fill_hex(theme.palette.label_secondary), width));
+            if let Some(stroke) = stroke_choice {
                 if let Err(error) = self.presentation.set_shape_stroke(
                     self.current,
                     shape_id,
@@ -1890,6 +3603,24 @@ impl SlidesView {
                 if let Err(error) = self
                     .presentation
                     .arrange_shape(self.current, shape_id, front)
+                {
+                    self.error = Some(error.to_string());
+                }
+                invalidate = true;
+            }
+            if let Some(forward) = arrange_step {
+                if let Err(error) =
+                    self.presentation
+                        .arrange_shape_step(self.current, shape_id, forward)
+                {
+                    self.error = Some(error.to_string());
+                }
+                invalidate = true;
+            }
+            if let Some(alignment) = align_shape {
+                if let Err(error) = self
+                    .presentation
+                    .align_shape(self.current, shape_id, alignment)
                 {
                     self.error = Some(error.to_string());
                 }
@@ -1938,6 +3669,14 @@ impl SlidesView {
                 invalidate = true;
             }
         }
+        if duplicate_slide {
+            if let Err(error) = self.presentation.duplicate_slide(self.current) {
+                self.error = Some(error.to_string());
+            } else {
+                self.current = (self.current + 1).min(self.presentation.slide_count() - 1);
+                invalidate = true;
+            }
+        }
         if delete_slide {
             if let Err(error) = self.presentation.delete_slide(self.current) {
                 self.error = Some(error.to_string());
@@ -1946,6 +3685,37 @@ impl SlidesView {
                     .current
                     .min(self.presentation.slide_count().saturating_sub(1));
                 invalidate = true;
+            }
+        }
+        if let Some(background) = background_choice {
+            match self
+                .presentation
+                .set_slide_background(self.current, background.as_deref())
+            {
+                Ok(()) => {
+                    self.dirty = true;
+                    invalidate = true;
+                }
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        if let Some(layout) = layout_choice {
+            match self.presentation.set_slide_layout(self.current, &layout) {
+                Ok(()) => invalidate = true,
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        if let (Some(shape_id), Some(adjustments)) = (&shape_id, adjustment_choice) {
+            let adjustments: BTreeMap<String, f64> = adjustments
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value))
+                .collect();
+            match self
+                .presentation
+                .set_shape_adjustments(self.current, shape_id, &adjustments)
+            {
+                Ok(()) => invalidate = true,
+                Err(error) => self.error = Some(error.to_string()),
             }
         }
         if invalidate {
@@ -1972,7 +3742,7 @@ impl SlidesView {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("编辑文字")
-                            .size(11.5)
+                            .font(theme.small_font())
                             .color(theme.palette.label_secondary),
                     );
                     if IconButton::new(Icon::Bold, "加粗")
@@ -2005,6 +3775,33 @@ impl SlidesView {
                             ..Default::default()
                         });
                     }
+                    if IconButton::new(Icon::Minus, "删除线")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        format = Some(betteroffice_pptx::TextStylePatch {
+                            strike: Some("sngStrike".to_owned()),
+                            ..Default::default()
+                        });
+                    }
+                    MenuButton::new("文字颜色")
+                        .icon(Icon::Palette)
+                        .icon_only(true)
+                        .show(ui, |ui| {
+                            for (label, color) in [
+                                ("主要文字", fill_hex(theme.palette.label_primary)),
+                                ("强调色", fill_hex(theme.palette.accent)),
+                                ("危险色", fill_hex(theme.palette.danger)),
+                            ] {
+                                if menu_item(ui, label, None, None, false).clicked() {
+                                    format = Some(betteroffice_pptx::TextStylePatch {
+                                        color: Some(color),
+                                        ..Default::default()
+                                    });
+                                }
+                            }
+                        });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         commit = Button::new("提交")
                             .size(ControlSize::Small)
@@ -2166,6 +3963,73 @@ mod tests {
     const SAMPLE: &[u8] = include_bytes!("../../../assets/samples/sample.pptx");
 
     #[test]
+    fn sets_and_clears_slide_background_through_the_engine() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        presentation
+            .set_slide_background(0, Some("#4f8cff"))
+            .expect("background");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let background = snapshot.slides[0]
+            .background
+            .as_ref()
+            .expect("background fill");
+        assert_eq!(background.fill_type, "solid");
+        assert!(background
+            .color
+            .as_ref()
+            .and_then(|color| color.rgb.as_deref())
+            .is_some_and(
+                |rgb| rgb.eq_ignore_ascii_case("4f8cff") || rgb.eq_ignore_ascii_case("#4f8cff")
+            ));
+        presentation
+            .set_slide_background(0, None)
+            .expect("clear background");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        assert!(snapshot.slides[0].background.is_none());
+    }
+
+    #[test]
+    fn edits_slide_comments_through_the_engine() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        assert!(presentation.comments().is_empty());
+        let id = presentation
+            .add_slide_comment(0, "Ada", "请补充数据来源")
+            .expect("add comment");
+        let comments = presentation.comments();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0].id, id);
+        assert_eq!(comments[0].slide, 0);
+        assert_eq!(comments[0].author, "Ada");
+        assert_eq!(comments[0].text, "请补充数据来源");
+        assert!(!comments[0].resolved);
+        presentation
+            .set_comment_resolved(&id, true)
+            .expect("resolve");
+        assert!(presentation.comments()[0].resolved);
+        presentation
+            .set_comment_resolved(&id, false)
+            .expect("reopen");
+        assert!(!presentation.comments()[0].resolved);
+        presentation.remove_comment(&id).expect("remove");
+        assert!(presentation.comments().is_empty());
+    }
+
+    #[test]
+    fn edits_speaker_notes_through_the_engine() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        assert!(presentation.slide(0).expect("slide").notes.is_empty());
+        presentation
+            .set_slide_notes(0, "第一页讲解要点")
+            .expect("set notes");
+        assert_eq!(
+            presentation.slide(0).expect("slide").notes,
+            "第一页讲解要点"
+        );
+        presentation.set_slide_notes(0, "").expect("clear notes");
+        assert!(presentation.slide(0).expect("slide").notes.is_empty());
+    }
+
+    #[test]
     fn parses_slide_text() {
         let presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
         assert_eq!(presentation.slide_count(), 2);
@@ -2180,6 +4044,24 @@ mod tests {
         let (pixels, width, height) = presentation.render_slide(0, 0.5).expect("render slide");
         assert!(width > 300 && height > 180);
         assert_eq!(pixels.len(), (width * height * 4) as usize);
+    }
+
+    #[test]
+    fn replaces_text_across_slides_and_preserves_runs() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        assert!(presentation.replace_all("  ", "x").is_err());
+        let count = presentation.replace_all("slides", "Deck").expect("replace");
+        assert!(count >= 1);
+        assert!(presentation.search_text("slides").is_empty());
+        let (_story, text) = presentation.story_at(0, 100.0, 60.0).expect("title story");
+        assert!(text.contains("Deck Surface"));
+        let reopened =
+            Presentation::from_bytes(presentation.save_bytes().expect("save")).expect("reopen");
+        assert!(reopened
+            .slide(0)
+            .expect("slide")
+            .plain_text()
+            .contains("Deck Surface"));
     }
 
     #[test]
@@ -2215,6 +4097,30 @@ mod tests {
     }
 
     #[test]
+    fn styles_shape_stroke_through_the_engine() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        let shape = presentation
+            .add_shape(0, "rect", (90.0, 90.0, 120.0, 80.0), None)
+            .expect("shape");
+        presentation
+            .set_shape_stroke(0, &shape, Some("#ff0000"), Some(2.0))
+            .expect("stroke");
+        let (color, width) = presentation
+            .shape_stroke(0, &shape)
+            .expect("stroke snapshot");
+        assert!(color.is_some());
+        assert_eq!(width, 2.0);
+        let clip = presentation.shape_copy(0, &shape).expect("copy shape");
+        let (clip_color, clip_width) = clip.stroke.expect("copied stroke");
+        assert!(clip_color.is_some());
+        assert_eq!(clip_width, 2.0);
+        presentation
+            .set_shape_stroke(0, &shape, None, None)
+            .expect("clear stroke");
+        assert!(presentation.shape_stroke(0, &shape).is_none());
+    }
+
+    #[test]
     fn undo_restores_a_drawn_shape() {
         let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
         let before = presentation.shape_count(0);
@@ -2226,6 +4132,71 @@ mod tests {
         assert_eq!(presentation.shape_count(0), before);
         presentation.redo().expect("redo");
         assert_eq!(presentation.shape_count(0), before + 1);
+    }
+
+    #[test]
+    fn toggles_story_bullets_preserving_runs() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        let (story, _) = presentation
+            .story_at(0, 100.0, 60.0)
+            .expect("title story under the title placeholder");
+        presentation
+            .set_story_bullets(&story, true)
+            .expect("bullets on");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let story_snapshot = snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| shape.text_stories.iter())
+            .find(|item| item.id == story)
+            .expect("story");
+        assert!(story_snapshot
+            .paragraphs
+            .iter()
+            .all(|paragraph| bullet_active(paragraph.bullet_json.as_deref())));
+        presentation
+            .set_story_bullets(&story, false)
+            .expect("bullets off");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let story_snapshot = snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| shape.text_stories.iter())
+            .find(|item| item.id == story)
+            .expect("story");
+        assert!(story_snapshot
+            .paragraphs
+            .iter()
+            .all(|paragraph| !bullet_active(paragraph.bullet_json.as_deref())));
+        let reopened =
+            Presentation::from_bytes(presentation.save_bytes().expect("save")).expect("reopen");
+        assert!(reopened.shape_count(0) > 0);
+    }
+
+    #[test]
+    fn copies_and_pastes_a_text_box_with_its_text() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        let shape = presentation
+            .add_text_box(0, (80.0, 80.0, 200.0, 60.0), "复制文本")
+            .expect("add text box");
+        let clip = presentation.shape_copy(0, &shape).expect("copy text box");
+        assert!(clip.text_box);
+        assert_eq!(clip.text.as_deref(), Some("复制文本"));
+        let pasted = presentation
+            .paste_shape(0, &clip, (24.0, 24.0))
+            .expect("paste text box");
+        assert_ne!(pasted, shape);
+        let rect = presentation.shape_rect(0, &pasted).expect("pasted rect");
+        assert!((rect.0 - 104.0).abs() < 2.0);
+        let summary = presentation
+            .shape_summaries(0)
+            .into_iter()
+            .find(|summary| summary.id == pasted)
+            .expect("pasted summary");
+        assert_eq!(
+            summary.story.map(|(_, text)| text).as_deref(),
+            Some("复制文本")
+        );
     }
 
     #[test]
@@ -2288,6 +4259,38 @@ mod tests {
     }
 
     #[test]
+    fn aligns_a_shape_to_the_slide() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("deck");
+        let shape = presentation
+            .add_shape(0, "rect", (100.0, 80.0, 120.0, 60.0), Some("#ff0000"))
+            .expect("add shape");
+        let (slide_w, slide_h) = presentation.slide_size();
+        presentation
+            .align_shape(0, &shape, ShapeAlignment::Left)
+            .expect("left");
+        let (x, y, _, _) = presentation.shape_rect(0, &shape).expect("rect");
+        assert!(x.abs() < 0.1 && (y - 80.0).abs() < 0.1);
+        presentation
+            .align_shape(0, &shape, ShapeAlignment::HorizontalCenter)
+            .expect("center");
+        let (x, _, _, _) = presentation.shape_rect(0, &shape).expect("rect");
+        assert!((x - (slide_w - 120.0) / 2.0).abs() < 0.2);
+        presentation
+            .align_shape(0, &shape, ShapeAlignment::Right)
+            .expect("right");
+        let (x, _, _, _) = presentation.shape_rect(0, &shape).expect("rect");
+        assert!((x - (slide_w - 120.0)).abs() < 0.2);
+        presentation
+            .align_shape(0, &shape, ShapeAlignment::Bottom)
+            .expect("bottom");
+        let (_, y, _, _) = presentation.shape_rect(0, &shape).expect("rect");
+        assert!((y - (slide_h - 60.0)).abs() < 0.2);
+        assert!(presentation
+            .align_shape(0, "missing", ShapeAlignment::Left)
+            .is_err());
+    }
+
+    #[test]
     fn moves_and_resizes_a_shape() {
         let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
         let shape = presentation
@@ -2317,6 +4320,107 @@ mod tests {
         assert_eq!(presentation.slide_count(), 2);
         presentation.undo().expect("undo");
         assert!(presentation.slide_count() >= 2);
+    }
+
+    #[test]
+    fn formats_story_color_strike_and_baseline() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let story_id = snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| shape.text_stories.iter())
+            .find(|story| story.length > 0)
+            .expect("story")
+            .id
+            .clone();
+        presentation
+            .format_story(
+                &story_id,
+                &betteroffice_pptx::TextStylePatch {
+                    color: Some("#ff5500".to_owned()),
+                    strike: Some("sngStrike".to_owned()),
+                    baseline_pct: Some(30.0),
+                    ..Default::default()
+                },
+            )
+            .expect("format story");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let story = snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| shape.text_stories.iter())
+            .find(|story| story.id == story_id)
+            .expect("story");
+        let run = story
+            .paragraphs
+            .iter()
+            .flat_map(|paragraph| paragraph.runs.iter())
+            .find(|run| !run.text.is_empty())
+            .expect("run");
+        assert_eq!(
+            run.style
+                .color
+                .as_deref()
+                .map(|color| color.trim_start_matches('#').to_ascii_lowercase()),
+            Some("ff5500".to_owned()),
+            "run style: {:?}",
+            run.style
+        );
+        assert_eq!(run.style.strike.as_deref(), Some("sngStrike"));
+        assert_eq!(run.style.baseline_pct, Some(30.0));
+        let reopened =
+            Presentation::from_bytes(presentation.save_bytes().expect("save")).expect("reopen");
+        assert!(reopened.shape_count(0) > 0);
+    }
+
+    #[test]
+    fn moves_shape_one_step_in_paint_order() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        let first = presentation
+            .add_shape(0, "rect", (100.0, 100.0, 80.0, 60.0), Some("#ff0000"))
+            .expect("first");
+        let second = presentation
+            .add_shape(0, "ellipse", (120.0, 120.0, 80.0, 60.0), Some("#00ff00"))
+            .expect("second");
+        let order = |p: &Presentation| -> Vec<String> {
+            p.shape_summaries(0)
+                .into_iter()
+                .map(|shape| shape.id)
+                .collect()
+        };
+        let before = order(&presentation);
+        assert_eq!(before.last(), Some(&second));
+        presentation
+            .arrange_shape_step(0, &first, true)
+            .expect("bring forward");
+        let after = order(&presentation);
+        assert_eq!(after.last(), Some(&first));
+        presentation
+            .arrange_shape_step(0, &first, false)
+            .expect("send backward");
+        assert_eq!(order(&presentation).last(), Some(&second));
+        assert!(presentation.arrange_shape_step(0, "missing", true).is_err());
+    }
+
+    #[test]
+    fn searches_slide_text_and_selects_matching_shape() {
+        let mut view = SlidesView::from_bytes(SAMPLE.to_vec()).expect("view");
+        view.set_search("Slides");
+        assert!(view.search_hits() >= 1);
+        assert_eq!(view.current_slide(), 0);
+        assert!(view.selected_shape().is_some());
+        view.set_search("e");
+        let total = view.search_hits();
+        assert!(total > 1, "deck should have several matching shapes");
+        let first_slide = view.current_slide();
+        view.next_search_hit();
+        assert_eq!(view.search_index(), 1);
+        view.prev_search_hit();
+        assert_eq!(view.search_index(), 0);
+        assert_eq!(view.current_slide(), first_slide);
+        view.set_search("no-such-slide-text-xyz");
+        assert_eq!(view.search_hits(), 0);
     }
 
     #[test]

@@ -11,8 +11,9 @@ use danmo_ui_egui::{
     apply_theme, fonts, theme, virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant,
     Card, CheckboxGroup, ColSpan, Collapse, ColorPicker, ControlSize, CountBadge, DateTimeField,
     Drawer, IconButton, InputNumber, ListRow, Notice, PillTabs, Progress, RadioGroup, RangeSlider,
-    RangeValue, Row, SectionTabs, Select, Skeleton, Slider, Stack, Switch, TabItem, Table,
-    TableColumn, Tabs, TextInput, ToastHost, Tone, Tooltip, TreeItem, TreeState,
+    RangeValue, Row, SectionTabs, Select, Skeleton, Slider, Stack, StackedBarChart, StackedPoint,
+    StatusChip, Switch, TabItem, Table, TableColumn, Tabs, TextInput, ToastHost, Tone, Tooltip,
+    TreeItem, TreeState,
 };
 use egui::{Align, Color32, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
 
@@ -596,7 +597,11 @@ impl WebDemo {
     }
 
     fn feedback(&mut self, ui: &mut egui::Ui) {
-        Self::intro(ui, "反馈", "Badge、Notice、Progress、Toast 与状态点。");
+        Self::intro(
+            ui,
+            "反馈",
+            "Badge、StatusChip、Notice、Progress、图表与状态点。",
+        );
         let theme = theme(ui.ctx());
         ui.horizontal_wrapped(|ui| {
             for (label, tone) in [
@@ -608,6 +613,19 @@ impl WebDemo {
             ] {
                 Badge::new(label).tone(tone).dot().show(ui);
             }
+        });
+        ui.add_space(10.0);
+        ui.horizontal_wrapped(|ui| {
+            StatusChip::new("浏览器活动中")
+                .tone(Tone::Accent)
+                .pulse(true)
+                .meta("example.com")
+                .show(ui);
+            StatusChip::new("已完成").tone(Tone::Success).show(ui);
+            StatusChip::new("查看详情")
+                .tone(Tone::Neutral)
+                .actionable(true)
+                .show(ui);
         });
         ui.add_space(14.0);
         Card::new().title("进度与通知").show(ui, |ui| {
@@ -633,6 +651,24 @@ impl WebDemo {
                 }
                 Button::new("成功").icon(Icon::Check).show(ui);
             });
+            ui.add_space(12.0);
+            Card::new()
+                .title("堆叠柱状图")
+                .subtitle("StackedBarChart · 图例与可访问摘要")
+                .show(ui, |ui| {
+                    let points = [
+                        StackedPoint::new("12/01").push(120_000.0).push(24_000.0),
+                        StackedPoint::new("12/02").push(640_000.0).push(62_000.0),
+                        StackedPoint::new("12/03").push(310_000.0).push(41_000.0),
+                    ];
+                    StackedBarChart::new(
+                        "web-stacked",
+                        &points,
+                        &[("输入", Tone::Accent), ("输出", Tone::Neutral)],
+                    )
+                    .height(130.0)
+                    .show(ui);
+                });
             ui.add_space(12.0);
             Card::new()
                 .title("骨架屏")

@@ -1,0 +1,64 @@
+//! Word header / footer editing through the ribbon.
+
+use danmo_word::WordView;
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+
+const SAMPLE: &[u8] = include_bytes!("../../../assets/samples/sample.docx");
+
+#[test]
+fn ribbon_edits_header_and_footer_text() {
+    let mut installed = false;
+    let view = WordView::from_bytes(SAMPLE.to_vec()).expect("word");
+    let mut harness = Harness::builder()
+        .with_size([1320.0, 720.0])
+        .build_ui_state(
+            move |ui, view: &mut WordView| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                view.show(ui);
+            },
+            view,
+        );
+    harness.run_steps(3);
+    harness.get_by_label("页眉页脚").click();
+    harness.run_steps(2);
+    harness.get_by_label("编辑页眉").click();
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(egui::Role::TextInput, "页眉")
+        .click();
+    harness.run_steps(1);
+    harness
+        .get_by_role_and_label(egui::Role::TextInput, "页眉")
+        .type_text("Danmo Header");
+    harness.run_steps(2);
+    harness.get_by_label("应用").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness.state().document().header_text().as_deref(),
+        Some("Danmo Header")
+    );
+    assert!(harness.state().is_dirty());
+    harness.get_by_label("页眉页脚").click();
+    harness.run_steps(2);
+    harness.get_by_label("编辑页脚").click();
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(egui::Role::TextInput, "页脚")
+        .click();
+    harness.run_steps(1);
+    harness
+        .get_by_role_and_label(egui::Role::TextInput, "页脚")
+        .type_text("Danmo Footer");
+    harness.run_steps(2);
+    harness.get_by_label("应用").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness.state().document().footer_text().as_deref(),
+        Some("Danmo Footer")
+    );
+    assert!(harness.state().document().render_page(0, 0.5).is_ok());
+}

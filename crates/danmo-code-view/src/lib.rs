@@ -1,10 +1,12 @@
-//! Virtualized code reading surface.
+//! Virtualized code surface with character selection and in-place editing.
 //!
-//! Only visible lines are laid out. Selection is line-based (the useful unit
-//! for agent review); character-level selection belongs to the future editor,
-//! not this read-only surface.
+//! Only visible lines are laid out. The same component renders line numbers,
+//! syntax highlighting, search matches and selection, and switches to an
+//! in-place editable canvas (caret, keyboard editing and IME) without opening
+//! a separate text box.
 
 pub mod diff;
+mod edit;
 mod highlights;
 pub mod syntax;
 
@@ -19,13 +21,23 @@ use danmo_document_core::{
     DocumentError, DocumentErrorCode, DocumentKind, DocumentMeta, DocumentView, EngineSnapshot,
     LoadState,
 };
-use danmo_ui_core::{TextRole, Theme};
-use danmo_ui_egui::ThemeExt;
+use danmo_ui_core::{Icon, TextRole, Theme};
+use danmo_ui_egui::{Button, IconButton, TextInput, ThemeExt};
 
 use crate::highlights::{highlight_source, LineHighlights};
 use crate::syntax::TokenKind;
 
 pub use crate::syntax::{Language, Token, TokenKind as SyntaxTokenKind};
+
+type EditHistoryEntry = (String, Option<((usize, usize), (usize, usize))>);
+
+/// Highlight source into per-line token spans.
+///
+/// Reuses the code surface's tree-sitter / fallback tokenizer so Markdown code
+/// fences and the Code surface share one token model.
+pub fn highlight_lines(source: &str, language: Language) -> Vec<Vec<Token>> {
+    highlight_source(source, language).lines
+}
 
 fn token_color(theme: &Theme, kind: TokenKind) -> Color32 {
     let syntax = &theme.palette.syntax;
@@ -72,6 +84,18 @@ pub struct CodeView {
     line_count: usize,
     max_columns: f32,
     highlights: LineHighlights,
+    editing: bool,
+    edit_buffer: String,
+    edit_original: String,
+    edit_focus: bool,
+    edit_undo: Vec<EditHistoryEntry>,
+    edit_redo: Vec<EditHistoryEntry>,
+    edit_preedit: String,
+    search_open: bool,
+    search_focus: bool,
+    replace_open: bool,
+    replace_with: String,
+    replace_status: Option<String>,
 }
 
 impl CodeView {
@@ -108,6 +132,18 @@ impl CodeView {
             line_count: 0,
             max_columns: 0.0,
             highlights: LineHighlights { lines: Vec::new() },
+            editing: false,
+            edit_buffer: String::new(),
+            edit_original: String::new(),
+            edit_focus: false,
+            edit_undo: Vec::new(),
+            edit_redo: Vec::new(),
+            edit_preedit: String::new(),
+            search_open: false,
+            search_focus: false,
+            replace_open: false,
+            replace_with: String::new(),
+            replace_status: None,
         };
         view.refresh();
         view
@@ -172,6 +208,14 @@ impl CodeView {
         self.anchor = None;
         self.text_selection = None;
         self.text_anchor = None;
+        self.editing = false;
+        self.edit_buffer.clear();
+        self.edit_original.clear();
+        self.edit_undo.clear();
+        self.edit_redo.clear();
+        self.edit_preedit.clear();
+        self.edit_focus = false;
+        self.heights_width = f32::NAN;
         self.refresh();
     }
 
@@ -181,7 +225,11 @@ impl CodeView {
     }
 
     pub fn source(&self) -> String {
-        self.rope.to_string()
+        if self.editing {
+            self.edit_original.clone()
+        } else {
+            self.rope.to_string()
+        }
     }
 
     pub fn title(&self) -> &str {
@@ -304,6 +352,36 @@ impl CodeView {
         &self.search
     }
 
+    /// Whether the in-surface search bar is open.
+    pub fn search_open(&self) -> bool {
+        self.search_open
+    }
+
+    /// Open the search bar and focus its query field.
+    pub fn open_search(&mut self) {
+        self.search_open = true;
+        self.search_focus = true;
+    }
+
+    /// Close the search bar and drop highlights.
+    pub fn close_search(&mut self) {
+        self.search_open = false;
+        self.search_focus = false;
+        self.replace_open = false;
+        self.replace_status = None;
+        self.clear_search();
+    }
+
+    /// Whether the replacement controls are shown under the search bar.
+    pub fn replace_open(&self) -> bool {
+        self.replace_open
+    }
+
+    /// Show or hide the replacement controls.
+    pub fn set_replace_open(&mut self, open: bool) {
+        self.replace_open = open;
+    }
+
     pub fn search_hits(&self) -> usize {
         self.matches.len()
     }
@@ -417,9 +495,31 @@ impl CodeView {
                 .show(ui);
             return;
         }
+        if ui.input(|input| input.modifiers.command && input.key_pressed(Key::F)) {
+            self.open_search();
+        }
+        if self.search_open {
+            self.show_search_bar(ui);
+        }
         let theme = ui.danmo_theme();
         let font = FontId::monospace(self.font_size);
-        let color = theme.palette.label_secondary;
+        let canvas_id = ui.make_persistent_id(("danmo-code-view-canvas", self.title.as_str()));
+        if self.editing {
+            if self.edit_focus {
+                ui.memory_mut(|memory| memory.request_focus(canvas_id));
+                self.edit_focus = false;
+            }
+            if ui.memory(|memory| memory.has_focus(canvas_id)) {
+                self.handle_edit_input(ui);
+            }
+        }
+        let editing = self.editing;
+        let edit_focused = editing && ui.memory(|memory| memory.has_focus(canvas_id));
+        let color = if editing {
+            theme.palette.label_primary
+        } else {
+            theme.palette.label_secondary
+        };
         let char_w = ui
             .painter()
             .layout_no_wrap("0".to_owned(), font.clone(), color)
@@ -451,18 +551,27 @@ impl CodeView {
             .id_salt(("danmo-code-view", self.title.as_str()))
             .auto_shrink([false, false])
             .show_viewport(ui, |ui, viewport| {
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::click_and_drag());
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::hover());
+                let response = ui.interact(rect, canvas_id, Sense::click_and_drag());
                 let text_x = rect.left() + gutter_w + 10.0;
 
                 if response.clicked() || response.drag_started() {
                     if let Some(pos) = response.interact_pointer_pos() {
+                        if editing {
+                            response.request_focus();
+                            self.edit_preedit.clear();
+                        }
                         let line = self.line_at(pos.y, rect.top());
                         if pos.x < rect.left() + gutter_w {
-                            self.line_anchor = Some(line);
-                            self.selected = Some((line, line));
-                            self.text_selection = None;
-                            self.text_anchor = None;
+                            if editing {
+                                let len = self.line_text(line).chars().count();
+                                self.set_edit_selection((line, 0), (line, len));
+                            } else {
+                                self.line_anchor = Some(line);
+                                self.selected = Some((line, line));
+                                self.text_selection = None;
+                                self.text_anchor = None;
+                            }
                         } else {
                             let shift = ui.input(|input| input.modifiers.shift);
                             let character = self.char_at(
@@ -480,18 +589,40 @@ impl CodeView {
                             } else {
                                 (line, character)
                             };
-                            self.text_anchor = Some(anchor);
-                            self.text_selection = Some((anchor, (line, character)));
-                            self.selected = Some((line, line));
+                            if editing {
+                                self.set_edit_selection(anchor, (line, character));
+                            } else {
+                                self.text_anchor = Some(anchor);
+                                self.text_selection = Some((anchor, (line, character)));
+                                self.selected = Some((line, line));
+                            }
                         }
                     }
                 } else if response.dragged() {
                     if let Some(pos) = response.interact_pointer_pos() {
                         let line = self.line_at(pos.y, rect.top());
-                        if let Some(anchor) = self.line_anchor {
-                            if pos.x < rect.left() + gutter_w {
-                                self.selected = Some((anchor.min(line), anchor.max(line)));
-                                self.text_selection = None;
+                        if !editing {
+                            if let Some(anchor) = self.line_anchor {
+                                if pos.x < rect.left() + gutter_w {
+                                    self.selected = Some((anchor.min(line), anchor.max(line)));
+                                    self.text_selection = None;
+                                }
+                            } else if let (Some(anchor), false) =
+                                (self.text_anchor, pos.x < rect.left() + gutter_w)
+                            {
+                                let character = self.char_at(
+                                    &theme,
+                                    &ui.painter().clone(),
+                                    line,
+                                    pos.x - text_x,
+                                    pos.y - (rect.top() + self.offsets[line]),
+                                    &font,
+                                    row_h,
+                                    text_width,
+                                );
+                                self.text_selection = Some((anchor, (line, character)));
+                                let lines = (anchor.0, line);
+                                self.selected = Some((lines.0.min(lines.1), lines.0.max(lines.1)));
                             }
                         } else if let (Some(anchor), false) =
                             (self.text_anchor, pos.x < rect.left() + gutter_w)
@@ -506,14 +637,13 @@ impl CodeView {
                                 row_h,
                                 text_width,
                             );
-                            self.text_selection = Some((anchor, (line, character)));
-                            let lines = (anchor.0, line);
-                            self.selected = Some((lines.0.min(lines.1), lines.0.max(lines.1)));
+                            self.set_edit_selection(anchor, (line, character));
                         }
                     }
                 }
 
-                if response.hovered()
+                if !editing
+                    && response.hovered()
                     && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::C))
                 {
                     copy_requested = self.selected.is_some() || self.text_selection.is_some();
@@ -554,9 +684,10 @@ impl CodeView {
                         egui::Pos2::new(rect.left(), top),
                         Vec2::new(rect.width(), height),
                     );
-                    if self
-                        .selected
-                        .is_some_and(|(start, end)| index >= start && index <= end)
+                    if !editing
+                        && self
+                            .selected
+                            .is_some_and(|(start, end)| index >= start && index <= end)
                     {
                         painter.rect_filled(
                             row,
@@ -634,6 +765,41 @@ impl CodeView {
                     } else {
                         top + (row_h - galley.size().y) / 2.0
                     };
+                    if let Some((focus_line, focus_char)) =
+                        self.text_selection.map(|(_, focus)| focus)
+                    {
+                        if editing && edit_focused && focus_line == index {
+                            let line_chars = self.line_text(index).chars().count();
+                            let cursor = galley.pos_from_cursor(egui::text::CCursor::new(
+                                focus_char.min(line_chars),
+                            ));
+                            let caret = Rect::from_min_size(
+                                egui::Pos2::new(text_x + cursor.min.x, text_top + cursor.min.y),
+                                Vec2::new(1.5, row_h),
+                            );
+                            painter.rect_filled(
+                                caret,
+                                egui::CornerRadius::ZERO,
+                                theme.palette.accent,
+                            );
+                            if !self.edit_preedit.is_empty() {
+                                let preedit = painter.layout_no_wrap(
+                                    self.edit_preedit.clone(),
+                                    font.clone(),
+                                    theme.palette.accent,
+                                );
+                                let preedit_pos =
+                                    egui::Pos2::new(caret.right() + 1.0, text_top + cursor.min.y);
+                                painter.galley(preedit_pos, preedit, theme.palette.accent);
+                            }
+                            if !ui.clip_rect().intersects(caret.expand(12.0)) {
+                                ui.scroll_to_rect(
+                                    caret.expand2(Vec2::new(64.0, row_h * 2.0)),
+                                    Some(Align::Center),
+                                );
+                            }
+                        }
+                    }
                     painter.galley(egui::Pos2::new(text_x, text_top), galley, color);
                 }
 
@@ -650,15 +816,179 @@ impl CodeView {
                 }
 
                 let response = response.on_hover_cursor(egui::CursorIcon::Text);
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Document, true, self.title.clone())
-                });
+                if editing {
+                    let enabled = ui.is_enabled();
+                    let value = self.edit_buffer.clone();
+                    let mut info = egui::WidgetInfo::text_edit(enabled, &value, &value, "");
+                    info.label = Some("源码编辑".to_owned());
+                    response.widget_info(move || info.clone());
+                } else {
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Document, true, self.title.clone())
+                    });
+                }
             });
 
         if copy_requested {
             if let Some(text) = self.selected_text() {
                 ui.ctx().copy_text(text);
             }
+        }
+    }
+
+    fn show_search_bar(&mut self, ui: &mut Ui) {
+        let theme = ui.danmo_theme();
+        let mut query = self.search.clone();
+        let mut next = false;
+        let mut previous = false;
+        let mut close = false;
+        let total = self.matches.len();
+        let active = self.active_match.map(|index| index + 1);
+        let mut replace = self.replace_with.clone();
+        let replace_status = self.replace_status.clone();
+        let editing = self.editing;
+        let replace_open = self.replace_open;
+        let mut toggle_replace = false;
+        let mut replace_current = false;
+        let mut replace_all = false;
+        egui::Frame::new()
+            .fill(theme.palette.bg_page)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let response = TextInput::new(&mut query)
+                        .placeholder("查找源码…")
+                        .accessible_name("查找源码")
+                        .icon(Icon::Search)
+                        .width(220.0)
+                        .show(ui);
+                    if self.search_focus {
+                        response.request_focus();
+                        self.search_focus = false;
+                    }
+                    if response.changed() {
+                        self.set_search(query.clone());
+                    }
+                    let (enter, escape, shift) = ui.input(|input| {
+                        (
+                            input.key_pressed(Key::Enter) && response.has_focus(),
+                            input.key_pressed(Key::Escape),
+                            input.modifiers.shift,
+                        )
+                    });
+                    if enter {
+                        if shift {
+                            previous = true;
+                        } else {
+                            next = true;
+                        }
+                    }
+                    if escape {
+                        close = true;
+                    }
+                    if !self.search.is_empty() {
+                        let label = if total == 0 {
+                            "无匹配".to_owned()
+                        } else {
+                            format!("{}/{}", active.unwrap_or(1), total)
+                        };
+                        ui.label(
+                            egui::RichText::new(label)
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                        );
+                    }
+                    if IconButton::new(Icon::ChevronUp, "上一个匹配")
+                        .size(danmo_ui_egui::ControlSize::Small)
+                        .enabled(total > 0)
+                        .show(ui)
+                        .clicked()
+                    {
+                        previous = true;
+                    }
+                    if IconButton::new(Icon::ChevronDown, "下一个匹配")
+                        .size(danmo_ui_egui::ControlSize::Small)
+                        .enabled(total > 0)
+                        .show(ui)
+                        .clicked()
+                    {
+                        next = true;
+                    }
+                    if IconButton::new(Icon::Edit, "替换")
+                        .size(danmo_ui_egui::ControlSize::Small)
+                        .selected(replace_open)
+                        .show(ui)
+                        .clicked()
+                    {
+                        toggle_replace = true;
+                    }
+                    if IconButton::new(Icon::Close, "关闭查找")
+                        .size(danmo_ui_egui::ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                    if replace_open {
+                        TextInput::new(&mut replace)
+                            .placeholder("替换为…")
+                            .accessible_name("替换为")
+                            .width(160.0)
+                            .show(ui);
+                        let can_replace = editing && !self.search.trim().is_empty();
+                        if Button::new("替换当前")
+                            .size(danmo_ui_egui::ControlSize::Small)
+                            .enabled(can_replace)
+                            .show(ui)
+                            .clicked()
+                        {
+                            replace_current = true;
+                        }
+                        if Button::new("全部替换")
+                            .size(danmo_ui_egui::ControlSize::Small)
+                            .enabled(can_replace)
+                            .show(ui)
+                            .clicked()
+                        {
+                            replace_all = true;
+                        }
+                        if !editing {
+                            ui.label(
+                                egui::RichText::new("进入编辑模式后可替换")
+                                    .font(theme.small_font())
+                                    .color(theme.palette.label_quaternary),
+                            );
+                        }
+                        if let Some(status) = &replace_status {
+                            ui.label(
+                                egui::RichText::new(status)
+                                    .font(theme.small_font())
+                                    .color(theme.palette.label_tertiary),
+                            );
+                        }
+                    }
+                });
+            });
+        self.replace_with = replace;
+        if toggle_replace {
+            self.replace_open = !self.replace_open;
+        }
+        if next {
+            self.next_match();
+        } else if previous {
+            self.prev_match();
+        }
+        if replace_current || replace_all {
+            let query = self.search.clone();
+            let replacement = self.replace_with.clone();
+            match self.replace_edit(&query, &replacement, replace_all) {
+                Ok(0) => self.replace_status = Some("未找到匹配".to_owned()),
+                Ok(count) => self.replace_status = Some(format!("已替换 {count} 处")),
+                Err(error) => self.replace_status = Some(error),
+            }
+        }
+        if close {
+            self.close_search();
         }
     }
 
@@ -1063,5 +1393,26 @@ mod tests {
     fn binary_files_are_detected() {
         assert!(is_binary(b"\x00\x01\x02"));
         assert!(!is_binary(b"fn main() {}\n"));
+    }
+
+    #[test]
+    fn edits_and_commits_raw_source() {
+        let mut view = CodeView::new("fn main() {}\n", Language::Rust);
+        assert!(!view.is_editing());
+        view.begin_edit();
+        assert!(view.is_editing());
+        assert_eq!(view.edit_buffer(), "fn main() {}\n");
+        assert!(!view.edit_changed());
+        view.edit_buffer_mut().push_str("// edited\n");
+        assert!(view.edit_changed());
+        let committed = view.commit_edit();
+        assert_eq!(committed, "fn main() {}\n// edited\n");
+        assert!(!view.is_editing());
+        assert_eq!(view.source(), committed);
+        view.begin_edit();
+        view.edit_buffer_mut().clear();
+        view.cancel_edit();
+        assert_eq!(view.source(), committed);
+        assert!(!view.is_editing());
     }
 }

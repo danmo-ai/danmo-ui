@@ -78,6 +78,8 @@ pub struct Palette {
     /// `button-v2` contrast: the filled primary button's surface and its ink.
     pub contrast: Color32,
     pub label_contrast: Color32,
+    /// A low-alpha ink wash for chips painted on the contrast surface.
+    pub contrast_chip: Color32,
     /// The switch thumb's fixed light grey (`grey-200` in both modes).
     pub switch_thumb: Color32,
     /// Overlay layers for a contrast fill (light overlays in dark themes).
@@ -238,6 +240,14 @@ impl Palette {
             } else {
                 Color32::WHITE
             }),
+            contrast_chip: {
+                let ink = t("text-text-contrast").unwrap_or(if dark {
+                    Color32::from_rgb(0x08, 0x08, 0x08)
+                } else {
+                    Color32::WHITE
+                });
+                wash(ink, 34)
+            },
             overlay_contrast_hover: t("overlay-simple-overlay-contrast-hover")
                 .unwrap_or_else(|| wash(Color32::WHITE, 12)),
             overlay_contrast_pressed: t("overlay-simple-overlay-contrast-pressed")
@@ -264,6 +274,15 @@ impl Palette {
                 function: t("syntax-primitive").unwrap_or(accent),
                 type_name: t("syntax-type").unwrap_or(ink),
             },
+        }
+    }
+
+    /// Legible ink (dark or white) to place on a solid semantic fill.
+    pub fn ink_on(&self, fill: Color32) -> Color32 {
+        if relative_luminance(fill) > 0.42 {
+            Color32::from_rgb(0x0b, 0x0b, 0x0c)
+        } else {
+            Color32::WHITE
         }
     }
 

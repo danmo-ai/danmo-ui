@@ -96,7 +96,7 @@ impl<'a> Tooltip<'a> {
         }
         let font = theme.medium_font(spec::UI_MICRO.size);
         tip.show(|ui| {
-            let appear = crate::motion::appear(ui.ctx(), appear_id, crate::motion::HOVER_SECONDS);
+            let appear = crate::motion::appear(ui.ctx(), appear_id, theme.motion.hover);
             ui.set_opacity(appear);
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.label(

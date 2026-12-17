@@ -152,6 +152,18 @@ impl WordEngine {
         None
     }
 
+    /// First page containing a paragraph key such as `body:p3`.
+    pub fn page_of_paragraph_key(&self, key: &str) -> Option<usize> {
+        use docx_layout::display_list::Primitive;
+        self.display_list.pages.iter().position(|page| {
+            page.primitives.iter().any(|primitive| match primitive {
+                Primitive::GlyphRun(run) => paragraph_key(&run.attrs).as_deref() == Some(key),
+                Primitive::Text(run) => paragraph_key(&run.attrs).as_deref() == Some(key),
+                _ => false,
+            })
+        })
+    }
+
     pub fn page_count(&self) -> usize {
         self.pages.len()
     }
@@ -320,6 +332,24 @@ fn region_request(
         .and_then(|section| section["properties"].get("watermark"))
         .cloned()
         .unwrap_or(Value::Null);
+    let mut header_watermarks = serde_json::Map::new();
+    for (relationship_id, story) in package.header_entries.as_deref().unwrap_or_default() {
+        let Some(mut watermark) = story
+            .watermark
+            .as_ref()
+            .and_then(|watermark| serde_json::to_value(watermark).ok())
+        else {
+            continue;
+        };
+        if let Some(shape_box) = story
+            .watermark_box
+            .as_ref()
+            .and_then(|shape_box| serde_json::to_value(shape_box).ok())
+        {
+            watermark["box"] = shape_box;
+        }
+        header_watermarks.insert(relationship_id.clone(), watermark);
+    }
     let mut notes = Vec::new();
     for (list, kind) in [
         (package.footnotes.as_deref(), "footnote"),
@@ -333,10 +363,18 @@ fn region_request(
         );
     }
     let compat = &package.settings.compatibility_flags;
+    let mut regions = json!({
+        "sections": sections,
+        "settings": package.settings,
+        "watermark": watermark,
+    });
+    if !header_watermarks.is_empty() {
+        regions["headerWatermarks"] = Value::Object(header_watermarks);
+    }
     let mut request = json!({
         "bodyStory": "body",
         "options": { "pageGap": 24 },
-        "regions": { "sections": sections, "settings": package.settings, "watermark": watermark },
+        "regions": regions,
         "notes": { "contents": notes },
         "renderEnv": {}
     });

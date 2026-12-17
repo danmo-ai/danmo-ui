@@ -2,7 +2,7 @@
 
 use egui::{CornerRadius, CursorIcon, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::{spec, Icon, TextRole};
+use danmo_ui_core::{Icon, TextRole};
 
 use crate::{motion, paint, theme};
 
@@ -65,7 +65,12 @@ impl<'a> Collapse<'a> {
             open = !open;
             ui.data_mut(|data| data.insert_temp(id, open));
         }
-        let hover_t = motion::hover(ui.ctx(), id.with("hover"), response.hovered());
+        let hover_t = motion::hover(
+            ui.ctx(),
+            id.with("hover"),
+            response.hovered(),
+            theme.motion.hover,
+        );
         if hover_t > 0.0 {
             ui.painter().rect_filled(
                 rect,
@@ -81,7 +86,7 @@ impl<'a> Collapse<'a> {
                 StrokeKind::Inside,
             );
         }
-        let turn = motion::toggle(ui.ctx(), id.with("chevron"), open, 0.18);
+        let turn = motion::toggle(ui.ctx(), id.with("chevron"), open, theme.motion.disclosure);
         Icon::ChevronRight.paint_rotated(
             ui.painter(),
             egui::Rect::from_center_size(
@@ -93,7 +98,7 @@ impl<'a> Collapse<'a> {
         );
         let title = ui.painter().layout_no_wrap(
             self.title.to_owned(),
-            egui::FontId::proportional(spec::UI.size),
+            theme.font_id(TextRole::Body),
             theme.palette.label_primary,
         );
         ui.painter().galley(
@@ -123,7 +128,7 @@ impl<'a> Collapse<'a> {
         // put, the content settles under it. Closing stays instant so a
         // collapsed row is gone the moment it is clicked (the stored value
         // still runs down to 0, which is what the next opening fades from).
-        let fade = motion::toggle(ui.ctx(), id.with("fade"), open, 0.18);
+        let fade = motion::toggle(ui.ctx(), id.with("fade"), open, theme.motion.disclosure);
         if !open {
             return None;
         }

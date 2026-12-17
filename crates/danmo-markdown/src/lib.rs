@@ -2,28 +2,44 @@
 //!
 //! Rendering is native egui: headings, prose, lists, quotes, tables, fenced
 //! code and task lists. Search highlighting and a table of contents are part of
-//! the surface; live image decoding is deliberately left to a follow-up (see
-//! the README roadmap) instead of pretending a remote loader exists.
+//! the surface, and images use a bounded texture cache with host-provided
+//! remote loading, failure fallbacks and retry.
 
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui::{
     Align, Color32, CornerRadius, FontId, Label, Layout, ScrollArea, Sense, Stroke, TextEdit,
-    TextFormat, TextureHandle, Ui, Vec2,
+    TextFormat, Ui, Vec2,
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
+mod code_block;
+mod image_cache;
+mod math;
 mod mermaid;
+mod selection;
+pub use selection::{MarkdownSelection, TextPosition};
+
+use image_cache::ImageCache;
 
 use danmo_document_core::{DocumentKind, DocumentMeta, DocumentView, EngineSnapshot};
 use danmo_ui_core::{Icon, TextRole, Theme};
-use danmo_ui_egui::{rich_text, ThemeExt};
+use danmo_ui_egui::{rich_text, Button, ControlSize, ThemeExt};
 
 /// Host-provided image loader. The host decides how to fetch or decode; the
-/// Markdown surface only caches the resulting texture.
+/// Markdown surface caches the resulting texture (bounded LRU) and keeps
+/// failures bounded for fallbacks and retry.
 pub type ImageLoader = Arc<dyn Fn(&str) -> Option<egui::ColorImage> + Send + Sync>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ImageFailure {
+    NoLoader,
+    RemoteFailed,
+    NotFound,
+    DecodeFailed,
+    Unavailable,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TocEntry {
@@ -64,9 +80,10 @@ pub struct MarkdownView {
     options: MarkdownOptions,
     meta: DocumentMeta,
     base_dir: Option<PathBuf>,
-    textures: HashMap<String, TextureHandle>,
+    images: ImageCache,
     image_loader: Option<ImageLoader>,
-    image_failures: HashSet<String>,
+    ctx: Option<egui::Context>,
+    selection: selection::SelectionModel,
 }
 
 impl MarkdownView {
@@ -84,9 +101,10 @@ impl MarkdownView {
             options: MarkdownOptions::default(),
             meta: DocumentMeta::new("markdown", "Markdown", DocumentKind::Markdown),
             base_dir: None,
-            textures: HashMap::new(),
+            images: ImageCache::default(),
             image_loader: None,
-            image_failures: HashSet::new(),
+            ctx: None,
+            selection: selection::SelectionModel::default(),
         }
     }
 
@@ -107,6 +125,12 @@ impl MarkdownView {
         self
     }
 
+    /// Drop decoded textures and cached failures, for example after the host\'s
+    /// image source or offline state changed.
+    pub fn clear_image_cache(&mut self) {
+        self.images.clear();
+    }
+
     pub fn with_title(source: impl Into<String>, title: impl Into<String>) -> Self {
         let mut view = Self::new(source);
         view.meta.title = title.into();
@@ -120,6 +144,7 @@ impl MarkdownView {
     pub fn set_source(&mut self, source: impl Into<String>) {
         self.source = source.into();
         self.toc = parse_toc(&self.source);
+        self.selection.clear();
     }
 
     pub fn toc(&self) -> &[TocEntry] {
@@ -127,9 +152,14 @@ impl MarkdownView {
     }
 
     pub fn set_search(&mut self, query: impl Into<String>) {
-        self.search = query.into();
+        let query = query.into();
+        if query == self.search {
+            return;
+        }
+        self.search = query;
         self.search_index = 0;
-        self.scroll_to_match = false;
+        self.search_hits = 0;
+        self.scroll_to_match = !self.search.is_empty();
     }
 
     /// Index of the current match (0-based) among the rendered hits.
@@ -186,6 +216,43 @@ impl MarkdownView {
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.options.selectable = selectable;
         self
+    }
+
+    /// Character-level selection text from the independent selection model.
+    pub fn selected_text(&self) -> Option<String> {
+        self.selection.selected_text()
+    }
+
+    /// Whether the surface currently holds a non-empty text selection.
+    pub fn has_selection(&self) -> bool {
+        self.selected_text().is_some()
+    }
+
+    /// Independent anchor/focus selection state, when a range is selected.
+    pub fn selection_state(&self) -> Option<MarkdownSelection> {
+        self.selection.selection()
+    }
+
+    /// Independent insertion-point (IP) cursor, collapsed click or selection focus.
+    pub fn insertion_point(&self) -> Option<TextPosition> {
+        self.selection.insertion_point()
+    }
+
+    /// Clear the current selection, caret and captured text.
+    pub fn clear_selection(&mut self) {
+        self.selection.clear();
+    }
+
+    /// Copy the captured selection to the clipboard. Returns `true` when text was copied.
+    pub fn copy_selection(&mut self) -> bool {
+        let Some(text) = self.selected_text() else {
+            return false;
+        };
+        if let Some(ctx) = &self.ctx {
+            ctx.copy_text(text);
+            return true;
+        }
+        false
     }
 
     pub fn scroll_to_heading(&mut self, index: usize) {
@@ -253,6 +320,10 @@ impl MarkdownView {
     /// Reading mode.
     pub fn show(&mut self, ui: &mut Ui) {
         self.search_hits = 0;
+        self.ctx = Some(ui.ctx().clone());
+        self.selection
+            .process_input(ui.ctx(), self.options.selectable);
+        let selection_view = self.selection.view();
         let theme = ui.danmo_theme();
         let width = self.options.max_width.unwrap_or(ui.available_width());
         let width = width.min(ui.available_width());
@@ -263,11 +334,7 @@ impl MarkdownView {
             self.source.clone()
         };
         let mut events = Parser::new_ext(&source, options()).peekable();
-        let current_match = if self.search_hits > 0 {
-            Some(self.search_index.min(self.search_hits - 1))
-        } else {
-            None
-        };
+        let current_match = (!self.search.is_empty()).then_some(self.search_index);
         let mut state = RenderState::new(
             theme,
             self.search.clone(),
@@ -276,11 +343,11 @@ impl MarkdownView {
             self.scroll_to_heading.take(),
             width,
             self.base_dir.clone(),
-            std::mem::take(&mut self.textures),
+            std::mem::take(&mut self.images),
             self.image_loader.clone(),
-            std::mem::take(&mut self.image_failures),
             current_match,
             self.scroll_to_match,
+            selection_view,
         );
 
         ui.scope(|ui| {
@@ -301,8 +368,9 @@ impl MarkdownView {
             self.search_index = self.search_index.min(self.search_hits - 1);
         }
         self.scroll_to_match = state.scroll_to_match;
-        self.textures = std::mem::take(&mut state.textures);
-        self.image_failures = std::mem::take(&mut state.image_failures);
+        self.images = std::mem::take(&mut state.images);
+        self.selection
+            .replace_blocks(std::mem::take(&mut state.blocks));
     }
 
     /// Raw Markdown editing. Returns `true` when the text changed.
@@ -355,6 +423,7 @@ fn options() -> Options {
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_MATH
 }
 
 #[derive(Clone, Debug, Default)]
@@ -363,14 +432,24 @@ struct SpanStyle {
     italic: bool,
     code: bool,
     strike: bool,
+    underline: bool,
+    mark: bool,
     link: Option<String>,
     quote: bool,
+    footnote: bool,
 }
 
 #[derive(Clone, Debug)]
 struct Span {
     text: String,
     style: SpanStyle,
+}
+
+#[derive(Clone, Debug)]
+struct LinkRange {
+    start: usize,
+    end: usize,
+    url: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -401,6 +480,8 @@ struct RenderState {
 
     inline: Vec<Span>,
     style: SpanStyle,
+    footnote_label: Option<String>,
+    footnote_prefix: bool,
     heading: Option<HeadingLevel>,
     image: Option<(String, String)>,
     lists: Vec<ListState>,
@@ -408,13 +489,17 @@ struct RenderState {
     quote_depth: usize,
     code: Option<(String, String)>,
     code_index: usize,
+    table_index: usize,
     table: Option<TableAccum>,
     base_dir: Option<PathBuf>,
-    textures: HashMap<String, TextureHandle>,
+    images: ImageCache,
     image_loader: Option<ImageLoader>,
-    image_failures: HashSet<String>,
     current_match: Option<usize>,
     scroll_to_match: bool,
+    selection: selection::SelectionView,
+    blocks: Vec<selection::Block>,
+    html_stack: Vec<(String, SpanStyle)>,
+    html_skip: Option<String>,
 }
 
 impl RenderState {
@@ -427,11 +512,11 @@ impl RenderState {
         scroll_to: Option<usize>,
         width: f32,
         base_dir: Option<PathBuf>,
-        textures: HashMap<String, TextureHandle>,
+        images: ImageCache,
         image_loader: Option<ImageLoader>,
-        image_failures: HashSet<String>,
         current_match: Option<usize>,
         scroll_to_match: bool,
+        selection: selection::SelectionView,
     ) -> Self {
         Self {
             search_lower: search.to_lowercase(),
@@ -445,6 +530,8 @@ impl RenderState {
             width,
             inline: Vec::new(),
             style: SpanStyle::default(),
+            footnote_label: None,
+            footnote_prefix: false,
             heading: None,
             image: None,
             lists: Vec::new(),
@@ -452,14 +539,66 @@ impl RenderState {
             quote_depth: 0,
             code: None,
             code_index: 0,
+            table_index: 0,
             table: None,
             base_dir,
-            textures,
+            images,
             image_loader,
-            image_failures,
             current_match,
             scroll_to_match,
+            selection,
+            blocks: Vec::new(),
+            html_stack: Vec::new(),
+            html_skip: None,
         }
+    }
+
+    fn label(
+        &mut self,
+        ui: &mut Ui,
+        job: egui::text::LayoutJob,
+        wrap_mode: egui::TextWrapMode,
+    ) -> egui::Response {
+        if self.options.selectable {
+            selection::show_selectable_label(ui, job, wrap_mode, &self.selection, &mut self.blocks)
+        } else {
+            ui.add(Label::new(job).selectable(false).wrap_mode(wrap_mode))
+        }
+    }
+
+    fn label_linked(
+        &mut self,
+        ui: &mut Ui,
+        job: egui::text::LayoutJob,
+        links: Vec<LinkRange>,
+        wrap_mode: egui::TextWrapMode,
+    ) -> egui::Response {
+        if links.is_empty() {
+            return self.label(ui, job, wrap_mode);
+        }
+        let galley = ui.painter().layout_job(job.clone());
+        let mut response = self.label(ui, job, wrap_mode);
+        let pointer = ui
+            .input(|input| input.pointer.hover_pos())
+            .filter(|pos| response.rect.contains(*pos));
+        let hovered = pointer.and_then(|pos| {
+            let local = pos - response.rect.min;
+            let cursor = galley.cursor_from_pos(local);
+            let index = usize::from(cursor.index);
+            links
+                .iter()
+                .find(|link| index >= link.start && index < link.end)
+                .map(|link| link.url.clone())
+        });
+        if let Some(url) = hovered {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            let clicked = ui.input(|input| input.pointer.primary_clicked());
+            response = response.on_hover_text(url.clone());
+            if clicked {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+            }
+        }
+        response
     }
 
     fn handle<'a, I: Iterator<Item = Event<'a>>>(
@@ -480,31 +619,46 @@ impl RenderState {
                     style,
                 });
             }
-            Event::InlineMath(text) | Event::DisplayMath(text) => {
-                self.push(Span {
-                    text: format!(" ${text}$ "),
-                    style: SpanStyle {
-                        code: true,
-                        ..self.style.clone()
-                    },
-                });
-            }
-            Event::Html(html) | Event::InlineHtml(html) => {
-                let trimmed = html.trim();
-                if !trimmed.is_empty() {
+            Event::InlineMath(text) => {
+                let rendered = math::to_unicode(&text);
+                if !rendered.is_empty() {
                     self.push(Span {
-                        text: trimmed.to_owned(),
+                        text: format!(" {rendered} "),
                         style: SpanStyle {
-                            code: true,
+                            code: false,
                             ..self.style.clone()
                         },
                     });
                 }
             }
+            Event::DisplayMath(text) => {
+                let rendered = math::to_unicode(&text);
+                if !rendered.is_empty() {
+                    if self.table.is_some() {
+                        self.push(Span {
+                            text: rendered,
+                            style: SpanStyle {
+                                code: false,
+                                ..self.style.clone()
+                            },
+                        });
+                    } else {
+                        self.flush_paragraph(ui);
+                        self.render_math_block(ui, &rendered);
+                    }
+                }
+            }
+            Event::Html(html) | Event::InlineHtml(html) => {
+                self.handle_html(&html);
+            }
             Event::FootnoteReference(label) => {
                 self.push(Span {
                     text: format!("[^{label}]"),
-                    style: self.style.clone(),
+                    style: SpanStyle {
+                        bold: true,
+                        footnote: true,
+                        ..self.style.clone()
+                    },
                 });
             }
             Event::SoftBreak => self.push_text(" "),
@@ -543,11 +697,23 @@ impl RenderState {
         &mut self,
         _ui: &mut Ui,
         tag: Tag<'a>,
-        events: &mut std::iter::Peekable<I>,
+        _events: &mut std::iter::Peekable<I>,
     ) {
         match tag {
             Tag::Paragraph => {
                 self.inline.clear();
+                if std::mem::take(&mut self.footnote_prefix) {
+                    if let Some(label) = self.footnote_label.clone() {
+                        self.inline.push(Span {
+                            text: format!("[^{label}] "),
+                            style: SpanStyle {
+                                bold: true,
+                                footnote: true,
+                                ..SpanStyle::default()
+                            },
+                        });
+                    }
+                }
             }
             Tag::Heading { level, .. } => {
                 self.inline.clear();
@@ -615,29 +781,14 @@ impl RenderState {
                 self.image = Some((dest_url.to_string(), String::new()));
             }
             Tag::HtmlBlock => {
-                // Consume raw HTML blocks without rendering scripts/styles.
-                for event in events.by_ref() {
-                    if matches!(event, Event::End(TagEnd::HtmlBlock)) {
-                        break;
-                    }
-                }
+                self.html_stack.clear();
+                self.html_skip = None;
+                self.style = SpanStyle::default();
             }
             Tag::FootnoteDefinition(label) => {
-                // Skip footnote bodies in the reading surface for now.
-                let mut depth = 1;
-                for event in events.by_ref() {
-                    match event {
-                        Event::Start(_) => depth += 1,
-                        Event::End(_) => {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                let _ = label;
+                self.footnote_label = Some(label.to_string());
+                self.footnote_prefix = true;
+                self.style.footnote = true;
             }
             _ => {}
         }
@@ -718,6 +869,19 @@ impl RenderState {
             TagEnd::Strong => self.style.bold = false,
             TagEnd::Strikethrough => self.style.strike = false,
             TagEnd::Link => self.style.link = None,
+            TagEnd::FootnoteDefinition => {
+                self.footnote_label = None;
+                self.footnote_prefix = false;
+                self.style.footnote = false;
+                ui.add_space(4.0);
+            }
+            TagEnd::HtmlBlock => {
+                self.html_stack.clear();
+                self.html_skip = None;
+                self.style = SpanStyle::default();
+                self.flush_paragraph(ui);
+                ui.add_space(8.0);
+            }
             TagEnd::Image => {
                 if let Some((dest, alt)) = self.image.take() {
                     let label = if alt.trim().is_empty() {
@@ -737,6 +901,133 @@ impl RenderState {
             }
             _ => {}
         }
+    }
+
+    fn handle_html(&mut self, html: &str) {
+        let mut rest = html;
+        loop {
+            if let Some(skip) = self.html_skip.clone() {
+                let lower = rest.to_ascii_lowercase();
+                let needle = format!("</{skip}");
+                if let Some(position) = lower.find(&needle) {
+                    let after = &rest[position..];
+                    if let Some(close) = after.find('>') {
+                        rest = &after[close + 1..];
+                        self.html_skip = None;
+                        continue;
+                    }
+                }
+                break;
+            }
+            let Some(start) = rest.find('<') else {
+                self.push_html_text(rest);
+                break;
+            };
+            if start > 0 {
+                self.push_html_text(&rest[..start]);
+                rest = &rest[start..];
+            }
+            let Some(end) = rest.find('>') else {
+                self.push_html_text(rest);
+                break;
+            };
+            let tag = rest[1..end].to_owned();
+            rest = &rest[end + 1..];
+            self.handle_html_tag(&tag);
+            if rest.is_empty() {
+                break;
+            }
+        }
+    }
+
+    fn push_html_text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let decoded = decode_html_entities(text);
+        if !decoded.is_empty() {
+            self.push_text(&decoded);
+        }
+    }
+
+    fn handle_html_tag(&mut self, raw: &str) {
+        let raw = raw.trim();
+        if raw.is_empty() || raw.starts_with('!') || raw.starts_with('?') {
+            return;
+        }
+        let self_closing = raw.ends_with('/');
+        let raw = raw.strip_suffix('/').unwrap_or(raw).trim();
+        let closing = raw.starts_with('/');
+        let body = raw.trim_start_matches('/').trim();
+        let name_end = body
+            .find(|ch: char| ch.is_whitespace())
+            .unwrap_or(body.len());
+        let name = body[..name_end].to_ascii_lowercase();
+        if name.is_empty() {
+            return;
+        }
+        let attrs = &body[name_end..];
+        if matches!(
+            name.as_str(),
+            "script" | "style" | "noscript" | "template" | "iframe" | "object" | "svg" | "math"
+        ) {
+            if closing {
+                if self.html_skip.as_deref() == Some(name.as_str()) {
+                    self.html_skip = None;
+                }
+            } else if !self_closing {
+                self.html_skip = Some(name);
+            }
+            return;
+        }
+        if closing {
+            if let Some(index) = self.html_stack.iter().rposition(|(open, _)| *open == name) {
+                let (_, style) = self.html_stack.remove(index);
+                self.html_stack.truncate(index);
+                self.style = style;
+            }
+            return;
+        }
+        match name.as_str() {
+            "br" => {
+                self.push_text("\n");
+                return;
+            }
+            "hr" => {
+                self.push_text("\n");
+                return;
+            }
+            "img" => {
+                if let Some(alt) = html_attribute(attrs, "alt") {
+                    self.push_html_text(&alt);
+                }
+                return;
+            }
+            "wbr" => return,
+            _ => {}
+        }
+        if self_closing {
+            return;
+        }
+        let previous = self.style.clone();
+        match name.as_str() {
+            "b" | "strong" => self.style.bold = true,
+            "i" | "em" | "cite" | "var" => self.style.italic = true,
+            "u" | "ins" => self.style.underline = true,
+            "s" | "del" | "strike" => self.style.strike = true,
+            "code" | "kbd" | "samp" | "tt" => self.style.code = true,
+            "mark" => self.style.mark = true,
+            "a" => {
+                if let Some(href) = html_attribute(attrs, "href") {
+                    let href = href.trim();
+                    if markdown_link_allowed(href) {
+                        self.style.link = Some(href.to_owned());
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.html_stack.push((name, previous));
     }
 
     fn push_text(&mut self, text: &str) {
@@ -796,15 +1087,11 @@ impl RenderState {
                     });
                 }
                 all.extend(spans);
-                let (job, hits, current) =
+                let (job, links, hits, current) =
                     self.layout_job(&all, TextRole::Prose, None, self.body_color());
                 self.hits += hits;
                 let _width = (self.width - indent).max(80.0);
-                let response = ui.add(
-                    Label::new(job)
-                        .selectable(self.options.selectable)
-                        .wrap_mode(egui::TextWrapMode::Wrap),
-                );
+                let response = self.label_linked(ui, job, links, egui::TextWrapMode::Wrap);
                 if current && self.scroll_to_match {
                     ui.scroll_to_rect(response.rect, Some(Align::Center));
                     self.scroll_to_match = false;
@@ -825,6 +1112,40 @@ impl RenderState {
         }
     }
 
+    fn render_math_block(&mut self, ui: &mut Ui, rendered: &str) {
+        let theme = self.theme;
+        let span = Span {
+            text: rendered.to_owned(),
+            style: SpanStyle::default(),
+        };
+        let (job, _links, hits, current) = self.layout_job(
+            &[span],
+            TextRole::Prose,
+            Some(15.0),
+            theme.palette.label_primary,
+        );
+        self.hits += hits;
+        let mut job = job;
+        job.wrap.max_width = (self.width - 48.0).max(120.0);
+        ui.add_space(2.0);
+        let response = egui::Frame::new()
+            .fill(theme.palette.surface_inset)
+            .stroke(Stroke::new(1.0, theme.palette.border_subtle))
+            .corner_radius(CornerRadius::same(theme.radius.control))
+            .inner_margin(egui::Margin::symmetric(14, 9))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical_centered(|ui| self.label(ui, job, egui::TextWrapMode::Wrap))
+                    .inner
+            })
+            .inner;
+        if current && self.scroll_to_match {
+            ui.scroll_to_rect(response.rect, Some(Align::Center));
+            self.scroll_to_match = false;
+        }
+        ui.add_space(8.0);
+    }
+
     fn render_heading(&mut self, ui: &mut Ui, level: HeadingLevel, spans: Vec<Span>) {
         let size = match level {
             HeadingLevel::H1 => 24.0,
@@ -840,18 +1161,14 @@ impl RenderState {
             _ => 14.0,
         };
         ui.add_space(top);
-        let (job, hits, current) = self.layout_job(
+        let (job, links, hits, current) = self.layout_job(
             &spans,
             TextRole::Title,
             Some(size),
             self.theme.palette.label_primary,
         );
         self.hits += hits;
-        let response = ui.add(
-            Label::new(job)
-                .selectable(self.options.selectable)
-                .wrap_mode(egui::TextWrapMode::Wrap),
-        );
+        let response = self.label_linked(ui, job, links, egui::TextWrapMode::Wrap);
         if current && self.scroll_to_match {
             ui.scroll_to_rect(response.rect, Some(Align::Center));
             self.scroll_to_match = false;
@@ -938,11 +1255,7 @@ impl RenderState {
                                 },
                             );
                         }
-                        ui.add(
-                            Label::new(job)
-                                .selectable(self.options.selectable)
-                                .wrap_mode(egui::TextWrapMode::Extend),
-                        );
+                        self.label(ui, job, egui::TextWrapMode::Extend);
                     });
             });
         if copy {
@@ -978,13 +1291,13 @@ impl RenderState {
                     });
                 });
                 ui.add_space(12.0);
-                if mermaid::show(ui, &theme, text) {
+                if let Some(kind) = mermaid::show(ui, &theme, text) {
                     ui.add_space(4.0);
                     ui.label(rich_text(
                         &theme,
                         TextRole::Caption,
                         theme.palette.label_quaternary,
-                        "flowchart · 自动布局",
+                        kind,
                     ));
                 } else {
                     ui.vertical_centered(|ui| {
@@ -1021,11 +1334,7 @@ impl RenderState {
                             ..Default::default()
                         },
                     );
-                    ui.add(
-                        Label::new(job)
-                            .selectable(self.options.selectable)
-                            .wrap_mode(egui::TextWrapMode::Extend),
-                    );
+                    self.label(ui, job, egui::TextWrapMode::Extend);
                 });
             });
         if copy {
@@ -1036,6 +1345,10 @@ impl RenderState {
 
     fn render_code_plain(&mut self, ui: &mut Ui, language: &str, text: &str) {
         let theme = self.theme;
+        let search = self.search.clone();
+        let search_lower = self.search_lower.clone();
+        let current_match = self.current_match;
+        let hits_before = self.hits;
         ui.add_space(2.0);
         let frame = egui::Frame::new()
             .fill(theme.palette.code_bg)
@@ -1068,23 +1381,21 @@ impl RenderState {
                 .id_salt(("danmo-md-code", self.code_counter()))
                 .max_height(420.0)
                 .show(ui, |ui| {
-                    let mut job = egui::text::LayoutJob::default();
-                    job.wrap.max_width = f32::INFINITY;
-                    job.append(
+                    let (job, hits, current) = code_block::job(
+                        &theme,
+                        language,
                         text,
-                        0.0,
-                        TextFormat {
-                            font_id: FontId::monospace(theme.typography.mono.size),
-                            color: theme.palette.label_secondary,
-                            line_height: Some(theme.typography.mono.line_height),
-                            ..Default::default()
-                        },
+                        &search,
+                        &search_lower,
+                        current_match,
+                        hits_before,
                     );
-                    ui.add(
-                        Label::new(job)
-                            .selectable(self.options.selectable)
-                            .wrap_mode(egui::TextWrapMode::Extend),
-                    );
+                    self.hits += hits;
+                    let response = self.label(ui, job, egui::TextWrapMode::Extend);
+                    if current && self.scroll_to_match {
+                        ui.scroll_to_rect(response.rect, Some(Align::Center));
+                        self.scroll_to_match = false;
+                    }
                 });
         });
         if copy {
@@ -1102,6 +1413,8 @@ impl RenderState {
 
     fn render_table(&mut self, ui: &mut Ui, table: TableAccum) {
         let theme = self.theme;
+        let table_index = self.table_index;
+        self.table_index += 1;
         let columns = table.rows.first().map(Vec::len).unwrap_or(1).max(1);
         let available = (self.width - 24.0).max(240.0);
         let column_width = (available / columns as f32).clamp(90.0, 280.0);
@@ -1112,16 +1425,17 @@ impl RenderState {
             .inner_margin(egui::Margin::symmetric(10, 8))
             .show(ui, |ui| {
                 ui.set_min_width(available - 20.0);
-                egui::Grid::new(("danmo-md-table", self.heading_index))
+                egui::Grid::new(("danmo-md-table", table_index))
                     .num_columns(columns)
                     .spacing([16.0, 8.0])
                     .min_col_width((column_width - 16.0).max(70.0))
                     .striped(true)
                     .show(ui, |ui| {
+                        let cell_width = (column_width - 24.0).max(60.0);
                         for (row_index, row) in table.rows.iter().enumerate() {
                             let header = table.has_head && row_index == 0;
-                            for cell in row {
-                                let (job, hits, current) = self.layout_job(
+                            for (col_index, cell) in row.iter().enumerate() {
+                                let (job, links, hits, current) = self.layout_job(
                                     cell,
                                     TextRole::Caption,
                                     None,
@@ -1133,12 +1447,37 @@ impl RenderState {
                                 );
                                 self.hits += hits;
                                 let mut job = job;
-                                job.wrap.max_width = (column_width - 24.0).max(60.0);
-                                let response = ui.add(
-                                    Label::new(job)
-                                        .selectable(self.options.selectable)
-                                        .wrap_mode(egui::TextWrapMode::Wrap),
-                                );
+                                job.wrap.max_width = cell_width;
+                                let height = ui
+                                    .fonts_mut(|fonts| fonts.layout_job(job.clone()))
+                                    .size()
+                                    .y
+                                    .max(18.0);
+                                let horizontal = match table
+                                    .alignments
+                                    .get(col_index)
+                                    .copied()
+                                    .unwrap_or(Alignment::None)
+                                {
+                                    Alignment::Center => Align::Center,
+                                    Alignment::Right => Align::Max,
+                                    Alignment::Left | Alignment::None => Align::Min,
+                                };
+                                let response = ui
+                                    .allocate_ui_with_layout(
+                                        Vec2::new(cell_width, height),
+                                        egui::Layout::top_down(horizontal),
+                                        |ui| {
+                                            ui.set_min_size(Vec2::new(cell_width, height));
+                                            self.label_linked(
+                                                ui,
+                                                job,
+                                                links,
+                                                egui::TextWrapMode::Wrap,
+                                            )
+                                        },
+                                    )
+                                    .inner;
                                 if current && self.scroll_to_match {
                                     ui.scroll_to_rect(response.rect, Some(Align::Center));
                                     self.scroll_to_match = false;
@@ -1148,43 +1487,37 @@ impl RenderState {
                         }
                     });
             });
-        let _ = table.alignments;
     }
 
     fn render_image_block(&mut self, ui: &mut Ui, dest: &str, placeholder: &str) {
         let theme = self.theme;
         let max_width = (self.width - 40.0).max(160.0);
         let mut texture = None;
-        let mut error = None;
-
-        if dest.starts_with("http://") || dest.starts_with("https://") {
-            let bucket = (max_width / 64.0).round().max(1.0) as u32;
-            let key = format!("{dest}@{bucket}");
-            if let Some(cached) = self.textures.get(&key) {
-                texture = Some(cached.clone());
-            } else if self.image_failures.contains(&key) {
-                error = Some("远程图片加载失败".to_owned());
+        let mut failure: Option<(ImageFailure, String)> = None;
+        let remote = dest.starts_with("http://") || dest.starts_with("https://");
+        let cache_key;
+        if remote {
+            // Remote textures are displayed scaled by the layout; keying only by
+            // URL lets a resize reuse the decoded texture.
+            cache_key = dest.to_owned();
+            if let Some(cached) = self.images.texture(&cache_key) {
+                texture = Some(cached);
+            } else if self.images.failed(&cache_key) {
+                failure = Some((ImageFailure::RemoteFailed, "远程图片加载失败".to_owned()));
             } else if let Some(loader) = &self.image_loader {
                 match loader(dest) {
-                    Some(color) => {
-                        let texture_handle = ui.ctx().load_texture(
-                            format!("danmo-md-image-{key}"),
-                            color,
-                            egui::TextureOptions::LINEAR,
-                        );
-                        if self.textures.len() > 32 {
-                            self.textures.clear();
-                        }
-                        self.textures.insert(key, texture_handle.clone());
-                        texture = Some(texture_handle);
+                    Some(image) => {
+                        self.images
+                            .insert_texture(ui.ctx(), cache_key.clone(), image);
+                        texture = self.images.texture(&cache_key);
                     }
                     None => {
-                        error = Some("远程图片加载失败".to_owned());
-                        self.image_failures.insert(key);
+                        self.images.mark_failed(cache_key.clone());
+                        failure = Some((ImageFailure::RemoteFailed, "远程图片加载失败".to_owned()));
                     }
                 }
             } else {
-                error = Some("远程图片：未配置加载器".to_owned());
+                failure = Some((ImageFailure::NoLoader, "远程图片：未配置加载器".to_owned()));
             }
         } else {
             let path = match &self.base_dir {
@@ -1192,9 +1525,9 @@ impl RenderState {
                 None => PathBuf::from(dest),
             };
             let bucket = (max_width / 64.0).round().max(1.0) as u32;
-            let key = format!("{}@{}", path.display(), bucket);
-            if let Some(cached) = self.textures.get(&key) {
-                texture = Some(cached.clone());
+            cache_key = format!("{}@{bucket}", path.display());
+            if let Some(cached) = self.images.texture(&cache_key) {
+                texture = Some(cached);
             } else if path.is_file() {
                 match image::open(&path) {
                     Ok(image) => {
@@ -1215,23 +1548,22 @@ impl RenderState {
                             [resized.width() as usize, resized.height() as usize],
                             resized.as_raw(),
                         );
-                        let texture_handle = ui.ctx().load_texture(
-                            format!("danmo-md-image-{key}"),
-                            color,
-                            egui::TextureOptions::LINEAR,
-                        );
-                        if self.textures.len() > 32 {
-                            self.textures.clear();
-                        }
-                        self.textures.insert(key, texture_handle.clone());
-                        texture = Some(texture_handle);
+                        self.images
+                            .insert_texture(ui.ctx(), cache_key.clone(), color);
+                        texture = self.images.texture(&cache_key);
                     }
                     Err(error_value) => {
-                        error = Some(format!("图片解码失败：{error_value}"));
+                        failure = Some((
+                            ImageFailure::DecodeFailed,
+                            format!("图片解码失败：{error_value}"),
+                        ));
                     }
                 }
             } else {
-                error = Some(format!("图片未找到：{}", path.display()));
+                failure = Some((
+                    ImageFailure::NotFound,
+                    format!("图片未找到：{}", path.display()),
+                ));
             }
         }
 
@@ -1260,7 +1592,17 @@ impl RenderState {
                 }
             }
         } else {
-            let message = error.unwrap_or_else(|| "图片不可用".to_owned());
+            let (kind, message) =
+                failure.unwrap_or((ImageFailure::Unavailable, "图片不可用".to_owned()));
+            let icon = match kind {
+                ImageFailure::NoLoader => Icon::ExternalLink,
+                ImageFailure::DecodeFailed => Icon::Alert,
+                ImageFailure::NotFound => Icon::File,
+                ImageFailure::RemoteFailed | ImageFailure::Unavailable => Icon::Image,
+            };
+            let can_retry =
+                remote && self.image_loader.is_some() && kind == ImageFailure::RemoteFailed;
+            let mut retry = false;
             egui::Frame::new()
                 .fill(theme.palette.surface_inset)
                 .stroke(Stroke::new(1.0, theme.palette.border_subtle))
@@ -1268,8 +1610,8 @@ impl RenderState {
                 .inner_margin(egui::Margin::symmetric(14, 12))
                 .show(ui, |ui| {
                     ui.set_width(max_width);
-                    ui.horizontal(|ui| {
-                        Icon::File.paint(
+                    ui.horizontal_top(|ui| {
+                        icon.paint(
                             ui.painter(),
                             egui::Rect::from_min_size(ui.cursor().min, Vec2::splat(16.0)),
                             theme.palette.label_tertiary,
@@ -1282,15 +1624,31 @@ impl RenderState {
                                 theme.palette.label_secondary,
                                 placeholder.to_owned(),
                             ));
+                            ui.add_space(2.0);
                             ui.label(rich_text(
                                 &theme,
                                 TextRole::Caption,
                                 theme.palette.label_quaternary,
                                 message,
                             ));
+                            if can_retry {
+                                ui.add_space(6.0);
+                                if Button::new("重试加载图片")
+                                    .size(ControlSize::Small)
+                                    .icon(Icon::Refresh)
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    retry = true;
+                                }
+                            }
                         });
                     });
                 });
+            if retry {
+                self.images.clear_failure(&cache_key);
+                ui.ctx().request_repaint();
+            }
         }
         ui.add_space(10.0);
     }
@@ -1305,7 +1663,7 @@ impl RenderState {
         role: TextRole,
         size_override: Option<f32>,
         base_color: Color32,
-    ) -> (egui::text::LayoutJob, usize, bool) {
+    ) -> (egui::text::LayoutJob, Vec<LinkRange>, usize, bool) {
         let theme = self.theme;
         let mut job = egui::text::LayoutJob::default();
         // Long unbroken Latin tokens / URLs must wrap too, not only CJK/spaces.
@@ -1314,6 +1672,8 @@ impl RenderState {
         let block_start = self.hits;
         let mut hits = 0;
         let mut contains_current = false;
+        let mut links = Vec::new();
+        let mut char_offset = 0usize;
         let block_size = size_override.unwrap_or(theme.text_style(role).size);
         let line_height = self.options.line_height.unwrap_or_else(|| {
             if matches!(role, TextRole::Title) {
@@ -1325,6 +1685,17 @@ impl RenderState {
             }
         });
         for span in spans {
+            let span_chars = span.text.chars().count();
+            if let Some(url) = &span.style.link {
+                if span_chars > 0 && markdown_link_allowed(url) {
+                    links.push(LinkRange {
+                        start: char_offset,
+                        end: char_offset + span_chars,
+                        url: url.clone(),
+                    });
+                }
+            }
+            char_offset += span_chars;
             let base_size = size_override.unwrap_or(theme.text_style(role).size);
             let font = if span.style.code {
                 FontId::monospace(base_size * 0.92)
@@ -1340,6 +1711,8 @@ impl RenderState {
             };
             let color = if span.style.link.is_some() {
                 theme.palette.accent
+            } else if span.style.footnote {
+                theme.palette.label_tertiary
             } else if span.style.quote {
                 theme.palette.label_secondary
             } else {
@@ -1352,6 +1725,8 @@ impl RenderState {
                 italics: span.style.italic,
                 underline: if span.style.link.is_some() {
                     Stroke::new(1.0, theme.palette.accent)
+                } else if span.style.underline {
+                    Stroke::new(1.0, color)
                 } else {
                     Stroke::NONE
                 },
@@ -1360,7 +1735,9 @@ impl RenderState {
                 } else {
                     Stroke::NONE
                 },
-                background: if span.style.code {
+                background: if span.style.mark {
+                    theme.palette.accent_tint
+                } else if span.style.code {
                     theme.palette.code_bg
                 } else {
                     Color32::TRANSPARENT
@@ -1403,12 +1780,111 @@ impl RenderState {
                 job.append(&span.text[cursor..], 0.0, format);
             }
         }
-        (job, hits, contains_current)
+        (job, links, hits, contains_current)
     }
 }
 
 /// Find byte ranges of `needle` in `haystack`. ASCII matching is
 /// case-insensitive; non-ASCII (e.g. Chinese) matches exactly.
+fn decode_html_entities(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('&') {
+        output.push_str(&rest[..start]);
+        let after = &rest[start..];
+        let entity = after.find(';').map(|end| (end, &after[..=end]));
+        let Some((end, entity)) = entity.filter(|(end, _)| *end <= 10) else {
+            output.push('&');
+            rest = &after[1..];
+            continue;
+        };
+        let decoded = match entity {
+            "&amp;" => Some("&"),
+            "&lt;" => Some("<"),
+            "&gt;" => Some(">"),
+            "&quot;" => Some("\""),
+            "&apos;" | "&#39;" => Some("'"),
+            "&nbsp;" => Some(" "),
+            _ => None,
+        };
+        match decoded {
+            Some(value) => {
+                output.push_str(value);
+                rest = &after[end + 1..];
+            }
+            None => {
+                output.push('&');
+                rest = &after[1..];
+            }
+        }
+    }
+    output.push_str(rest);
+    output
+}
+
+fn html_attribute(attrs: &str, name: &str) -> Option<String> {
+    let chars: Vec<char> = attrs.chars().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        while index < chars.len() && (chars[index].is_whitespace() || chars[index] == '/') {
+            index += 1;
+        }
+        let start = index;
+        while index < chars.len()
+            && !chars[index].is_whitespace()
+            && chars[index] != '='
+            && chars[index] != '/'
+        {
+            index += 1;
+        }
+        if start == index {
+            index += 1;
+            continue;
+        }
+        let key: String = chars[start..index]
+            .iter()
+            .collect::<String>()
+            .to_ascii_lowercase();
+        while index < chars.len() && chars[index].is_whitespace() {
+            index += 1;
+        }
+        let mut value = String::new();
+        if index < chars.len() && chars[index] == '=' {
+            index += 1;
+            while index < chars.len() && chars[index].is_whitespace() {
+                index += 1;
+            }
+            if index < chars.len() && matches!(chars[index], '"' | '\'') {
+                let quote = chars[index];
+                index += 1;
+                let value_start = index;
+                while index < chars.len() && chars[index] != quote {
+                    index += 1;
+                }
+                value = chars[value_start..index].iter().collect();
+                if index < chars.len() {
+                    index += 1;
+                }
+            } else {
+                let value_start = index;
+                while index < chars.len() && !chars[index].is_whitespace() && chars[index] != '/' {
+                    index += 1;
+                }
+                value = chars[value_start..index].iter().collect();
+            }
+        }
+        if key == name {
+            return Some(decode_html_entities(&value));
+        }
+    }
+    None
+}
+
+fn markdown_link_allowed(url: &str) -> bool {
+    let url = url.trim();
+    url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:")
+}
+
 fn find_ranges(haystack: &str, needle: &str, needle_lower: &str) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
     if needle.is_empty() {

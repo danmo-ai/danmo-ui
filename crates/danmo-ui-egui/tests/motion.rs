@@ -33,7 +33,7 @@ fn hover_ramps_towards_target_when_state_changes() {
     let mut harness = Harness::builder()
         .with_step_dt(1.0 / 60.0)
         .build_ui(move |ui| {
-            let t = motion::hover(ui.ctx(), Id::unique("hover-test"), hover_handle.get());
+            let t = motion::hover(ui.ctx(), Id::unique("hover-test"), hover_handle.get(), 0.1);
             value_handle.set(t);
         });
     harness.step();
@@ -64,7 +64,7 @@ fn reduce_motion_snaps_appear_and_hover() {
         .build_ui(move |ui| {
             motion::set_reduce_motion(ui.ctx(), true);
             let appear = motion::appear(ui.ctx(), Id::unique("appear-reduced"), 0.2);
-            let hover = motion::hover(ui.ctx(), Id::unique("hover-reduced"), true);
+            let hover = motion::hover(ui.ctx(), Id::unique("hover-reduced"), true, 0.1);
             handle.set(appear.min(hover));
         });
     harness.step();

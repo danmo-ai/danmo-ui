@@ -102,7 +102,7 @@ impl<'a> MenuButton<'a> {
             .frame(menu_frame(&theme))
             .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
             .show(|ui| {
-                let appear = motion::appear(ui.ctx(), appear_id, motion::OVERLAY_SECONDS);
+                let appear = motion::appear(ui.ctx(), appear_id, theme.motion.overlay);
                 ui.set_opacity(appear);
                 ui.set_min_width(self.width);
                 add(ui);
@@ -129,7 +129,7 @@ pub fn context_menu(response: &Response, add: impl FnOnce(&mut Ui)) -> Response 
         .frame(menu_frame(&theme))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
         .show(|ui| {
-            let appear = motion::appear(ui.ctx(), appear_id, motion::OVERLAY_SECONDS);
+            let appear = motion::appear(ui.ctx(), appear_id, theme.motion.overlay);
             ui.set_opacity(appear);
             ui.set_min_width(MENU_MIN_W);
             add(ui);
@@ -204,7 +204,7 @@ fn menu_row(
     };
     let label_galley = painter.layout_no_wrap(
         label.to_owned(),
-        egui::FontId::proportional(spec::UI.size),
+        theme.font_id(danmo_ui_core::TextRole::Body),
         label_color,
     );
     let shortcut_text = shortcut.map(|binding| binding.current_platform());
@@ -247,7 +247,12 @@ fn menu_row(
     let radius = CornerRadius::same(4);
 
     let hover_t = if enabled {
-        motion::hover(ui.ctx(), response.id.with("hover"), response.hovered())
+        motion::hover(
+            ui.ctx(),
+            response.id.with("hover"),
+            response.hovered(),
+            theme.motion.hover,
+        )
     } else {
         0.0
     };
@@ -363,7 +368,7 @@ pub fn menu_separator(ui: &mut Ui) {
 pub fn menu_hint(ui: &mut Ui, text: &str, color: Color32) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H), Sense::hover());
-    let font = egui::FontId::proportional(spec::UI_MICRO.size);
+    let font = theme(ui.ctx()).small_font();
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
     ui.painter().galley(
         egui::Pos2::new(rect.left() + PAD_L, rect.center().y - galley.size().y / 2.0),

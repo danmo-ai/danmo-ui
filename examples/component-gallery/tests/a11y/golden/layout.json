@@ -44,6 +44,7 @@
 {"role":"TextRun","label":"","value":"PrefPane 与偏好表单","selected":false}
 {"role":"Label","label":"","value":"可拖拽分栏","selected":false}
 {"role":"TextRun","label":"","value":"可拖拽分栏","selected":false}
+{"role":"Splitter","label":"调整分栏","value":"","selected":false}
 {"role":"ListItem","label":"会话 0","value":"","selected":false}
 {"role":"ListItem","label":"会话 1","value":"","selected":false}
 {"role":"ListItem","label":"会话 2","value":"","selected":false}

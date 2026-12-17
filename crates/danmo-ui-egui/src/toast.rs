@@ -24,9 +24,6 @@ const MAX_VISIBLE: usize = 3;
 
 /// The reference toast duration.
 const DURATION: f64 = 5.0;
-/// Seconds a toast takes to fade in / out.
-const ENTER_SECONDS: f64 = 0.18;
-const EXIT_SECONDS: f64 = 0.18;
 
 /// Repeated identical toasts inside this window refresh the newest one instead
 /// of stacking duplicates.
@@ -123,16 +120,17 @@ impl ToastHost {
         if self.toasts.is_empty() {
             return;
         }
+        let theme = ctx.danmo_theme();
+        let fade_secs = theme.motion.disclosure as f64;
         let animating = self.toasts.iter().any(|toast| {
             let age = now - toast.created;
-            age < ENTER_SECONDS || toast.duration - age < EXIT_SECONDS
+            age < fade_secs || toast.duration - age < fade_secs
         });
         ctx.request_repaint_after(std::time::Duration::from_millis(if animating {
             16
         } else {
             100
         }));
-        let theme = ctx.danmo_theme();
         let reduce = crate::motion::reduce_motion(ctx);
         let mut clicked = None;
         egui::Area::new(Id::unique("danmo-toast-host"))
@@ -148,9 +146,9 @@ impl ToastHost {
                         1.0
                     } else {
                         let enter =
-                            crate::motion::ease_out((age / ENTER_SECONDS).clamp(0.0, 1.0) as f32);
+                            crate::motion::ease_out((age / fade_secs).clamp(0.0, 1.0) as f32);
                         let exit =
-                            crate::motion::ease_out((remain / EXIT_SECONDS).clamp(0.0, 1.0) as f32);
+                            crate::motion::ease_out((remain / fade_secs).clamp(0.0, 1.0) as f32);
                         enter.min(exit)
                     };
                     ui.set_opacity(opacity);
@@ -187,9 +185,7 @@ impl ToastHost {
                                     if let Some(description) = &toast.description {
                                         ui.label(
                                             egui::RichText::new(description)
-                                                .font(egui::FontId::proportional(
-                                                    danmo_ui_core::spec::UI_MICRO.size,
-                                                ))
+                                                .font(theme.small_font())
                                                 .color(theme.palette.label_secondary),
                                         );
                                     }

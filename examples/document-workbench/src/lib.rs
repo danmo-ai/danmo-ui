@@ -692,6 +692,25 @@ impl Workbench {
                             }
                         }
                         if matches!(self.doc().surface, SurfaceKind::Markdown)
+                            && !self.source_mode
+                            && self.markdown.has_selection()
+                        {
+                            if IconButton::new(Icon::Close, "清除选区")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.markdown.clear_selection();
+                            }
+                            if IconButton::new(Icon::Copy, "复制选区")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.markdown.copy_selection();
+                            }
+                        }
+                        if matches!(self.doc().surface, SurfaceKind::Markdown)
                             && IconButton::new(Icon::List, "切换目录")
                                 .selected(self.toc_open)
                                 .show(ui)

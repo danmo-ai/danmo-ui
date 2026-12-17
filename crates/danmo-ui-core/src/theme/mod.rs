@@ -200,6 +200,12 @@ impl Typography {
         self.medium_font(spec::UI.size)
     }
 
+    /// The 11 pt regular face for hints, descriptions and compact metadata
+    /// (`Field` hint/error, checkbox/radio descriptions, toast copy).
+    pub fn small_font(&self) -> FontId {
+        FontId::proportional(spec::UI_MICRO.size)
+    }
+
     /// Pixel size for an explicit weight, used by `RichText::family` callers.
     pub fn sized(&self, role: TextRole, size_delta: f32) -> FontId {
         let mut font = self.font_id(role);
@@ -276,12 +282,23 @@ impl Radius {
     }
 }
 
-/// Motion durations. Respect `ctx.style().animation_time` when animating.
+/// Motion durations (seconds). Widgets read these through `danmo_ui_egui::motion`;
+/// springs live in `danmo_ui_core::motion`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     pub fast: f32,
     pub normal: f32,
     pub slow: f32,
+    /// Hover enter/leave fades.
+    pub hover: f32,
+    /// Press-down feedback.
+    pub press: f32,
+    /// Overlay, popup, tooltip and dialog entrances.
+    pub overlay: f32,
+    /// Stateful controls: switch, checkbox, radio, tab selection.
+    pub control: f32,
+    /// Disclosure and collapse transitions.
+    pub disclosure: f32,
 }
 
 impl Default for Motion {
@@ -290,6 +307,11 @@ impl Default for Motion {
             fast: 0.10,
             normal: 0.16,
             slow: 0.24,
+            hover: 0.10,
+            press: 0.08,
+            overlay: 0.14,
+            control: 0.16,
+            disclosure: 0.18,
         }
     }
 }
@@ -362,6 +384,11 @@ impl Theme {
     /// The standard 13 pt UI label/button face (`button-v2`, `menu-v2`).
     pub fn ui_font(&self) -> FontId {
         self.typography.ui_font()
+    }
+
+    /// The 11 pt regular face for hints, descriptions and compact metadata.
+    pub fn small_font(&self) -> FontId {
+        self.typography.small_font()
     }
 
     pub fn font_id(&self, role: TextRole) -> FontId {

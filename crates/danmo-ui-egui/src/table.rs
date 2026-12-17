@@ -1,6 +1,6 @@
 //! Row-virtualized data tables.
 
-use egui::{CornerRadius, Sense, Ui, Vec2, WidgetInfo};
+use egui::{CornerRadius, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{Icon, TextRole};
 
@@ -138,6 +138,7 @@ impl<'a> Table<'a> {
                     ui.ctx(),
                     response.id.with("hover"),
                     sort.is_some() && response.hovered(),
+                    theme.motion.hover,
                 );
                 if hover_t > 0.0 {
                     ui.painter().rect_filled(
@@ -164,8 +165,12 @@ impl<'a> Table<'a> {
                     palette.label_tertiary,
                 );
                 if let Some(ascending) = sorted {
-                    let turn =
-                        motion::toggle(ui.ctx(), response.id.with("sort-turn"), ascending, 0.14);
+                    let turn = motion::toggle(
+                        ui.ctx(),
+                        response.id.with("sort-turn"),
+                        ascending,
+                        theme.motion.control,
+                    );
                     Icon::ChevronDown.paint_rotated(
                         &clipped,
                         egui::Rect::from_center_size(
@@ -176,11 +181,30 @@ impl<'a> Table<'a> {
                         turn * std::f32::consts::PI,
                     );
                 }
+                if response.has_focus() {
+                    ui.painter().rect_stroke(
+                        cell.shrink(1.0),
+                        CornerRadius::same(theme.radius.button),
+                        Stroke::new(2.0, palette.focus_ring),
+                        StrokeKind::Inside,
+                    );
+                }
                 response.widget_info(|| {
-                    WidgetInfo::labeled(egui::Role::ColumnHeader, true, column.title)
+                    let mut info = match sorted {
+                        Some(_) => {
+                            WidgetInfo::selected(egui::Role::ColumnHeader, true, true, column.title)
+                        }
+                        None => WidgetInfo::labeled(egui::Role::ColumnHeader, true, column.title),
+                    };
+                    if let Some(ascending) = sorted {
+                        info.current_text_value =
+                            Some(if ascending { "升序" } else { "降序" }.to_owned());
+                    }
+                    info
                 });
                 if let Some(sort) = sort.as_deref_mut() {
                     if response.clicked() {
+                        response.request_focus();
                         *sort = Some(next_sort(*sort, index));
                     }
                 }
@@ -197,6 +221,7 @@ impl<'a> Table<'a> {
         let striped = self.striped;
         let row_height = self.row_height;
         let id_salt = self.id_salt;
+        let kbd_pending = ui.make_persistent_id((id_salt, "row-kbd-pending"));
         egui::ScrollArea::vertical()
             .id_salt(id_salt)
             .max_height(self.max_height)
@@ -208,22 +233,55 @@ impl<'a> Table<'a> {
                     let selected = selection
                         .as_deref()
                         .is_some_and(|value| *value == Some(row));
+                    let focused = response.has_focus();
+                    let pending = ui
+                        .data(|data| data.get_temp::<bool>(kbd_pending))
+                        .unwrap_or(false);
+                    let mut keyboard_selected = false;
+                    if focused && pending {
+                        ui.data_mut(|data| data.insert_temp(kbd_pending, false));
+                        keyboard_selected = true;
+                    }
+                    if focused
+                        && ui.input(|input| {
+                            input.key_pressed(egui::Key::ArrowUp)
+                                || input.key_pressed(egui::Key::ArrowDown)
+                        })
+                    {
+                        ui.data_mut(|data| data.insert_temp(kbd_pending, true));
+                    }
+                    if focused {
+                        ui.painter().rect_stroke(
+                            rect,
+                            CornerRadius::same(theme.radius.button),
+                            Stroke::new(2.0, palette.focus_ring),
+                            StrokeKind::Inside,
+                        );
+                    }
                     let radius = CornerRadius::same(theme.radius.button);
                     if striped && row % 2 == 1 && !selected {
                         ui.painter()
                             .rect_filled(rect, radius, palette.surface_inset);
                     }
                     if selected {
-                        let select_t =
-                            motion::toggle(ui.ctx(), response.id.with("selected"), true, 0.14);
+                        let select_t = motion::toggle(
+                            ui.ctx(),
+                            response.id.with("selected"),
+                            true,
+                            theme.motion.control,
+                        );
                         ui.painter().rect_filled(
                             rect,
                             radius,
                             paint::fade(palette.accent_tint, select_t),
                         );
                     } else {
-                        let hover_t =
-                            motion::hover(ui.ctx(), response.id.with("hover"), response.hovered());
+                        let hover_t = motion::hover(
+                            ui.ctx(),
+                            response.id.with("hover"),
+                            response.hovered(),
+                            theme.motion.hover,
+                        );
                         if hover_t > 0.0 {
                             ui.painter().rect_filled(
                                 rect,
@@ -245,15 +303,18 @@ impl<'a> Table<'a> {
                         x += *width;
                     }
                     let clicked = response.clicked();
+                    if clicked {
+                        response.request_focus();
+                    }
                     response.widget_info(|| {
                         WidgetInfo::selected(
                             egui::Role::ListItem,
                             true,
-                            selected,
+                            selected || keyboard_selected,
                             format!("第 {} 行", row + 1),
                         )
                     });
-                    if clicked {
+                    if clicked || keyboard_selected {
                         if let Some(selection) = selection.as_deref_mut() {
                             *selection = Some(row);
                         }
