@@ -2999,6 +2999,50 @@ impl WordDocument {
         self.save_and_reload()
     }
 
+    /// Space between equal columns in points (default 36 pt).
+    pub fn section_column_spacing(&self) -> f64 {
+        let defaults = docx_parse::section::default_section_properties();
+        self.text
+            .body()
+            .final_section_properties
+            .as_ref()
+            .and_then(|props| props.column_space)
+            .or(defaults.column_space)
+            .unwrap_or(720.0)
+            / 20.0
+    }
+
+    /// Set equal-column spacing in points (0–288 pt) on every section.
+    pub fn set_section_column_spacing(&mut self, points: f64) -> Result<(), WordError> {
+        if !points.is_finite() || !(0.0..=288.0).contains(&points) {
+            return Err(WordError("栏间距超出范围".to_owned()));
+        }
+        self.update_section_properties(|props| {
+            props.column_space = Some((points * 20.0).round());
+            props.equal_width = Some(true);
+            props.columns = None;
+        });
+        self.save_and_reload()
+    }
+
+    /// Whether a vertical separator line is drawn between columns.
+    pub fn section_column_separator(&self) -> bool {
+        self.text
+            .body()
+            .final_section_properties
+            .as_ref()
+            .and_then(|props| props.separator)
+            .unwrap_or(false)
+    }
+
+    /// Show or hide the vertical line between columns on every section.
+    pub fn set_section_column_separator(&mut self, enabled: bool) -> Result<(), WordError> {
+        self.update_section_properties(|props| {
+            props.separator = Some(enabled);
+        });
+        self.save_and_reload()
+    }
+
     /// Apply a thin / thick box border or clear page borders on every section.
     pub fn set_page_border(&mut self, preset: WordPageBorder) -> Result<(), WordError> {
         self.update_section_properties(|props| {
@@ -6874,6 +6918,8 @@ impl WordView {
         let mut disable_title_page = false;
         let mut watermark_choice: Option<String> = None;
         let mut column_choice: Option<u8> = None;
+        let mut column_spacing: Option<f64> = None;
+        let mut column_separator: Option<bool> = None;
         let mut highlight: Option<Option<String>> = None;
         let mut baseline: Option<WordBaseline> = None;
         let mut paragraph_shading_choice: Option<Option<String>> = None;
@@ -6890,6 +6936,7 @@ impl WordView {
         let widow_on = selected
             .map(|index| self.document.paragraph_widow_control(index))
             .unwrap_or(true);
+        let column_separator_on = self.document.section_column_separator();
         let selected_cell = selected.and_then(|index| self.document.table_cell_of_paragraph(index));
         let active_range = selected.and_then(|index| {
             self.editing.as_ref().and_then(|editing| {
@@ -7372,6 +7419,25 @@ impl WordView {
                                         column_choice = Some(count);
                                     }
                                 }
+                                ui.separator();
+                                for (label, space) in [
+                                    ("栏间距 18 pt", 18.0),
+                                    ("栏间距 36 pt", 36.0),
+                                    ("栏间距 54 pt", 54.0),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        column_spacing = Some(space);
+                                    }
+                                }
+                                ui.separator();
+                                let separator_label = if column_separator_on {
+                                    "隐藏栏间分隔线"
+                                } else {
+                                    "显示栏间分隔线"
+                                };
+                                if menu_item(ui, separator_label, None, None, false).clicked() {
+                                    column_separator = Some(!column_separator_on);
+                                }
                             });
                         MenuButton::new("页面边框")
                             .icon(Icon::Square)
@@ -7660,6 +7726,30 @@ impl WordView {
         }
         if let Some(count) = column_choice {
             match self.document.set_section_columns(count) {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                    self.editing = None;
+                }
+                Err(error) => self.render_error = Some(error.to_string()),
+            }
+        }
+        if let Some(space) = column_spacing {
+            match self.document.set_section_column_spacing(space) {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                    self.editing = None;
+                }
+                Err(error) => self.render_error = Some(error.to_string()),
+            }
+        }
+        if let Some(enabled) = column_separator {
+            match self.document.set_section_column_separator(enabled) {
                 Ok(()) => {
                     self.dirty = true;
                     self.pages.clear();
@@ -8837,6 +8927,28 @@ mod tests {
         assert!(document.set_section_columns(5).is_err());
         assert!(document.undo().expect("undo columns"));
         assert_eq!(document.section_columns(), 2);
+        assert_eq!(document.section_column_spacing(), 36.0);
+        assert!(!document.section_column_separator());
+        document
+            .set_section_column_spacing(18.0)
+            .expect("column spacing");
+        assert_eq!(document.section_column_spacing(), 18.0);
+        document
+            .set_section_column_separator(true)
+            .expect("column separator");
+        assert!(document.section_column_separator());
+        let reopened =
+            WordDocument::from_bytes(document.save_bytes().expect("save")).expect("reopen spacing");
+        assert_eq!(reopened.section_column_spacing(), 18.0);
+        assert!(reopened.section_column_separator());
+        assert_eq!(reopened.section_columns(), 2);
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        assert!(document.set_section_column_spacing(-1.0).is_err());
+        assert!(document.set_section_column_spacing(300.0).is_err());
+        document
+            .set_section_column_separator(false)
+            .expect("hide separator");
+        assert!(!document.section_column_separator());
     }
 
     #[test]
