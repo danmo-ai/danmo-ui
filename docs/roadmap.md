@@ -123,7 +123,8 @@
 - CodeView 编辑模式查找替换
 - Word 字符高亮 / 上下标与段落底纹 / 边框
 - Word 页面边框预设（细 / 粗 / 无边框）
-- Slides 表格行 / 列插入与删除（选中表格单元格）
+- Slides 表格行 / 列插入与删除（选中表格单元格；支持按原列宽复制插入新列）
+- Slides 文本编辑保真（按段落保留 run 样式 / 项目符号 / 对齐）与段落拆分 / 合并 API
 - CodeView 多行缩进 / 反缩进、自动缩进与行注释切换
 - Mermaid 需求图（requirementDiagram 字段卡片、关系箭头与共享外链 / 样式）
 - Mermaid 坐标图（xychart-beta 柱状 / 折线与坐标轴渲染）

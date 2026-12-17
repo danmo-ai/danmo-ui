@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Slides 文本编辑保真与段落拆分：`set_story_lines` 按段落复用原 run 样式并以字符前后缀 diff 映射中间编辑字符的样式，新增段落继承末段样式，保留各段项目符号与对齐；新增 `insert_paragraph_break` / `delete_paragraph_break`（UTF-16 偏移拆分段落 / 合并段落后刷新快照）；新增多段样式 / 项目符号 / 段落拆分合并单测
+- Slides 表格复制列宽插入：新增 `Presentation::insert_table_column_copy_width`，支持左右两侧按原列宽复制插入列并保留空单元格；「表格行列」菜单新增「左侧 / 右侧插入同宽列」；新增模型与功能区 kittest
 - Word 奇偶页不同页眉页脚：新增 `even_odd_headers` / `set_even_odd_headers`、`even_page_header_text` / `set_even_page_header_text` 与 `even_page_footer_text` / `set_even_page_footer_text`，按 section 的 `even` 引用解析 / 写入部件并同步 `evenAndOddHeaders`，保存重开保留；「页眉页脚」菜单新增编辑偶数页页眉 / 页脚与关闭奇偶页不同；新增多页渲染 / 保存重开单测与功能区 kittest
 - Word 页码格式 / 起始页码与页面垂直对齐：新增 `WordPageNumberFormat`（十进制 / 小写罗马 / 大写罗马 / 小写字母 / 大写字母）与 `page_number_format` / `set_page_number_format`、`page_number_start` / `set_page_number_start`（1–32767，写回 section `pgNumType`）以及 `WordSectionVerticalAlignment`（顶 / 居中 / 底 / 两端）与 `section_vertical_alignment` / `set_section_vertical_alignment`（写回 `vAlign`）；「页码」菜单新增格式预设与从第 1 页开始 / 清除起始页码，「页面设置」菜单新增页面垂直对齐预设；新增保存重开 / 范围校验单测与功能区 kittest
 - Word 分栏间距与分隔线：新增 `section_column_spacing` / `set_section_column_spacing` 与 `section_column_separator` / `set_section_column_separator`，写回 section `column_space` / `separator` 并清除不等宽自定义列定义，保存重排；「分栏」菜单新增栏间距 18 / 36 / 54 pt 预设与栏间分隔线显示 / 隐藏切换；新增保存重开 / 范围校验单测与功能区 kittest

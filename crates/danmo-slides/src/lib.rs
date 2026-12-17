@@ -355,13 +355,109 @@ impl Presentation {
         self.shape_at(index, x, y).and_then(|(_, story)| story)
     }
 
-    /// Replace a story's paragraphs with `lines`, keeping the first run's style.
+    fn styled_line_runs(
+        line: &str,
+        paragraph: Option<&betteroffice_pptx::ParagraphSnapshot>,
+        fallback: &TextStyle,
+    ) -> Vec<TextRunDraft> {
+        let Some(paragraph) = paragraph else {
+            return vec![TextRunDraft {
+                text: line.to_owned(),
+                style: fallback.clone(),
+            }];
+        };
+        let old_chars: Vec<(char, &TextStyle)> = paragraph
+            .runs
+            .iter()
+            .flat_map(|run| run.text.chars().map(move |ch| (ch, &run.style)))
+            .collect();
+        let old_text: String = old_chars.iter().map(|(ch, _)| *ch).collect();
+        if old_text == line {
+            return paragraph
+                .runs
+                .iter()
+                .map(|run| TextRunDraft {
+                    text: run.text.clone(),
+                    style: run.style.clone(),
+                })
+                .collect();
+        }
+        let paragraph_style = paragraph
+            .runs
+            .first()
+            .map(|run| run.style.clone())
+            .unwrap_or_else(|| fallback.clone());
+        if old_chars.is_empty() {
+            return vec![TextRunDraft {
+                text: line.to_owned(),
+                style: paragraph_style,
+            }];
+        }
+        let new_chars: Vec<char> = line.chars().collect();
+        let prefix = old_chars
+            .iter()
+            .zip(&new_chars)
+            .take_while(|((old, _), new)| old == *new)
+            .count();
+        let max_suffix = old_chars.len().min(new_chars.len()) - prefix;
+        let suffix = old_chars
+            .iter()
+            .rev()
+            .zip(new_chars.iter().rev())
+            .take(max_suffix)
+            .take_while(|((old, _), new)| old == *new)
+            .count();
+        let old_mid_end = old_chars.len() - suffix;
+        let new_mid_end = new_chars.len() - suffix;
+        let mut runs: Vec<TextRunDraft> = Vec::new();
+        let mut push_char = |ch: char, style: &TextStyle| {
+            if let Some(last) = runs.last_mut() {
+                if last.style == *style {
+                    last.text.push(ch);
+                    return;
+                }
+            }
+            runs.push(TextRunDraft {
+                text: ch.to_string(),
+                style: style.clone(),
+            });
+        };
+        for (ch, style) in &old_chars[..prefix] {
+            push_char(*ch, style);
+        }
+        if new_mid_end > prefix {
+            let style = if prefix > 0 {
+                old_chars[prefix - 1].1
+            } else if old_mid_end < old_chars.len() {
+                old_chars[old_mid_end].1
+            } else {
+                old_chars[0].1
+            };
+            for ch in &new_chars[prefix..new_mid_end] {
+                push_char(*ch, style);
+            }
+        }
+        for (offset, (ch, style)) in old_chars[old_mid_end..].iter().enumerate() {
+            let _ = ch;
+            push_char(new_chars[new_mid_end + offset], style);
+        }
+        if runs.is_empty() {
+            runs.push(TextRunDraft {
+                text: String::new(),
+                style: paragraph_style,
+            });
+        }
+        runs
+    }
+
+    /// Replace a story's paragraphs with `lines`, preserving per-paragraph run
+    /// styles, bullets and alignment where paragraphs survive.
     pub fn set_story_lines(&mut self, story_id: &str, lines: &[String]) -> Result<(), SlidesError> {
         let original = self
             .engine
             .story(story_id)
             .map_err(|error| SlidesError(error.to_string()))?;
-        let style = original
+        let fallback = original
             .paragraphs
             .first()
             .and_then(|paragraph| paragraph.runs.first())
@@ -369,26 +465,59 @@ impl Presentation {
             .unwrap_or_default();
         let drafts: Vec<TextParagraphDraft> = lines
             .iter()
-            .map(|line| TextParagraphDraft {
-                alignment: None,
-                bullet: None,
-                runs: vec![TextRunDraft {
-                    text: line.clone(),
-                    style: style.clone(),
-                }],
+            .enumerate()
+            .map(|(index, line)| {
+                let template = original
+                    .paragraphs
+                    .get(index)
+                    .or_else(|| original.paragraphs.last());
+                let runs = if index < original.paragraphs.len() {
+                    Self::styled_line_runs(line, template, &fallback)
+                } else {
+                    let style = template
+                        .and_then(|paragraph| paragraph.runs.first())
+                        .map(|run| run.style.clone())
+                        .unwrap_or_else(|| fallback.clone());
+                    vec![TextRunDraft {
+                        text: line.clone(),
+                        style,
+                    }]
+                };
+                TextParagraphDraft {
+                    alignment: None,
+                    bullet: None,
+                    runs,
+                }
             })
             .collect();
         self.engine
             .set_story_paragraphs(&EditCtx::local("danmo-ui"), story_id, &drafts)
             .map_err(|error| SlidesError(error.to_string()))?;
-        let snapshot = self
-            .engine
-            .snapshot()
+        self.refresh()
+    }
+
+    /// Split the paragraph containing `index` (UTF-16 offset) into two paragraphs.
+    pub fn insert_paragraph_break(
+        &mut self,
+        story_id: &str,
+        index: u32,
+    ) -> Result<(), SlidesError> {
+        self.engine
+            .insert_paragraph_break(&EditCtx::local("danmo-ui"), story_id, index)
             .map_err(|error| SlidesError(error.to_string()))?;
-        let slides = build_slides(&snapshot);
-        self.slides = slides;
-        self.snapshot = Some(snapshot);
-        Ok(())
+        self.refresh()
+    }
+
+    /// Merge the paragraph boundary at `index` (UTF-16 offset).
+    pub fn delete_paragraph_break(
+        &mut self,
+        story_id: &str,
+        index: u32,
+    ) -> Result<(), SlidesError> {
+        self.engine
+            .delete_paragraph_break(&EditCtx::local("danmo-ui"), story_id, index)
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
     }
 
     /// The slide's size in CSS pixels (`render_png` at scale 1.0).
@@ -579,6 +708,37 @@ impl Presentation {
                 column as u32,
                 position,
                 cells,
+            )
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()
+    }
+
+    /// Insert a table column copying the selected column's width instead of splitting it.
+    pub fn insert_table_column_copy_width(
+        &mut self,
+        slide: usize,
+        shape_id: &str,
+        column: usize,
+        after: bool,
+        cells: &[String],
+    ) -> Result<(), SlidesError> {
+        let slide_id = self
+            .slide_id(slide)
+            .ok_or_else(|| SlidesError("幻灯片不存在".to_owned()))?;
+        let position = if after {
+            betteroffice_pptx::TableInsertPosition::After
+        } else {
+            betteroffice_pptx::TableInsertPosition::Before
+        };
+        self.engine
+            .insert_table_column_with_width(
+                &EditCtx::local("danmo-ui"),
+                &slide_id,
+                shape_id,
+                column as u32,
+                position,
+                cells,
+                betteroffice_pptx::TableColumnWidth::Copy,
             )
             .map_err(|error| SlidesError(error.to_string()))?;
         self.refresh()
@@ -1484,6 +1644,8 @@ enum TableAction {
     DeleteRow,
     InsertColumnBefore,
     InsertColumnAfter,
+    InsertColumnBeforeCopy,
+    InsertColumnAfterCopy,
     DeleteColumn,
 }
 
@@ -3525,6 +3687,16 @@ impl SlidesView {
                                     ("删除行", TableAction::DeleteRow, enabled && rows > 1),
                                     ("左侧插入列", TableAction::InsertColumnBefore, enabled),
                                     ("右侧插入列", TableAction::InsertColumnAfter, enabled),
+                                    (
+                                        "左侧插入同宽列",
+                                        TableAction::InsertColumnBeforeCopy,
+                                        enabled,
+                                    ),
+                                    (
+                                        "右侧插入同宽列",
+                                        TableAction::InsertColumnAfterCopy,
+                                        enabled,
+                                    ),
                                     ("删除列", TableAction::DeleteColumn, enabled && columns > 1),
                                 ] {
                                     if menu_item(ui, label, None, None, !allowed).clicked()
@@ -3700,6 +3872,24 @@ impl SlidesView {
                     true,
                     &vec![String::new(); rows],
                 ),
+                TableAction::InsertColumnBeforeCopy => {
+                    self.presentation.insert_table_column_copy_width(
+                        self.current,
+                        shape_id,
+                        column,
+                        false,
+                        &vec![String::new(); rows],
+                    )
+                }
+                TableAction::InsertColumnAfterCopy => {
+                    self.presentation.insert_table_column_copy_width(
+                        self.current,
+                        shape_id,
+                        column,
+                        true,
+                        &vec![String::new(); rows],
+                    )
+                }
                 TableAction::DeleteColumn => {
                     self.presentation
                         .delete_table_column(self.current, shape_id, column)
@@ -3711,8 +3901,12 @@ impl SlidesView {
                         TableAction::InsertRowBefore => (row + 1, column),
                         TableAction::InsertRowAfter => (row, column),
                         TableAction::DeleteRow => (row.min(rows.saturating_sub(2)), column),
-                        TableAction::InsertColumnBefore => (row, column + 1),
-                        TableAction::InsertColumnAfter => (row, column),
+                        TableAction::InsertColumnBefore | TableAction::InsertColumnBeforeCopy => {
+                            (row, column + 1)
+                        }
+                        TableAction::InsertColumnAfter | TableAction::InsertColumnAfterCopy => {
+                            (row, column)
+                        }
                         TableAction::DeleteColumn => (row, column.min(columns.saturating_sub(2))),
                     });
                     invalidate = true;
@@ -4222,6 +4416,129 @@ mod tests {
             .expect("slide")
             .plain_text()
             .contains("Deck Surface"));
+    }
+
+    #[test]
+    fn edits_story_lines_preserving_styles_and_breaks() {
+        let mut presentation = Presentation::from_bytes(SAMPLE.to_vec()).expect("parse pptx");
+        let shape = presentation
+            .add_text_box(0, (60.0, 60.0, 260.0, 120.0), "第一段")
+            .expect("text box");
+        let story_id = presentation.shape_story(0, &shape).expect("story face").id;
+        let patch = |bold: Option<bool>, italic: Option<bool>, underline: Option<&str>| {
+            betteroffice_pptx::TextStylePatch {
+                bold,
+                italic,
+                underline: underline.map(str::to_owned),
+                ..Default::default()
+            }
+        };
+        presentation
+            .set_story_lines(
+                &story_id,
+                &["第一段".into(), "第二段".into(), "第三段".into()],
+            )
+            .expect("three paragraphs");
+        presentation
+            .format_story_range(&story_id, 0, 3, &patch(Some(true), None, None))
+            .expect("bold first");
+        presentation
+            .format_story_range(&story_id, 4, 7, &patch(None, Some(true), None))
+            .expect("italic second");
+        presentation
+            .format_story_range(&story_id, 8, 11, &patch(None, None, Some("sng")))
+            .expect("underline third");
+        presentation
+            .set_story_bullets(&story_id, true)
+            .expect("bullets");
+        presentation
+            .set_story_lines(
+                &story_id,
+                &[
+                    "第一段改".into(),
+                    "第二段".into(),
+                    "第三段".into(),
+                    "第四段".into(),
+                ],
+            )
+            .expect("edited lines");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let story = snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| shape.text_stories.iter())
+            .find(|story| story.id == story_id)
+            .expect("story");
+        assert_eq!(story.paragraphs.len(), 4);
+        let text = |paragraph: &betteroffice_pptx::ParagraphSnapshot| {
+            paragraph
+                .runs
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>()
+        };
+        assert_eq!(text(&story.paragraphs[0]), "第一段改");
+        assert_eq!(text(&story.paragraphs[1]), "第二段");
+        assert_eq!(text(&story.paragraphs[2]), "第三段");
+        assert_eq!(text(&story.paragraphs[3]), "第四段");
+        assert!(story.paragraphs[0]
+            .runs
+            .iter()
+            .all(|run| run.style.bold == Some(true)));
+        assert!(story.paragraphs[1]
+            .runs
+            .iter()
+            .all(|run| run.style.italic == Some(true)));
+        assert!(story.paragraphs[2]
+            .runs
+            .iter()
+            .all(|run| run.style.underline.as_deref() == Some("sng")));
+        assert!(story.paragraphs[3]
+            .runs
+            .iter()
+            .all(|run| run.style.underline.as_deref() == Some("sng")));
+        assert!(story
+            .paragraphs
+            .iter()
+            .all(|paragraph| bullet_active(paragraph.bullet_json.as_deref())));
+        let break_shape = presentation
+            .add_text_box(0, (60.0, 220.0, 200.0, 80.0), "abcd")
+            .expect("break text box");
+        let break_story = presentation
+            .shape_story(0, &break_shape)
+            .expect("break story")
+            .id;
+        presentation
+            .insert_paragraph_break(&break_story, 2)
+            .expect("split paragraph");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let story = snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| shape.text_stories.iter())
+            .find(|story| story.id == break_story)
+            .expect("break story snapshot");
+        assert_eq!(story.paragraphs.len(), 2);
+        assert_eq!(story.paragraphs[0].runs[0].text, "ab");
+        assert_eq!(story.paragraphs[1].runs[0].text, "cd");
+        presentation
+            .delete_paragraph_break(&break_story, 2)
+            .expect("join paragraph");
+        let snapshot = presentation.snapshot.as_ref().expect("snapshot");
+        let story = snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| shape.text_stories.iter())
+            .find(|story| story.id == break_story)
+            .expect("joined story snapshot");
+        assert_eq!(story.paragraphs.len(), 1);
+        assert_eq!(story.paragraphs[0].runs[0].text, "abcd");
+        presentation
+            .set_story_lines(&break_story, &["ok".into()])
+            .expect("saveable story");
+        let reopened =
+            Presentation::from_bytes(presentation.save_bytes().expect("save")).expect("reopen");
+        assert!(reopened.shape_count(0) >= 2);
     }
 
     #[test]

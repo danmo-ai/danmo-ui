@@ -83,6 +83,25 @@ fn inserts_and_deletes_table_rows_and_columns() {
         Some("A1".to_owned())
     );
     reopened
+        .insert_table_column_copy_width(
+            1,
+            &shape_id,
+            1,
+            true,
+            &["C1".into(), "C2".into(), "C3".into()],
+        )
+        .expect("copy-width column");
+    assert_eq!(reopened.table_dimensions(1, &shape_id), Some((3, 4)));
+    assert_eq!(
+        reopened
+            .table_cell_story(1, &shape_id, 0, 2)
+            .map(|(_, text)| text.trim().to_owned()),
+        Some("C1".to_owned())
+    );
+    reopened
+        .delete_table_column(1, &shape_id, 2)
+        .expect("delete copied column");
+    reopened
         .delete_table_column(1, &shape_id, 0)
         .expect("delete column");
     assert_eq!(reopened.table_dimensions(1, &shape_id), Some((3, 2)));
@@ -146,6 +165,17 @@ fn ribbon_edits_table_structure_on_selected_table() {
     );
     harness.get_by_label("表格行列").click();
     harness.run_steps(2);
+    harness.get_by_label("右侧插入同宽列").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness
+            .state()
+            .presentation()
+            .table_dimensions(1, &shape_id),
+        Some((3, 4))
+    );
+    harness.get_by_label("表格行列").click();
+    harness.run_steps(2);
     harness.get_by_label("删除行").click();
     harness.run_steps(5);
     assert_eq!(
@@ -153,10 +183,10 @@ fn ribbon_edits_table_structure_on_selected_table() {
             .state()
             .presentation()
             .table_dimensions(1, &shape_id),
-        Some((2, 3))
+        Some((2, 4))
     );
     let saved = harness.state().presentation().save_bytes().expect("saved");
     let reopened = Presentation::from_bytes(saved).expect("reopen");
     let shape_id = table_shape(&reopened);
-    assert_eq!(reopened.table_dimensions(1, &shape_id), Some((2, 3)));
+    assert_eq!(reopened.table_dimensions(1, &shape_id), Some((2, 4)));
 }
