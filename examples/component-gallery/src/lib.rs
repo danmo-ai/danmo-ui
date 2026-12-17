@@ -412,15 +412,14 @@ impl Gallery {
         let theme = theme(ui.ctx());
         ui.label(
             RichText::new(title)
-                .size(24.0)
-                .strong()
+                .font(theme.font_id(TextRole::Display))
                 .color(theme.palette.label_primary),
         );
         ui.add_space(4.0);
         ui.label(
             RichText::new(description)
-                .size(13.0)
-                .color(theme.palette.label_tertiary),
+                .font(theme.font_id(TextRole::Body))
+                .color(theme.palette.label_secondary),
         );
         ui.add_space(20.0);
     }
@@ -445,8 +444,7 @@ impl Gallery {
                 ui.add_space(14.0);
                 ui.label(
                     RichText::new("不加载 Chromium 的桌面体验")
-                        .size(28.0)
-                        .strong()
+                        .font(theme.heading_font(28.0))
                         .color(theme.palette.label_primary),
                 );
                 ui.add_space(8.0);
@@ -454,7 +452,7 @@ impl Gallery {
                     RichText::new(
                         "同一套 Token 服务于会话、文档、检查器与命令面板。组件不依赖产品业务，\n文档 Surface 各自实现，不构建万能文档模型。",
                     )
-                    .size(13.5)
+                    .font(theme.font_id(TextRole::Prose))
                     .color(theme.palette.label_secondary),
                 );
                 ui.add_space(18.0);
@@ -478,9 +476,7 @@ impl Gallery {
             });
 
         ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let width = (ui.available_width() - 72.0) / 3.0;
+        Row::new().gutter(12.0).show(ui, |row| {
             for (title, description, icon) in [
                 (
                     "Native 优先",
@@ -498,109 +494,145 @@ impl Gallery {
                     Icon::GitBranch,
                 ),
             ] {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(width, 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        Card::new().show(ui, |ui| {
-                            Icon::paint(
-                                icon,
-                                ui.painter(),
-                                egui::Rect::from_min_size(ui.cursor().min, Vec2::splat(20.0)),
-                                theme.palette.accent,
-                            );
-                            ui.add_space(26.0);
-                            ui.label(
-                                RichText::new(title)
-                                    .size(14.0)
-                                    .strong()
-                                    .color(theme.palette.label_primary),
-                            );
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(description)
-                                    .size(12.0)
-                                    .color(theme.palette.label_tertiary),
-                            );
-                        });
-                    },
-                );
-                ui.add_space(12.0);
+                row.col(ColSpan::new(24).sm(8), |ui| {
+                    Card::new().min_height(126.0).show(ui, |ui| {
+                        Icon::paint(
+                            icon,
+                            ui.painter(),
+                            egui::Rect::from_min_size(ui.cursor().min, Vec2::splat(20.0)),
+                            theme.palette.accent,
+                        );
+                        ui.add_space(26.0);
+                        ui.label(
+                            RichText::new(title)
+                                .font(theme.font_id(TextRole::Nav))
+                                .color(theme.palette.label_primary),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(description)
+                                .font(theme.font_id(TextRole::Body))
+                                .color(theme.palette.label_secondary),
+                        );
+                    });
+                });
             }
         });
 
         ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let width = (ui.available_width() - 48.0) / 2.0;
+        Row::new().gutter(12.0).show(ui, |row| {
             for (mode, label) in [(ThemeMode::Dark, "深色"), (ThemeMode::Light, "浅色")] {
                 let preview = Theme::named(self.theme_id, mode);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(width, 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        let (rect, response) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 76.0),
-                            Sense::click(),
-                        );
-                        let radius = CornerRadius::same(theme.radius.card);
-                        ui.painter()
-                            .rect_filled(rect, radius, preview.palette.bg_page);
-                        ui.painter().rect_stroke(
+                row.col(ColSpan::new(24).sm(12), |ui| {
+                    let (rect, mut response) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 88.0), Sense::click());
+                    let selected = self.mode == mode;
+                    let radius = CornerRadius::same(theme.radius.card);
+                    let hover_t = danmo_ui_egui::motion::hover(
+                        ui.ctx(),
+                        response.id.with("hover"),
+                        response.hovered(),
+                        theme.motion.hover,
+                    );
+                    let selected_t = danmo_ui_egui::motion::toggle(
+                        ui.ctx(),
+                        response.id.with("selected"),
+                        selected,
+                        theme.motion.control,
+                    );
+                    ui.painter()
+                        .rect_filled(rect, radius, preview.palette.bg_page);
+                    if hover_t > 0.0 {
+                        ui.painter().rect_filled(
                             rect,
                             radius,
-                            Stroke::new(1.0, theme.palette.border),
-                            egui::StrokeKind::Inside,
+                            theme.palette.surface_inset.gamma_multiply(hover_t),
                         );
-                        let sidebar =
-                            egui::Rect::from_min_size(rect.min, Vec2::new(58.0, rect.height()));
-                        ui.painter()
-                            .rect_filled(sidebar, radius, preview.palette.bg_base);
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::Pos2::new(rect.left() + 72.0, rect.top() + 18.0),
-                                Vec2::new(120.0, 9.0),
+                    }
+                    ui.painter().rect_stroke(
+                        rect,
+                        radius,
+                        Stroke::new(
+                            1.0 + selected_t * 0.5,
+                            if selected {
+                                theme.palette.accent
+                            } else {
+                                theme.palette.border_subtle
+                            },
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                    if response.has_focus() {
+                        ui.painter().rect_stroke(
+                            rect.expand(2.0),
+                            radius,
+                            Stroke::new(2.0, theme.palette.focus_ring),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                    let sidebar =
+                        egui::Rect::from_min_size(rect.min, Vec2::new(58.0, rect.height()));
+                    ui.painter()
+                        .rect_filled(sidebar, radius, preview.palette.bg_base);
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(
+                            egui::Pos2::new(rect.left() + 72.0, rect.top() + 18.0),
+                            Vec2::new(120.0, 9.0),
+                        ),
+                        CornerRadius::same(4),
+                        preview.palette.label_primary,
+                    );
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(
+                            egui::Pos2::new(rect.left() + 72.0, rect.top() + 36.0),
+                            Vec2::new(180.0, 7.0),
+                        ),
+                        CornerRadius::same(4),
+                        preview.palette.label_tertiary,
+                    );
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(
+                            egui::Pos2::new(rect.left() + 72.0, rect.top() + 52.0),
+                            Vec2::new(64.0, 12.0),
+                        ),
+                        CornerRadius::same(6),
+                        preview.palette.accent,
+                    );
+                    ui.painter().text(
+                        egui::Pos2::new(rect.right() - 14.0, rect.top() + 14.0),
+                        Align2::RIGHT_TOP,
+                        label,
+                        preview.font_id(TextRole::Caption),
+                        preview.palette.label_secondary,
+                    );
+                    if selected {
+                        Icon::Check.paint(
+                            ui.painter(),
+                            egui::Rect::from_center_size(
+                                egui::Pos2::new(rect.right() - 18.0, rect.bottom() - 18.0),
+                                Vec2::splat(14.0),
                             ),
-                            CornerRadius::same(4),
-                            preview.palette.label_primary,
+                            theme.palette.accent,
                         );
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::Pos2::new(rect.left() + 72.0, rect.top() + 36.0),
-                                Vec2::new(180.0, 7.0),
-                            ),
-                            CornerRadius::same(4),
-                            preview.palette.label_tertiary,
-                        );
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::Pos2::new(rect.left() + 72.0, rect.top() + 52.0),
-                                Vec2::new(64.0, 12.0),
-                            ),
-                            CornerRadius::same(6),
-                            preview.palette.accent,
-                        );
-                        ui.painter().text(
-                            egui::Pos2::new(rect.right() - 14.0, rect.top() + 14.0),
-                            Align2::RIGHT_TOP,
-                            label,
-                            FontId::proportional(11.0),
-                            preview.palette.label_secondary,
-                        );
-                        if self.mode == mode {
-                            ui.painter().rect_stroke(
-                                rect,
-                                radius,
-                                Stroke::new(1.5, theme.palette.accent),
-                                egui::StrokeKind::Inside,
-                            );
-                        }
-                        if response.clicked() {
-                            self.set_mode(ui.ctx(), mode);
-                        }
-                    },
-                );
-                ui.add_space(12.0);
+                    }
+                    let activate = response.clicked()
+                        || (response.has_focus()
+                            && ui.input(|input| {
+                                input.key_pressed(Key::Enter) || input.key_pressed(Key::Space)
+                            }));
+                    if activate {
+                        self.set_mode(ui.ctx(), mode);
+                    }
+                    response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::Role::RadioButton,
+                            true,
+                            selected,
+                            format!("{label}主题预览"),
+                        )
+                    });
+                });
             }
         });
     }
@@ -775,7 +807,7 @@ impl Gallery {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            let width = (ui.available_width() - 48.0) / 2.0;
+            let width = (ui.available_width() - 12.0) / 2.0;
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
                 Card::new().title("间距").show(ui, |ui| {
                     for (name, value) in [
@@ -1004,9 +1036,9 @@ impl Gallery {
         });
 
         ui.add_space(14.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            let width = (ui.available_width() - 48.0) / 2.0;
+            let width = (ui.available_width() - 12.0) / 2.0;
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
                 Card::new().title("选择").show(ui, |ui| {
                     Checkbox::new(&mut self.checkbox, "启用工具审批").show(ui);
@@ -1130,7 +1162,7 @@ impl Gallery {
         ui.add_space(18.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            let width = (ui.available_width() - 48.0) / 2.0;
+            let width = (ui.available_width() - 12.0) / 2.0;
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
                 Card::new().title("列表行").show(ui, |ui| {
                     let rows = [
@@ -1194,7 +1226,8 @@ impl Gallery {
                         let text = match column {
                             0 => format!("#{:04}", row + 1),
                             1 if row % 7 == 0 => "工具调用".to_owned(),
-                            _ => "文本".to_owned(),
+                            1 => "文本".to_owned(),
+                            _ => format!("{} ms", 80 + (row * 37) % 920),
                         };
                         ui.label(RichText::new(text).size(12.0).color(if column == 0 {
                             theme.palette.label_tertiary
@@ -1394,7 +1427,7 @@ impl Gallery {
         ui.add_space(14.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            let width = (ui.available_width() - 48.0) / 2.0;
+            let width = (ui.available_width() - 12.0) / 2.0;
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
                 Collapse::new("gallery-collapse", "折叠面板")
                     .subtitle("3 个阶段")
@@ -1420,7 +1453,7 @@ impl Gallery {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            let width = (ui.available_width() - 48.0) / 2.0;
+            let width = (ui.available_width() - 12.0) / 2.0;
             for (title, text, icon) in [
                 (
                     "文档 Workbench",
@@ -1481,10 +1514,8 @@ impl Gallery {
                 .show(ui);
         });
         ui.add_space(10.0);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let width = (ui.available_width() - 48.0) / 2.0;
-            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+        Row::new().gutter(12.0).show(ui, |row| {
+            row.col(ColSpan::new(24).sm(12), |ui| {
                 Card::new().show(ui, |ui| {
                     Inspector::new("检查器")
                         .subtitle("Turn #128 · 运行中")
@@ -1506,8 +1537,7 @@ impl Gallery {
                         });
                 });
             });
-            ui.add_space(12.0);
-            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            row.col(ColSpan::new(24).sm(12), |ui| {
                 PrefPane::new("偏好表单")
                     .description("只影响新会话与目录同步")
                     .show(ui, |ui| {
@@ -1547,7 +1577,8 @@ impl Gallery {
                             }
                         });
                     });
-                ui.add_space(12.0);
+            });
+            row.col(ColSpan::new(24).sm(12), |ui| {
                 Card::new().title("菜单").show(ui, |ui| {
                     MenuButton::new("更多操作")
                         .icon(Icon::MoreHorizontal)
@@ -1564,7 +1595,8 @@ impl Gallery {
                             menu_item(ui, "删除", Some(Icon::Trash), None, false);
                         });
                 });
-                ui.add_space(12.0);
+            });
+            row.col(ColSpan::new(24).sm(12), |ui| {
                 Card::new().title("快捷键").show(ui, |ui| {
                     ui.horizontal(|ui| {
                         danmo_ui_egui::feedback::kbd(

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use danmo_ui::egui::{
-    self, Align, Context, CornerRadius, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea,
+    self, Align, Context, CornerRadius, Key, Layout, Margin, Modifiers, RichText, ScrollArea,
     Sense, Stroke, Vec2,
 };
 use danmo_ui::prelude::*;
@@ -258,6 +258,10 @@ impl Workbench {
         self.theme_id
     }
 
+    fn toggle_inspector(&mut self) {
+        self.inspector_open = !self.inspector_open;
+    }
+
     pub fn open_doc(&mut self, index: usize) {
         self.active = index.min(self.docs.len() - 1);
         self.search.clear();
@@ -280,7 +284,7 @@ impl Workbench {
             "doc.legacy" => self.open_doc(7),
             "view.toc" => self.toc_open = !self.toc_open,
             "view.source" => self.source_mode = !self.source_mode,
-            "view.inspector" => self.inspector_open = !self.inspector_open,
+            "view.inspector" => self.toggle_inspector(),
             "theme.toggle" => self.set_mode(ctx, self.mode.toggled()),
             id if id.starts_with("theme.") => self.set_theme(ctx, &id["theme.".len()..]),
             "search.focus" => self.search_focus = true,
@@ -428,7 +432,7 @@ impl Workbench {
                             .show(ui)
                             .clicked()
                         {
-                            self.inspector_open = !self.inspector_open;
+                            self.toggle_inspector();
                         }
                     });
                 });
@@ -516,95 +520,53 @@ impl Workbench {
                             SurfaceKind::Markdown | SurfaceKind::Code | SurfaceKind::Diff
                         );
                         if searchable {
-                            let search_frame = egui::Frame::new()
-                                .fill(palette.fill_secondary)
-                                .stroke(Stroke::new(1.0, palette.border_subtle))
-                                .corner_radius(CornerRadius::same(theme.radius.input))
-                                .inner_margin(Margin::symmetric(8, 4));
-                            let mut clear = false;
-                            search_frame.show(ui, |ui| {
-                                // A nested horizontal row follows the parent's
-                                // right-to-left layout, so force this field LTR.
-                                let row =
-                                    Vec2::new(ui.available_width(), ui.spacing().interact_size.y);
-                                ui.allocate_ui_with_layout(
-                                    row,
-                                    Layout::left_to_right(Align::Center),
-                                    |ui| {
-                                        let (icon_rect, _) = ui
-                                            .allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                                        Icon::Search.paint(
-                                            ui.painter(),
-                                            icon_rect,
-                                            palette.label_tertiary,
-                                        );
-                                        ui.add_space(4.0);
-                                        let response = ui.add(
-                                            egui::TextEdit::singleline(&mut self.search)
-                                                .id(Id::unique("wb-search"))
-                                                .frame(egui::Frame::NONE)
-                                                .hint_text("搜索文档…")
-                                                .desired_width(170.0)
-                                                .margin(Vec2::ZERO)
-                                                .text_color(palette.label_primary)
-                                                .font(theme.font_id(TextRole::Body)),
-                                        );
-                                        if response.changed() {
-                                            self.sync_search();
-                                        }
-                                        if response.has_focus()
-                                            && ui.input(|input| input.key_pressed(Key::Escape))
-                                        {
-                                            clear = true;
-                                        }
-                                        if response.has_focus()
-                                            && ui.input(|input| input.key_pressed(Key::Enter))
-                                        {
-                                            let back = ui.input(|input| input.modifiers.shift);
-                                            match self.doc().surface {
-                                                SurfaceKind::Markdown => {
-                                                    if back {
-                                                        self.markdown.search_prev();
-                                                    } else {
-                                                        self.markdown.search_next();
-                                                    }
-                                                }
-                                                SurfaceKind::Code => {
-                                                    if back {
-                                                        self.code.prev_match();
-                                                    } else {
-                                                        self.code.next_match();
-                                                    }
-                                                }
-                                                SurfaceKind::Diff => {
-                                                    if back {
-                                                        self.diff.prev_match();
-                                                    } else {
-                                                        self.diff.next_match();
-                                                    }
-                                                }
-                                                _ => {}
-                                            }
-                                        }
-                                        if !self.search.is_empty()
-                                            && IconButton::new(Icon::Close, "清除搜索")
-                                                .size(ControlSize::Small)
-                                                .show(ui)
-                                                .clicked()
-                                        {
-                                            clear = true;
-                                        }
-                                    },
-                                );
-                            });
-                            if clear {
+                            let response = TextInput::new(&mut self.search)
+                                .icon(Icon::Search)
+                                .placeholder("搜索文档…")
+                                .accessible_name("搜索文档")
+                                .id_salt("wb-search")
+                                .width(196.0)
+                                .show(ui);
+                            if response.changed() {
+                                self.sync_search();
+                            }
+                            if response.has_focus()
+                                && ui.input(|input| input.key_pressed(Key::Escape))
+                            {
                                 self.search.clear();
                                 self.sync_search();
                             }
+                            if response.has_focus()
+                                && ui.input(|input| input.key_pressed(Key::Enter))
+                            {
+                                let back = ui.input(|input| input.modifiers.shift);
+                                match self.doc().surface {
+                                    SurfaceKind::Markdown => {
+                                        if back {
+                                            self.markdown.search_prev();
+                                        } else {
+                                            self.markdown.search_next();
+                                        }
+                                    }
+                                    SurfaceKind::Code => {
+                                        if back {
+                                            self.code.prev_match();
+                                        } else {
+                                            self.code.next_match();
+                                        }
+                                    }
+                                    SurfaceKind::Diff => {
+                                        if back {
+                                            self.diff.prev_match();
+                                        } else {
+                                            self.diff.next_match();
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
                             if self.search_focus {
-                                ui.memory_mut(|memory| {
-                                    memory.request_focus(Id::unique("wb-search"))
-                                });
+                                response.request_focus();
                                 self.search_focus = false;
                             }
                             if !self.search.is_empty() {
@@ -733,7 +695,7 @@ impl Workbench {
             .show(root, |ui| {
                 ui.label(
                     RichText::new("工作区")
-                        .size(12.0)
+                        .font(theme.font_id(TextRole::Caption))
                         .color(palette.label_tertiary),
                 );
                 ui.add_space(6.0);
@@ -748,7 +710,7 @@ impl Workbench {
                 Divider::tight().show(ui);
                 ui.label(
                     RichText::new("最近")
-                        .size(12.0)
+                        .font(theme.font_id(TextRole::Caption))
                         .color(palette.label_tertiary),
                 );
                 ui.add_space(4.0);
@@ -958,16 +920,38 @@ impl Workbench {
                     ("选择", capabilities.selection),
                     ("目录", capabilities.toc),
                 ];
+                let cap_theme = theme(ui.ctx());
+                let cap_palette = cap_theme.palette;
                 ui.horizontal_wrapped(|ui| {
                     for (label, enabled) in caps {
-                        Badge::new(label)
-                            .tone(if enabled {
-                                Tone::Success
-                            } else {
-                                Tone::Neutral
-                            })
-                            .bordered(enabled)
-                            .show(ui);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(62.0, 16.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let color = if enabled {
+                                    cap_palette.success
+                                } else {
+                                    cap_palette.label_quaternary
+                                };
+                                let (rect, _) =
+                                    ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+                                (if enabled { Icon::Check } else { Icon::Close }).paint(
+                                    ui.painter(),
+                                    rect,
+                                    color,
+                                );
+                                ui.label(
+                                    RichText::new(label)
+                                        .font(cap_theme.font_id(TextRole::Caption))
+                                        .color(if enabled {
+                                            cap_palette.label_secondary
+                                        } else {
+                                            cap_palette.label_quaternary
+                                        }),
+                                );
+                            },
+                        );
                     }
                 });
                 ui.add_space(8.0);

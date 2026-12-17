@@ -3,13 +3,25 @@
 use egui_kittest::Harness;
 
 fn render_workbench(doc_index: usize, name: &str) {
+    render_workbench_at(doc_index, name, 1280.0, None);
+}
+
+fn render_workbench_at(
+    doc_index: usize,
+    name: &str,
+    width: f32,
+    mode: Option<danmo_ui::ThemeMode>,
+) {
     let mut app: Option<document_workbench::Workbench> = None;
     let mut harness = Harness::builder()
-        .with_size([1280.0, 860.0])
+        .with_size([width, 860.0])
         .with_pixels_per_point(1.0)
         .build_ui(move |ui| {
             let app = app.get_or_insert_with(|| {
                 let mut app = document_workbench::Workbench::new_headless(ui.ctx());
+                if let Some(mode) = mode {
+                    app.set_mode(ui.ctx(), mode);
+                }
                 app.open_doc(doc_index);
                 app
             });
@@ -55,6 +67,19 @@ fn preview_sheet() {
 #[ignore = "renders PNG previews for manual visual review"]
 fn preview_slides() {
     render_workbench(6, "preview-slides.png");
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_office_light_and_narrow() {
+    for (doc, name) in [
+        (4, "preview-word-light.png"),
+        (5, "preview-sheet-light.png"),
+        (6, "preview-slides-light.png"),
+    ] {
+        render_workbench_at(doc, name, 1280.0, Some(danmo_ui::ThemeMode::Light));
+    }
+    render_workbench_at(4, "preview-word-narrow.png", 1040.0, None);
 }
 
 #[test]

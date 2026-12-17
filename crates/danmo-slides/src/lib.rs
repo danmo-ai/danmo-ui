@@ -23,8 +23,9 @@ use danmo_document_core::{
 };
 use danmo_ui_core::Icon;
 use danmo_ui_egui::{
-    menu_item, ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle, theme, Button,
-    ButtonVariant, ControlSize, IconButton, MenuButton, TextInput,
+    menu_item, ribbon_action, ribbon_bar, ribbon_divider, ribbon_group, ribbon_toggle,
+    ribbon_toggle_enabled, theme, Button, ButtonVariant, ControlSize, IconButton, MenuButton,
+    TextInput,
 };
 
 const DEFAULT_ASPECT: f32 = 16.0 / 9.0;
@@ -2235,6 +2236,7 @@ impl SlidesView {
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 7))
             .show(ui, |ui| {
+                let compact = ui.available_width() < 640.0;
                 ui.horizontal(|ui| {
                     if IconButton::new(Icon::ChevronLeft, "上一页")
                         .enabled(self.current > 0)
@@ -2363,35 +2365,52 @@ impl SlidesView {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if Button::new("复制本页文本")
-                            .icon(Icon::Copy)
-                            .size(ControlSize::Small)
-                            .show(ui)
-                            .clicked()
-                        {
+                        let copy = if compact {
+                            IconButton::new(Icon::Copy, "复制本页文本")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                        } else {
+                            Button::new("复制本页文本")
+                                .icon(Icon::Copy)
+                                .size(ControlSize::Small)
+                                .show(ui)
+                        };
+                        if copy.clicked() {
                             if let Some(slide) = self.presentation.slide(self.current) {
                                 ui.ctx().copy_text(slide.plain_text());
                             }
                         }
                         ui.add_space(4.0);
-                        if Button::new("演讲者备注")
-                            .icon(Icon::FileText)
-                            .size(ControlSize::Small)
-                            .selected(self.notes_open)
-                            .show(ui)
-                            .clicked()
-                        {
+                        let notes = if compact {
+                            IconButton::new(Icon::FileText, "演讲者备注")
+                                .size(ControlSize::Small)
+                                .selected(self.notes_open)
+                                .show(ui)
+                        } else {
+                            Button::new("演讲者备注")
+                                .icon(Icon::FileText)
+                                .size(ControlSize::Small)
+                                .selected(self.notes_open)
+                                .show(ui)
+                        };
+                        if notes.clicked() {
                             let open = !self.notes_open;
                             self.set_notes_open(open);
                         }
                         ui.add_space(4.0);
-                        if Button::new("批注")
-                            .icon(Icon::List)
-                            .size(ControlSize::Small)
-                            .selected(self.comments_open)
-                            .show(ui)
-                            .clicked()
-                        {
+                        let comments = if compact {
+                            IconButton::new(Icon::List, "批注")
+                                .size(ControlSize::Small)
+                                .selected(self.comments_open)
+                                .show(ui)
+                        } else {
+                            Button::new("批注")
+                                .icon(Icon::List)
+                                .size(ControlSize::Small)
+                                .selected(self.comments_open)
+                                .show(ui)
+                        };
+                        if comments.clicked() {
                             self.comments_open = !self.comments_open;
                         }
                     });
@@ -3372,288 +3391,194 @@ impl SlidesView {
             _ => (0, 0),
         };
 
-        egui::Frame::new()
-            .fill(theme.palette.bg_base)
-            .inner_margin(egui::Margin::symmetric(10, 5))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ribbon_group(ui, "历史", |ui| {
-                        if ribbon_action(ui, Icon::Undo, "撤销", self.presentation.can_undo()) {
-                            if let Err(error) = self.presentation.undo() {
-                                self.error = Some(error.to_string());
-                            }
-                            invalidate = true;
-                        }
-                        if ribbon_action(ui, Icon::Redo, "恢复", self.presentation.can_redo()) {
-                            if let Err(error) = self.presentation.redo() {
-                                self.error = Some(error.to_string());
-                            }
-                            invalidate = true;
-                        }
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "幻灯片", |ui| {
-                        if ribbon_action(ui, Icon::Plus, "新建幻灯片", true) {
-                            insert_slide = true;
-                        }
-                        if ribbon_action(ui, Icon::Copy, "复制幻灯片", true) {
-                            duplicate_slide = true;
-                        }
-                        if ribbon_action(
-                            ui,
-                            Icon::Trash,
-                            "删除幻灯片",
-                            self.presentation.slide_count() > 1,
-                        ) {
-                            delete_slide = true;
-                        }
-                        MenuButton::new("幻灯片设置")
-                            .icon(Icon::Palette)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for layout in &layouts {
-                                    if menu_item(ui, &layout.name, None, None, false).clicked() {
-                                        layout_choice = Some(layout.part_path.clone());
-                                    }
-                                }
-                                ui.separator();
-                                if menu_item(ui, "默认背景", None, None, false).clicked() {
-                                    background_choice = Some(None);
-                                }
-                                for (label, color) in [
-                                    ("强调色", fill_hex(theme.palette.accent)),
-                                    ("浅强调", fill_hex(theme.palette.accent_tint)),
-                                    ("深色", fill_hex(theme.palette.label_primary)),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        background_choice = Some(Some(color));
-                                    }
-                                }
-                            });
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "工具", |ui| {
-                        if ribbon_toggle(ui, Icon::Pointer, "选择", self.tool == Tool::Select) {
-                            self.tool = Tool::Select;
-                            self.drag = None;
-                        }
-                        if ribbon_toggle(ui, Icon::TextBox, "文本框", self.tool == Tool::Text) {
-                            self.tool = Tool::Text;
-                            self.drag = None;
-                        }
-                        if ribbon_action(ui, Icon::File, "插入图片", self.image_picker.is_some())
-                        {
-                            insert_image = true;
-                        }
-                        MenuButton::new("形状")
-                            .icon(Icon::Square)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, geometry) in [
-                                    ("矩形", "rect"),
-                                    ("圆角矩形", "roundRect"),
-                                    ("椭圆", "ellipse"),
-                                    ("三角形", "triangle"),
-                                    ("菱形", "diamond"),
-                                    ("五角星", "star5"),
-                                    ("右箭头", "rightArrow"),
-                                    ("燕尾形", "chevron"),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        self.tool = Tool::Shape(geometry);
-                                        self.drag = None;
-                                    }
-                                }
-                            });
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "字体", |ui| {
-                        let enabled = face.is_some();
-                        if ribbon_toggle(ui, Icon::Bold, "加粗", bold) && enabled {
-                            if let Some(face) = &face {
-                                let patch = betteroffice_pptx::TextStylePatch {
-                                    bold: Some(!bold),
-                                    ..Default::default()
-                                };
-                                if let Err(error) = self.presentation.format_story(&face.id, &patch)
-                                {
-                                    self.error = Some(error.to_string());
-                                }
-                                invalidate = true;
+        ribbon_bar(ui, |ui| {
+            ribbon_group(ui, "历史", |ui| {
+                if ribbon_action(ui, Icon::Undo, "撤销", self.presentation.can_undo()) {
+                    if let Err(error) = self.presentation.undo() {
+                        self.error = Some(error.to_string());
+                    }
+                    invalidate = true;
+                }
+                if ribbon_action(ui, Icon::Redo, "恢复", self.presentation.can_redo()) {
+                    if let Err(error) = self.presentation.redo() {
+                        self.error = Some(error.to_string());
+                    }
+                    invalidate = true;
+                }
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "幻灯片", |ui| {
+                if ribbon_action(ui, Icon::Plus, "新建幻灯片", true) {
+                    insert_slide = true;
+                }
+                if ribbon_action(ui, Icon::Copy, "复制幻灯片", true) {
+                    duplicate_slide = true;
+                }
+                if ribbon_action(
+                    ui,
+                    Icon::Trash,
+                    "删除幻灯片",
+                    self.presentation.slide_count() > 1,
+                ) {
+                    delete_slide = true;
+                }
+                MenuButton::new("幻灯片设置")
+                    .icon(Icon::Palette)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for layout in &layouts {
+                            if menu_item(ui, &layout.name, None, None, false).clicked() {
+                                layout_choice = Some(layout.part_path.clone());
                             }
                         }
-                        if ribbon_toggle(ui, Icon::Italic, "倾斜", italic) && enabled {
-                            if let Some(face) = &face {
-                                let patch = betteroffice_pptx::TextStylePatch {
-                                    italic: Some(!italic),
-                                    ..Default::default()
-                                };
-                                if let Err(error) = self.presentation.format_story(&face.id, &patch)
-                                {
-                                    self.error = Some(error.to_string());
-                                }
-                                invalidate = true;
-                            }
+                        ui.separator();
+                        if menu_item(ui, "默认背景", None, None, false).clicked() {
+                            background_choice = Some(None);
                         }
-                        if ribbon_toggle(ui, Icon::Underline, "下划线", underline) && enabled {
-                            if let Some(face) = &face {
-                                let patch = betteroffice_pptx::TextStylePatch {
-                                    underline: Some(if underline { "none" } else { "sng" }.into()),
-                                    ..Default::default()
-                                };
-                                if let Err(error) = self.presentation.format_story(&face.id, &patch)
-                                {
-                                    self.error = Some(error.to_string());
-                                }
-                                invalidate = true;
-                            }
-                        }
-                        if ribbon_toggle(ui, Icon::Minus, "删除线", strike) && enabled {
-                            if let Some(face) = &face {
-                                let patch = betteroffice_pptx::TextStylePatch {
-                                    strike: Some(
-                                        if strike { "noStrike" } else { "sngStrike" }.to_owned(),
-                                    ),
-                                    ..Default::default()
-                                };
-                                if let Err(error) = self.presentation.format_story(&face.id, &patch)
-                                {
-                                    self.error = Some(error.to_string());
-                                }
-                                invalidate = true;
-                            }
-                        }
-                        if ribbon_action(ui, Icon::Minus, "减小字号", enabled) {
-                            if let Some(face) = &face {
-                                let patch = betteroffice_pptx::TextStylePatch {
-                                    font_size_pt: Some((size - 2.0).max(6.0)),
-                                    ..Default::default()
-                                };
-                                if let Err(error) = self.presentation.format_story(&face.id, &patch)
-                                {
-                                    self.error = Some(error.to_string());
-                                }
-                                invalidate = true;
-                            }
-                        }
-                        let _ = ui.label(
-                            RichText::new(format!("{size:.0}"))
-                                .font(theme.small_font())
-                                .color(theme.palette.label_secondary),
-                        );
-                        if ribbon_action(ui, Icon::Plus, "增大字号", enabled) {
-                            if let Some(face) = &face {
-                                let patch = betteroffice_pptx::TextStylePatch {
-                                    font_size_pt: Some(size + 2.0),
-                                    ..Default::default()
-                                };
-                                if let Err(error) = self.presentation.format_story(&face.id, &patch)
-                                {
-                                    self.error = Some(error.to_string());
-                                }
-                                invalidate = true;
-                            }
-                        }
-                        MenuButton::new("字号预设")
-                            .icon(Icon::TextBox)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for preset in [
-                                    10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0,
-                                    40.0, 48.0, 54.0, 60.0, 72.0,
-                                ] {
-                                    if menu_item(
-                                        ui,
-                                        &format!("{preset:.0} pt"),
-                                        None,
-                                        None,
-                                        !enabled,
-                                    )
-                                    .clicked()
-                                        && enabled
-                                    {
-                                        if let Some(face) = &face {
-                                            let patch = betteroffice_pptx::TextStylePatch {
-                                                font_size_pt: Some(preset),
-                                                ..Default::default()
-                                            };
-                                            if let Err(error) =
-                                                self.presentation.format_story(&face.id, &patch)
-                                            {
-                                                self.error = Some(error.to_string());
-                                            }
-                                            invalidate = true;
-                                        }
-                                    }
-                                }
-                            });
-                        MenuButton::new("文字颜色")
-                            .icon(Icon::Palette)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, color) in [
-                                    ("主要文字", fill_hex(theme.palette.label_primary)),
-                                    ("强调色", fill_hex(theme.palette.accent)),
-                                    ("危险色", fill_hex(theme.palette.danger)),
-                                    ("白色", "#ffffff".to_owned()),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        if let Some(face) = &face {
-                                            let patch = betteroffice_pptx::TextStylePatch {
-                                                color: Some(color),
-                                                ..Default::default()
-                                            };
-                                            if let Err(error) =
-                                                self.presentation.format_story(&face.id, &patch)
-                                            {
-                                                self.error = Some(error.to_string());
-                                            }
-                                            invalidate = true;
-                                        }
-                                    }
-                                }
-                            });
-                        MenuButton::new("文字位置")
-                            .icon(Icon::MoreHorizontal)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, value) in
-                                    [("正常", 0.0), ("上标", 30.0), ("下标", -25.0)]
-                                {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        if let Some(face) = &face {
-                                            let patch = betteroffice_pptx::TextStylePatch {
-                                                baseline_pct: Some(value),
-                                                ..Default::default()
-                                            };
-                                            if let Err(error) =
-                                                self.presentation.format_story(&face.id, &patch)
-                                            {
-                                                self.error = Some(error.to_string());
-                                            }
-                                            invalidate = true;
-                                        }
-                                    }
-                                }
-                            });
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "文本", |ui| {
-                        let enabled = face.is_some();
-                        for (icon, label, value) in [
-                            (Icon::AlignLeft, "左对齐", "l"),
-                            (Icon::AlignCenter, "居中", "ctr"),
-                            (Icon::AlignRight, "右对齐", "r"),
+                        for (label, color) in [
+                            ("强调色", fill_hex(theme.palette.accent)),
+                            ("浅强调", fill_hex(theme.palette.accent_tint)),
+                            ("深色", fill_hex(theme.palette.label_primary)),
                         ] {
-                            let selected = alignment.as_deref() == Some(value);
-                            if ribbon_toggle(ui, icon, label, selected) && enabled {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                background_choice = Some(Some(color));
+                            }
+                        }
+                    });
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "工具", |ui| {
+                if ribbon_toggle(ui, Icon::Pointer, "选择", self.tool == Tool::Select) {
+                    self.tool = Tool::Select;
+                    self.drag = None;
+                }
+                if ribbon_toggle(ui, Icon::TextBox, "文本框", self.tool == Tool::Text) {
+                    self.tool = Tool::Text;
+                    self.drag = None;
+                }
+                if ribbon_action(ui, Icon::Image, "插入图片", self.image_picker.is_some()) {
+                    insert_image = true;
+                }
+                MenuButton::new("形状")
+                    .icon(Icon::Square)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, geometry) in [
+                            ("矩形", "rect"),
+                            ("圆角矩形", "roundRect"),
+                            ("椭圆", "ellipse"),
+                            ("三角形", "triangle"),
+                            ("菱形", "diamond"),
+                            ("五角星", "star5"),
+                            ("右箭头", "rightArrow"),
+                            ("燕尾形", "chevron"),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                self.tool = Tool::Shape(geometry);
+                                self.drag = None;
+                            }
+                        }
+                    });
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "字体", |ui| {
+                let enabled = face.is_some();
+                if ribbon_toggle_enabled(ui, Icon::Bold, "加粗", bold, enabled) {
+                    if let Some(face) = &face {
+                        let patch = betteroffice_pptx::TextStylePatch {
+                            bold: Some(!bold),
+                            ..Default::default()
+                        };
+                        if let Err(error) = self.presentation.format_story(&face.id, &patch) {
+                            self.error = Some(error.to_string());
+                        }
+                        invalidate = true;
+                    }
+                }
+                if ribbon_toggle_enabled(ui, Icon::Italic, "倾斜", italic, enabled) {
+                    if let Some(face) = &face {
+                        let patch = betteroffice_pptx::TextStylePatch {
+                            italic: Some(!italic),
+                            ..Default::default()
+                        };
+                        if let Err(error) = self.presentation.format_story(&face.id, &patch) {
+                            self.error = Some(error.to_string());
+                        }
+                        invalidate = true;
+                    }
+                }
+                if ribbon_toggle_enabled(ui, Icon::Underline, "下划线", underline, enabled) {
+                    if let Some(face) = &face {
+                        let patch = betteroffice_pptx::TextStylePatch {
+                            underline: Some(if underline { "none" } else { "sng" }.into()),
+                            ..Default::default()
+                        };
+                        if let Err(error) = self.presentation.format_story(&face.id, &patch) {
+                            self.error = Some(error.to_string());
+                        }
+                        invalidate = true;
+                    }
+                }
+                if ribbon_toggle_enabled(ui, Icon::Strikethrough, "删除线", strike, enabled) {
+                    if let Some(face) = &face {
+                        let patch = betteroffice_pptx::TextStylePatch {
+                            strike: Some(if strike { "noStrike" } else { "sngStrike" }.to_owned()),
+                            ..Default::default()
+                        };
+                        if let Err(error) = self.presentation.format_story(&face.id, &patch) {
+                            self.error = Some(error.to_string());
+                        }
+                        invalidate = true;
+                    }
+                }
+                if ribbon_action(ui, Icon::Minus, "减小字号", enabled) {
+                    if let Some(face) = &face {
+                        let patch = betteroffice_pptx::TextStylePatch {
+                            font_size_pt: Some((size - 2.0).max(6.0)),
+                            ..Default::default()
+                        };
+                        if let Err(error) = self.presentation.format_story(&face.id, &patch) {
+                            self.error = Some(error.to_string());
+                        }
+                        invalidate = true;
+                    }
+                }
+                let _ = ui.label(
+                    RichText::new(format!("{size:.0}"))
+                        .font(theme.small_font())
+                        .color(theme.palette.label_secondary),
+                );
+                if ribbon_action(ui, Icon::Plus, "增大字号", enabled) {
+                    if let Some(face) = &face {
+                        let patch = betteroffice_pptx::TextStylePatch {
+                            font_size_pt: Some(size + 2.0),
+                            ..Default::default()
+                        };
+                        if let Err(error) = self.presentation.format_story(&face.id, &patch) {
+                            self.error = Some(error.to_string());
+                        }
+                        invalidate = true;
+                    }
+                }
+                MenuButton::new("字号预设")
+                    .icon(Icon::TextBox)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for preset in [
+                            10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 48.0,
+                            54.0, 60.0, 72.0,
+                        ] {
+                            if menu_item(ui, &format!("{preset:.0} pt"), None, None, !enabled)
+                                .clicked()
+                                && enabled
+                            {
                                 if let Some(face) = &face {
+                                    let patch = betteroffice_pptx::TextStylePatch {
+                                        font_size_pt: Some(preset),
+                                        ..Default::default()
+                                    };
                                     if let Err(error) =
-                                        self.presentation.align_story(&face.id, value)
+                                        self.presentation.format_story(&face.id, &patch)
                                     {
                                         self.error = Some(error.to_string());
                                     }
@@ -3661,179 +3586,240 @@ impl SlidesView {
                                 }
                             }
                         }
-                        if ribbon_toggle(ui, Icon::List, "项目符号", bullets) && enabled {
-                            if let Some(face) = &face {
+                    });
+                MenuButton::new("文字颜色")
+                    .icon(Icon::FontColor)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, color) in [
+                            ("主要文字", fill_hex(theme.palette.label_primary)),
+                            ("强调色", fill_hex(theme.palette.accent)),
+                            ("危险色", fill_hex(theme.palette.danger)),
+                            ("白色", "#ffffff".to_owned()),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                if let Some(face) = &face {
+                                    let patch = betteroffice_pptx::TextStylePatch {
+                                        color: Some(color),
+                                        ..Default::default()
+                                    };
+                                    if let Err(error) =
+                                        self.presentation.format_story(&face.id, &patch)
+                                    {
+                                        self.error = Some(error.to_string());
+                                    }
+                                    invalidate = true;
+                                }
+                            }
+                        }
+                    });
+                MenuButton::new("文字位置")
+                    .icon(Icon::MoreHorizontal)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, value) in [("正常", 0.0), ("上标", 30.0), ("下标", -25.0)]
+                        {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                if let Some(face) = &face {
+                                    let patch = betteroffice_pptx::TextStylePatch {
+                                        baseline_pct: Some(value),
+                                        ..Default::default()
+                                    };
+                                    if let Err(error) =
+                                        self.presentation.format_story(&face.id, &patch)
+                                    {
+                                        self.error = Some(error.to_string());
+                                    }
+                                    invalidate = true;
+                                }
+                            }
+                        }
+                    });
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "文本", |ui| {
+                let enabled = face.is_some();
+                for (icon, label, value) in [
+                    (Icon::AlignLeft, "左对齐", "l"),
+                    (Icon::AlignCenter, "居中", "ctr"),
+                    (Icon::AlignRight, "右对齐", "r"),
+                ] {
+                    let selected = alignment.as_deref() == Some(value);
+                    if ribbon_toggle(ui, icon, label, selected) && enabled {
+                        if let Some(face) = &face {
+                            if let Err(error) = self.presentation.align_story(&face.id, value) {
+                                self.error = Some(error.to_string());
+                            }
+                            invalidate = true;
+                        }
+                    }
+                }
+                if ribbon_toggle(ui, Icon::List, "项目符号", bullets) && enabled {
+                    if let Some(face) = &face {
+                        if let Err(error) = self.presentation.set_story_bullets(&face.id, !bullets)
+                        {
+                            self.error = Some(error.to_string());
+                        }
+                        invalidate = true;
+                    }
+                }
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "表格", |ui| {
+                let enabled = table_dims.is_some();
+                MenuButton::new("表格行列")
+                    .icon(Icon::Grid)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        let rows = table_dims.map_or(0, |(rows, _)| rows);
+                        let columns = table_dims.map_or(0, |(_, columns)| columns);
+                        for (label, action, allowed) in [
+                            ("上方插入行", TableAction::InsertRowBefore, enabled),
+                            ("下方插入行", TableAction::InsertRowAfter, enabled),
+                            ("删除行", TableAction::DeleteRow, enabled && rows > 1),
+                            ("左侧插入列", TableAction::InsertColumnBefore, enabled),
+                            ("右侧插入列", TableAction::InsertColumnAfter, enabled),
+                            (
+                                "左侧插入同宽列",
+                                TableAction::InsertColumnBeforeCopy,
+                                enabled,
+                            ),
+                            (
+                                "右侧插入同宽列",
+                                TableAction::InsertColumnAfterCopy,
+                                enabled,
+                            ),
+                            ("删除列", TableAction::DeleteColumn, enabled && columns > 1),
+                        ] {
+                            if menu_item(ui, label, None, None, !allowed).clicked() && allowed {
+                                table_action = Some(action);
+                            }
+                        }
+                    });
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "形状", |ui| {
+                MenuButton::new("填充颜色")
+                    .icon(Icon::Palette)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        if menu_item(ui, "无填充", None, None, false).clicked() {
+                            fill_choice = Some(None);
+                        }
+                        for (label, color) in [
+                            ("强调色", fill_hex(theme.palette.accent)),
+                            ("浅强调", fill_hex(theme.palette.accent_tint)),
+                            ("白色", "#ffffff".to_owned()),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                fill_choice = Some(Some(color));
+                            }
+                        }
+                    });
+                MenuButton::new("边框颜色")
+                    .icon(Icon::Square)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        if menu_item(ui, "无边框", None, None, false).clicked() {
+                            stroke_choice = Some(None);
+                        }
+                        for (label, color) in [
+                            ("主题描边", fill_hex(theme.palette.label_secondary)),
+                            ("强调色", fill_hex(theme.palette.accent)),
+                            ("危险色", fill_hex(theme.palette.danger)),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                stroke_choice = Some(Some((color, current_stroke_width)));
+                            }
+                        }
+                    });
+                MenuButton::new("边框粗细")
+                    .icon(Icon::MoreHorizontal)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, width) in [("1 磅", 1.0), ("2 磅", 2.0)] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                stroke_choice = Some(Some((current_stroke_color.clone(), width)));
+                            }
+                        }
+                    });
+                MenuButton::new("排列")
+                    .icon(Icon::MoreHorizontal)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        if menu_item(ui, "置于顶层", None, None, false).clicked() {
+                            arrange = Some(true);
+                        }
+                        if menu_item(ui, "置于底层", None, None, false).clicked() {
+                            arrange = Some(false);
+                        }
+                        ui.separator();
+                        if menu_item(ui, "上移一层", None, None, false).clicked() {
+                            arrange_step = Some(true);
+                        }
+                        if menu_item(ui, "下移一层", None, None, false).clicked() {
+                            arrange_step = Some(false);
+                        }
+                        ui.separator();
+                        if menu_item(ui, "复制图形", None, None, false).clicked() {
+                            if let Some(shape_id) = shape_id.clone() {
+                                self.copied = self.presentation.shape_copy(self.current, &shape_id);
+                            }
+                        }
+                        if menu_item(ui, "粘贴图形", None, None, !self.copied.is_some()).clicked()
+                        {
+                            if let Some(clip) = self.copied.clone() {
+                                match self.presentation.paste_shape(
+                                    self.current,
+                                    &clip,
+                                    (24.0, 24.0),
+                                ) {
+                                    Ok(shape_id) => self.selected = Some(shape_id),
+                                    Err(error) => self.error = Some(error.to_string()),
+                                }
+                                invalidate = true;
+                            }
+                        }
+                        if menu_item(ui, "删除图形", None, None, false).clicked() {
+                            if let Some(shape_id) = shape_id.clone() {
                                 if let Err(error) =
-                                    self.presentation.set_story_bullets(&face.id, !bullets)
+                                    self.presentation.remove_shape(self.current, &shape_id)
                                 {
                                     self.error = Some(error.to_string());
                                 }
                                 invalidate = true;
                             }
                         }
+                        ui.separator();
+                        if adjustment_presets.is_empty() {
+                            menu_item(ui, "形状无可调参数", None, None, true);
+                        } else {
+                            for (label, adjustments) in &adjustment_presets {
+                                if menu_item(ui, label, None, None, false).clicked() {
+                                    adjustment_choice = Some(adjustments.clone());
+                                }
+                            }
+                        }
                     });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "表格", |ui| {
-                        let enabled = table_dims.is_some();
-                        MenuButton::new("表格行列")
-                            .icon(Icon::Grid)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                let rows = table_dims.map_or(0, |(rows, _)| rows);
-                                let columns = table_dims.map_or(0, |(_, columns)| columns);
-                                for (label, action, allowed) in [
-                                    ("上方插入行", TableAction::InsertRowBefore, enabled),
-                                    ("下方插入行", TableAction::InsertRowAfter, enabled),
-                                    ("删除行", TableAction::DeleteRow, enabled && rows > 1),
-                                    ("左侧插入列", TableAction::InsertColumnBefore, enabled),
-                                    ("右侧插入列", TableAction::InsertColumnAfter, enabled),
-                                    (
-                                        "左侧插入同宽列",
-                                        TableAction::InsertColumnBeforeCopy,
-                                        enabled,
-                                    ),
-                                    (
-                                        "右侧插入同宽列",
-                                        TableAction::InsertColumnAfterCopy,
-                                        enabled,
-                                    ),
-                                    ("删除列", TableAction::DeleteColumn, enabled && columns > 1),
-                                ] {
-                                    if menu_item(ui, label, None, None, !allowed).clicked()
-                                        && allowed
-                                    {
-                                        table_action = Some(action);
-                                    }
-                                }
-                            });
+                MenuButton::new("对齐幻灯片")
+                    .icon(Icon::AlignCenter)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, value) in [
+                            ("左对齐", ShapeAlignment::Left),
+                            ("水平居中", ShapeAlignment::HorizontalCenter),
+                            ("右对齐", ShapeAlignment::Right),
+                            ("顶部对齐", ShapeAlignment::Top),
+                            ("垂直居中", ShapeAlignment::VerticalCenter),
+                            ("底部对齐", ShapeAlignment::Bottom),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                align_shape = Some(value);
+                            }
+                        }
                     });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "形状", |ui| {
-                        MenuButton::new("填充颜色")
-                            .icon(Icon::Palette)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                if menu_item(ui, "无填充", None, None, false).clicked() {
-                                    fill_choice = Some(None);
-                                }
-                                for (label, color) in [
-                                    ("强调色", fill_hex(theme.palette.accent)),
-                                    ("浅强调", fill_hex(theme.palette.accent_tint)),
-                                    ("白色", "#ffffff".to_owned()),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        fill_choice = Some(Some(color));
-                                    }
-                                }
-                            });
-                        MenuButton::new("边框颜色")
-                            .icon(Icon::Square)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                if menu_item(ui, "无边框", None, None, false).clicked() {
-                                    stroke_choice = Some(None);
-                                }
-                                for (label, color) in [
-                                    ("主题描边", fill_hex(theme.palette.label_secondary)),
-                                    ("强调色", fill_hex(theme.palette.accent)),
-                                    ("危险色", fill_hex(theme.palette.danger)),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        stroke_choice = Some(Some((color, current_stroke_width)));
-                                    }
-                                }
-                            });
-                        MenuButton::new("边框粗细")
-                            .icon(Icon::MoreHorizontal)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, width) in [("1 磅", 1.0), ("2 磅", 2.0)] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        stroke_choice =
-                                            Some(Some((current_stroke_color.clone(), width)));
-                                    }
-                                }
-                            });
-                        MenuButton::new("排列")
-                            .icon(Icon::MoreHorizontal)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                if menu_item(ui, "置于顶层", None, None, false).clicked() {
-                                    arrange = Some(true);
-                                }
-                                if menu_item(ui, "置于底层", None, None, false).clicked() {
-                                    arrange = Some(false);
-                                }
-                                ui.separator();
-                                if menu_item(ui, "上移一层", None, None, false).clicked() {
-                                    arrange_step = Some(true);
-                                }
-                                if menu_item(ui, "下移一层", None, None, false).clicked() {
-                                    arrange_step = Some(false);
-                                }
-                                ui.separator();
-                                if menu_item(ui, "复制图形", None, None, false).clicked() {
-                                    if let Some(shape_id) = shape_id.clone() {
-                                        self.copied =
-                                            self.presentation.shape_copy(self.current, &shape_id);
-                                    }
-                                }
-                                if menu_item(ui, "粘贴图形", None, None, !self.copied.is_some())
-                                    .clicked()
-                                {
-                                    if let Some(clip) = self.copied.clone() {
-                                        match self.presentation.paste_shape(
-                                            self.current,
-                                            &clip,
-                                            (24.0, 24.0),
-                                        ) {
-                                            Ok(shape_id) => self.selected = Some(shape_id),
-                                            Err(error) => self.error = Some(error.to_string()),
-                                        }
-                                        invalidate = true;
-                                    }
-                                }
-                                if menu_item(ui, "删除图形", None, None, false).clicked() {
-                                    if let Some(shape_id) = shape_id.clone() {
-                                        if let Err(error) =
-                                            self.presentation.remove_shape(self.current, &shape_id)
-                                        {
-                                            self.error = Some(error.to_string());
-                                        }
-                                        invalidate = true;
-                                    }
-                                }
-                                ui.separator();
-                                if adjustment_presets.is_empty() {
-                                    menu_item(ui, "形状无可调参数", None, None, true);
-                                } else {
-                                    for (label, adjustments) in &adjustment_presets {
-                                        if menu_item(ui, label, None, None, false).clicked() {
-                                            adjustment_choice = Some(adjustments.clone());
-                                        }
-                                    }
-                                }
-                            });
-                        MenuButton::new("对齐幻灯片")
-                            .icon(Icon::AlignCenter)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, value) in [
-                                    ("左对齐", ShapeAlignment::Left),
-                                    ("水平居中", ShapeAlignment::HorizontalCenter),
-                                    ("右对齐", ShapeAlignment::Right),
-                                    ("顶部对齐", ShapeAlignment::Top),
-                                    ("垂直居中", ShapeAlignment::VerticalCenter),
-                                    ("底部对齐", ShapeAlignment::Bottom),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        align_shape = Some(value);
-                                    }
-                                }
-                            });
-                    });
-                });
             });
+        });
 
         if let (Some(shape_id), Some(action), Some((rows, columns))) =
             (&shape_id, table_action, table_dims)
@@ -4111,7 +4097,7 @@ impl SlidesView {
                             ..Default::default()
                         });
                     }
-                    if IconButton::new(Icon::Minus, "删除线")
+                    if IconButton::new(Icon::Strikethrough, "删除线")
                         .size(ControlSize::Small)
                         .show(ui)
                         .clicked()

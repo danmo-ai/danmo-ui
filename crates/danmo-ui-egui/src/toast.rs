@@ -152,7 +152,9 @@ impl ToastHost {
                         enter.min(exit)
                     };
                     ui.set_opacity(opacity);
-                    ui.add_space(8.0);
+                    // Six points of vertical settling make entrance, expiry and
+                    // stack movement feel connected without drawing attention.
+                    ui.add_space(8.0 + (1.0 - opacity) * 6.0);
                     let response = egui::Frame::new()
                         .fill(theme.palette.bg_base)
                         .stroke(egui::Stroke::new(1.0, theme.palette.elevation_ring))

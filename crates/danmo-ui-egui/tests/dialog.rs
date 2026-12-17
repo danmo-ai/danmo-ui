@@ -57,3 +57,70 @@ fn dialog_traps_tab_focus_and_restores_it_on_close() {
         "closing the dialog restores the previous focus"
     );
 }
+
+#[test]
+fn dialog_exit_transition_finishes_before_focus_returns() {
+    let mut installed = false;
+    let mut harness = Harness::builder()
+        .with_size([720.0, 520.0])
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            move |ui, state: &mut State| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                let _ = danmo_ui_egui::Button::new("背景按钮").show(ui);
+                let ctx = ui.ctx().clone();
+                danmo_ui_egui::Dialog::new("exit-dialog", "设置").show(
+                    &ctx,
+                    &mut state.open,
+                    |ui| {
+                        let _ = danmo_ui_egui::Button::new("确认").show(ui);
+                    },
+                );
+            },
+            State { open: true },
+        );
+    harness.run_steps(20);
+    assert!(harness.query_by_label("确认").is_some());
+
+    harness.key_press(Key::Escape);
+    harness.step();
+    assert!(
+        harness.query_by_label("确认").is_some(),
+        "the dialog remains visible during its exit transition"
+    );
+    harness.run_steps(20);
+    assert!(harness.query_by_label("确认").is_none());
+}
+
+#[test]
+fn dialog_reduce_motion_skips_exit_transition() {
+    let mut installed = false;
+    let mut harness = Harness::builder()
+        .with_size([720.0, 520.0])
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            move |ui, state: &mut State| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                danmo_ui_egui::set_reduce_motion(ui.ctx(), true);
+                let ctx = ui.ctx().clone();
+                danmo_ui_egui::Dialog::new("reduced-dialog", "设置").show(
+                    &ctx,
+                    &mut state.open,
+                    |ui| {
+                        let _ = danmo_ui_egui::Button::new("确认").show(ui);
+                    },
+                );
+            },
+            State { open: true },
+        );
+    harness.run_steps(2);
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("确认").is_none());
+}

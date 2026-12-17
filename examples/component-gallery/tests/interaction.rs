@@ -108,6 +108,21 @@ fn command_palette_selects_theme_preset() {
 }
 
 #[test]
+fn theme_preview_supports_keyboard_selection() {
+    let (mut harness, app) = harness();
+    harness.run_steps(3);
+
+    harness.get_by_label("浅色主题预览").focus();
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+
+    assert_eq!(
+        app.borrow().as_ref().unwrap().theme_mode(),
+        danmo_ui::ThemeMode::Light
+    );
+}
+
+#[test]
 fn shell_menu_opens_and_selects() {
     let (mut harness, _app) = harness();
     harness.step();

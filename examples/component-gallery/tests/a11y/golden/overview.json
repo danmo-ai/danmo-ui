@@ -52,3 +52,5 @@
 {"role":"Label","label":"","value":"UI、Agent 与产品业务通过明确接口衔接，不共享隐式文件协议。","selected":false}
 {"role":"TextRun","label":"","value":"UI、Agent 与产品业务通过明确接口衔接，不共","selected":false}
 {"role":"TextRun","label":"","value":"享隐式文件协议。","selected":false}
+{"role":"RadioButton","label":"深色主题预览","value":"","selected":false}
+{"role":"RadioButton","label":"浅色主题预览","value":"","selected":false}

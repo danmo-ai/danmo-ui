@@ -79,7 +79,11 @@ impl<'a> Dialog<'a> {
                 data.insert_temp(was_open_key, true);
             });
         }
-        if !*open {
+        let theme = theme(ctx);
+        // Keep rendering while the close transition settles. Focus returns only
+        // after the modal has actually left the screen.
+        let fade = motion::ease_bool(ctx, fade_id, *open, theme.motion.control);
+        if !*open && fade <= 0.0 {
             if was_open {
                 let previous = ctx
                     .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
@@ -92,13 +96,8 @@ impl<'a> Dialog<'a> {
                     data.insert_temp(previous_focus_key, None::<Id>);
                 });
             }
-            // Forget the last fade so the next opening starts from zero.
-            motion::forget(ctx, fade_id);
             return None;
         }
-        let theme = theme(ctx);
-        // The dialog and its scrim ease in together.
-        let fade = motion::appear(ctx, fade_id, theme.motion.control);
         // The reference dialog: layer-01, 12 pt corners, overlay elevation, 16 in.
         let frame = egui::Frame::new()
             .fill(theme.palette.bg_base)
@@ -117,6 +116,9 @@ impl<'a> Dialog<'a> {
             .frame(frame);
         let response = modal.show(ctx, |ui| {
             ui.set_opacity(fade);
+            if !*open {
+                ui.disable();
+            }
             ui.set_width(self.width.unwrap_or_else(|| self.size.width()));
             ui.horizontal(|ui| {
                 ui.label(
@@ -167,8 +169,8 @@ impl<'a> Dialog<'a> {
             inner
         });
 
-        let escaped = ctx.input(|i| i.key_pressed(Key::Escape));
-        let backdrop = self.close_on_backdrop && response.backdrop_response.clicked();
+        let escaped = *open && ctx.input(|i| i.key_pressed(Key::Escape));
+        let backdrop = *open && self.close_on_backdrop && response.backdrop_response.clicked();
         if close_clicked || escaped || backdrop {
             *open = false;
         }
@@ -186,12 +188,9 @@ pub fn confirm(
     confirm_label: &str,
     danger: bool,
 ) -> bool {
-    if !*open {
-        return false;
-    }
     let theme = theme(ctx);
     let mut confirmed = false;
-    let mut is_open = true;
+    let mut is_open = *open;
     let mut close_requested = false;
     let mut dialog = Dialog::new(id_salt, title).width(380.0);
     if danger {
@@ -223,7 +222,8 @@ pub fn confirm(
         });
     });
     if close_requested || confirmed {
-        *open = false;
+        is_open = false;
     }
+    *open = is_open;
     confirmed
 }

@@ -65,6 +65,21 @@ fn search_reports_hits() {
 }
 
 #[test]
+fn inspector_can_be_hidden_and_restored() {
+    let (mut harness, _app) = harness();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("能力与写回策略").is_some());
+
+    harness.get_by_label("切换检查器").click();
+    harness.run_steps(30);
+    assert!(harness.query_by_label("能力与写回策略").is_none());
+
+    harness.get_by_label("切换检查器").click();
+    harness.run_steps(30);
+    assert!(harness.query_by_label("能力与写回策略").is_some());
+}
+
+#[test]
 fn sheet_tabs_switch_worksheets() {
     let (mut harness, app) = harness();
     harness.step();

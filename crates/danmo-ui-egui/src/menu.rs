@@ -38,6 +38,7 @@ pub struct MenuButton<'a> {
     width: f32,
     icon_only: bool,
     tooltip_above: bool,
+    enabled: bool,
 }
 
 impl<'a> MenuButton<'a> {
@@ -48,6 +49,7 @@ impl<'a> MenuButton<'a> {
             width: MENU_MIN_W,
             icon_only: false,
             tooltip_above: false,
+            enabled: true,
         }
     }
 
@@ -73,10 +75,17 @@ impl<'a> MenuButton<'a> {
         self
     }
 
+    /// Disable the trigger without changing its geometry.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Response {
         let response = if self.icon_only {
             let mut button = IconButton::new(self.icon.unwrap_or(Icon::MoreHorizontal), self.label)
-                .size(ControlSize::Medium);
+                .size(ControlSize::Medium)
+                .enabled(self.enabled);
             if self.tooltip_above {
                 button = button.tooltip_above();
             }
@@ -84,7 +93,8 @@ impl<'a> MenuButton<'a> {
         } else {
             let mut button = Button::new(self.label)
                 .variant(ButtonVariant::Secondary)
-                .size(ControlSize::Small);
+                .size(ControlSize::Small)
+                .enabled(self.enabled);
             if let Some(icon) = self.icon {
                 button = button.icon(icon);
             }
@@ -97,16 +107,18 @@ impl<'a> MenuButton<'a> {
         if !open {
             motion::forget(ui.ctx(), appear_id);
         }
-        egui::Popup::menu(&response)
-            .id(popup_id)
-            .frame(menu_frame(&theme))
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
-            .show(|ui| {
-                let appear = motion::appear(ui.ctx(), appear_id, theme.motion.overlay);
-                ui.set_opacity(appear);
-                ui.set_min_width(self.width);
-                add(ui);
-            });
+        if self.enabled && ui.is_enabled() {
+            egui::Popup::menu(&response)
+                .id(popup_id)
+                .frame(menu_frame(&theme))
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+                .show(|ui| {
+                    let appear = motion::appear(ui.ctx(), appear_id, theme.motion.overlay);
+                    ui.set_opacity(appear);
+                    ui.set_min_width(self.width);
+                    add(ui);
+                });
+        }
         response
     }
 }

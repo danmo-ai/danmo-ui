@@ -76,7 +76,10 @@ pub use motion::{pulse_dot, reduce_motion, set_reduce_motion, spring, spring_boo
 pub use number::InputNumber;
 pub use radio::RadioGroup;
 pub use range_slider::{RangeSlider, RangeValue};
-pub use ribbon::{ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle};
+pub use ribbon::{
+    ribbon_action, ribbon_bar, ribbon_divider, ribbon_group, ribbon_menu, ribbon_toggle,
+    ribbon_toggle_enabled,
+};
 pub use select::Segmented;
 pub use skeleton::Skeleton;
 pub use slider::Slider;

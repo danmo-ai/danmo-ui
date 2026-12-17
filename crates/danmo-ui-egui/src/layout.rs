@@ -129,6 +129,7 @@ pub struct Card<'a> {
     border: bool,
     padding: f32,
     width: Option<f32>,
+    min_height: Option<f32>,
 }
 
 impl<'a> Card<'a> {
@@ -140,6 +141,7 @@ impl<'a> Card<'a> {
             border: true,
             padding: 16.0,
             width: None,
+            min_height: None,
         }
     }
 
@@ -173,6 +175,12 @@ impl<'a> Card<'a> {
         self
     }
 
+    /// Give grid cards a shared visual rhythm without forcing their content.
+    pub fn min_height(mut self, height: f32) -> Self {
+        self.min_height = Some(height.max(0.0));
+        self
+    }
+
     pub fn show<R>(
         self,
         ui: &mut Ui,
@@ -191,6 +199,9 @@ impl<'a> Card<'a> {
                 ui.set_width(width);
             } else {
                 ui.set_width(ui.available_width());
+            }
+            if let Some(height) = self.min_height {
+                ui.set_min_height(height);
             }
             if let Some(title) = self.title {
                 ui.label(rich_text(

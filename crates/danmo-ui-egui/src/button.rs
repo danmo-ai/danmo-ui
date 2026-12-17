@@ -223,7 +223,12 @@ impl<'a> Button<'a> {
             natural_w.max(self.min_width.unwrap_or(0.0))
         };
 
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
         let enabled_response = response.clone();
 
         let hovered = enabled && enabled_response.hovered();
@@ -248,6 +253,16 @@ impl<'a> Button<'a> {
         } else {
             0.0
         };
+        let selected_t = if enabled {
+            motion::toggle(
+                ui.ctx(),
+                enabled_response.id.with("selected"),
+                self.selected,
+                theme.motion.control,
+            )
+        } else {
+            1.0
+        };
         let radius = CornerRadius::same(radius);
         paint_surface(
             ui.painter(),
@@ -259,6 +274,7 @@ impl<'a> Button<'a> {
             enabled,
             hover_t,
             press_t,
+            selected_t,
         );
         let painter = ui.painter();
         if enabled_response.has_focus() {
@@ -442,7 +458,12 @@ impl<'a> IconButton<'a> {
         let enabled = self.enabled && ui.is_enabled();
         let (height, _, radius, icon_size) = self.size.metrics();
         let size = height;
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
         let hovered = enabled && response.hovered();
         let pressed = enabled && response.is_pointer_button_down_on();
         let hover_t = if enabled {
@@ -465,6 +486,16 @@ impl<'a> IconButton<'a> {
         } else {
             0.0
         };
+        let selected_t = if enabled {
+            motion::toggle(
+                ui.ctx(),
+                response.id.with("selected"),
+                self.selected,
+                theme.motion.control,
+            )
+        } else {
+            1.0
+        };
         let radius = CornerRadius::same(radius);
         paint_surface(
             ui.painter(),
@@ -476,6 +507,7 @@ impl<'a> IconButton<'a> {
             enabled,
             hover_t,
             press_t,
+            selected_t,
         );
         let painter = ui.painter();
         if response.has_focus() {
@@ -507,7 +539,13 @@ impl<'a> IconButton<'a> {
             }
             response = tooltip.show(&response);
         }
-        response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, self.label));
+        response.widget_info(|| {
+            if self.selected {
+                WidgetInfo::selected(egui::Role::Button, enabled, true, self.label)
+            } else {
+                WidgetInfo::labeled(egui::Role::Button, enabled, self.label)
+            }
+        });
         response
     }
 }
@@ -605,6 +643,7 @@ fn paint_surface(
     enabled: bool,
     hover_t: f32,
     press_t: f32,
+    selected_t: f32,
 ) {
     let base = button_base(theme, variant, selected);
     let palette = &theme.palette;
@@ -613,8 +652,12 @@ fn paint_surface(
         paint::near_shadow(painter, rect, radius, theme);
     }
     painter.rect_filled(rect, radius, dim_fill(base.fill));
-    if selected && matches!(variant, ButtonVariant::Secondary | ButtonVariant::Ghost) {
-        painter.rect_filled(rect, radius, dim_fill(palette.accent_tint));
+    if selected_t > 0.0 && matches!(variant, ButtonVariant::Secondary | ButtonVariant::Ghost) {
+        painter.rect_filled(
+            rect,
+            radius,
+            paint::fade(dim_fill(palette.accent_tint), selected_t),
+        );
     }
     // Hover washes in, press deepens it; the two cross-fade instead of
     // stacking so the pressed intensity matches the reference.

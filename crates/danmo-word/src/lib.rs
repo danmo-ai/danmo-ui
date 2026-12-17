@@ -21,8 +21,8 @@ use danmo_document_core::{
 };
 use danmo_ui_core::Icon;
 use danmo_ui_egui::{
-    menu_item, ribbon_action, ribbon_divider, ribbon_group, ribbon_toggle, theme, Button,
-    ControlSize, IconButton, MenuButton, TextInput,
+    menu_item, ribbon_action, ribbon_bar, ribbon_divider, ribbon_group, ribbon_toggle_enabled,
+    theme, Button, ControlSize, IconButton, MenuButton, TextInput,
 };
 
 use engine::WordEngine;
@@ -5698,6 +5698,8 @@ pub struct WordView {
     strike: bool,
     review_open: bool,
     search: String,
+    search_open: bool,
+    search_focus: bool,
     search_hits: Vec<usize>,
     search_index: usize,
     scroll_to_page: Option<usize>,
@@ -5765,6 +5767,8 @@ impl WordView {
             strike: false,
             review_open: false,
             search: String::new(),
+            search_open: false,
+            search_focus: false,
             search_hits: Vec::new(),
             search_index: 0,
             scroll_to_page: None,
@@ -5879,6 +5883,12 @@ impl WordView {
         self.document.revisions()
     }
 
+    /// Open the search field, including in compact toolbar layouts.
+    pub fn open_search(&mut self) {
+        self.search_open = true;
+        self.search_focus = true;
+    }
+
     pub fn set_search(&mut self, query: impl Into<String>) {
         self.search = query.into();
         self.search_hits = self.document.search_paragraphs(&self.search);
@@ -5890,6 +5900,10 @@ impl WordView {
 
     pub fn search(&self) -> &str {
         &self.search
+    }
+
+    pub fn search_open(&self) -> bool {
+        self.search_open
     }
 
     pub fn selected_paragraph(&self) -> Option<usize> {
@@ -5964,6 +5978,7 @@ impl WordView {
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 7))
             .show(ui, |ui| {
+                let compact = ui.available_width() < 640.0;
                 ui.horizontal(|ui| {
                     if IconButton::new(Icon::Minus, "缩小").show(ui).clicked() {
                         self.zoom = (self.zoom - 0.1).max(0.6);
@@ -5977,33 +5992,58 @@ impl WordView {
                         self.zoom = (self.zoom + 0.1).min(2.0);
                     }
                     ui.separator();
-                    ui.label(
-                        RichText::new(format!(
-                            "{} 页 · {} 个段落 · {} 个表格 · {}",
-                            self.document.page_count(),
-                            self.document.block_count(),
-                            self.document.table_count(),
-                            if self.editable() {
-                                "可编辑"
+                    if !compact {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} 页 · {} 个段落 · {} 个表格 · {}",
+                                self.document.page_count(),
+                                self.document.block_count(),
+                                self.document.table_count(),
+                                if self.editable() {
+                                    "可编辑"
+                                } else {
+                                    "只读"
+                                }
+                            ))
+                            .font(theme.small_font())
+                            .color(theme.palette.label_tertiary),
+                        );
+                    }
+                    if compact {
+                        let search_visible = self.search_open || !self.search.is_empty();
+                        if IconButton::new(Icon::Search, "搜索 Word")
+                            .selected(search_visible)
+                            .show(ui)
+                            .clicked()
+                        {
+                            if search_visible {
+                                self.search_open = false;
+                                self.search.clear();
+                                self.search_hits.clear();
+                                self.search_index = 0;
                             } else {
-                                "只读"
+                                self.open_search();
                             }
-                        ))
-                        .font(theme.small_font())
-                        .color(theme.palette.label_tertiary),
-                    );
-                    let mut query = self.search.clone();
-                    let search_response = TextInput::new(&mut query)
-                        .placeholder("搜索 Word…")
-                        .icon(Icon::Search)
-                        .width(150.0)
-                        .show(ui);
-                    if search_response.changed() {
-                        self.search = query;
-                        self.search_hits = self.document.search_paragraphs(&self.search);
-                        self.search_index = 0;
-                        if let Some(index) = self.search_hits.first().copied() {
-                            self.focus_paragraph(index);
+                        }
+                    }
+                    if !compact || self.search_open || !self.search.is_empty() {
+                        let mut query = self.search.clone();
+                        let search_response = TextInput::new(&mut query)
+                            .placeholder("搜索 Word…")
+                            .icon(Icon::Search)
+                            .width(if compact { 112.0 } else { 150.0 })
+                            .show(ui);
+                        if self.search_focus {
+                            search_response.request_focus();
+                            self.search_focus = false;
+                        }
+                        if search_response.changed() {
+                            self.search = query;
+                            self.search_hits = self.document.search_paragraphs(&self.search);
+                            self.search_index = 0;
+                            if let Some(index) = self.search_hits.first().copied() {
+                                self.focus_paragraph(index);
+                            }
                         }
                     }
                     if !self.search.is_empty() {
@@ -6045,22 +6085,33 @@ impl WordView {
                         self.replace_open = !self.replace_open;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if Button::new("复制全文")
-                            .icon(Icon::Copy)
-                            .size(ControlSize::Small)
-                            .show(ui)
-                            .clicked()
-                        {
+                        let copy = if compact {
+                            IconButton::new(Icon::Copy, "复制全文")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                        } else {
+                            Button::new("复制全文")
+                                .icon(Icon::Copy)
+                                .size(ControlSize::Small)
+                                .show(ui)
+                        };
+                        if copy.clicked() {
                             ui.ctx().copy_text(self.document.plain_text());
                         }
                         ui.add_space(4.0);
-                        if Button::new("批注与修订")
-                            .icon(Icon::FileText)
-                            .size(ControlSize::Small)
-                            .selected(self.review_open)
-                            .show(ui)
-                            .clicked()
-                        {
+                        let review = if compact {
+                            IconButton::new(Icon::FileText, "批注与修订")
+                                .size(ControlSize::Small)
+                                .selected(self.review_open)
+                                .show(ui)
+                        } else {
+                            Button::new("批注与修订")
+                                .icon(Icon::FileText)
+                                .size(ControlSize::Small)
+                                .selected(self.review_open)
+                                .show(ui)
+                        };
+                        if review.clicked() {
                             self.review_open = !self.review_open;
                         }
                         ui.add_space(4.0);
@@ -7262,817 +7313,751 @@ impl WordView {
                 editing.selection
             })
         });
-        egui::Frame::new()
-            .fill(theme.palette.bg_base)
-            .inner_margin(egui::Margin::symmetric(10, 4))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ribbon_group(ui, "历史", |ui| {
-                        if ribbon_action(ui, Icon::Undo, "撤销", self.document.can_undo()) {
-                            undo_requested = true;
-                        }
-                        if ribbon_action(ui, Icon::Redo, "恢复", self.document.can_redo()) {
-                            redo_requested = true;
-                        }
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "字体", |ui| {
-                        let enabled = selected.is_some();
-                        if enabled && ribbon_toggle(ui, Icon::Bold, "加粗", self.bold) {
-                            bold = Some(!self.bold);
-                        } else if !enabled {
-                            ribbon_toggle(ui, Icon::Bold, "加粗", self.bold);
-                        }
-                        if enabled && ribbon_toggle(ui, Icon::Italic, "倾斜", self.italic) {
-                            italic = Some(!self.italic);
-                        } else if !enabled {
-                            ribbon_toggle(ui, Icon::Italic, "倾斜", self.italic);
-                        }
-                        if enabled && ribbon_toggle(ui, Icon::Underline, "下划线", self.underline)
-                        {
-                            underline = Some(!self.underline);
-                        } else if !enabled {
-                            ribbon_toggle(ui, Icon::Underline, "下划线", self.underline);
-                        }
-                        if enabled && ribbon_toggle(ui, Icon::Minus, "删除线", self.strike) {
-                            strike = Some(!self.strike);
-                        } else if !enabled {
-                            ribbon_toggle(ui, Icon::Minus, "删除线", self.strike);
-                        }
-                        MenuButton::new("字体与字号")
-                            .icon(Icon::TextBox)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, family) in [
-                                    ("默认字体", None),
-                                    ("Calibri", Some("Calibri")),
-                                    ("Arial", Some("Arial")),
-                                    ("Times New Roman", Some("Times New Roman")),
-                                    ("微软雅黑", Some("Microsoft YaHei")),
-                                    ("宋体", Some("SimSun")),
-                                    ("等宽", Some("Courier New")),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        font_family = Some(family.map(str::to_owned));
-                                    }
-                                }
-                                ui.separator();
-                                for (label, spacing) in [
-                                    ("紧缩字符间距", Some(-0.5)),
-                                    ("加宽 0.5 pt", Some(0.5)),
-                                    ("加宽 1 pt", Some(1.0)),
-                                    ("加宽 2 pt", Some(2.0)),
-                                    ("清除字符间距", None),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        character_spacing = Some(spacing);
-                                    }
-                                }
-                                ui.separator();
-                                for size in [10.0, 11.0, 12.0, 14.0, 18.0, 24.0] {
-                                    if menu_item(ui, &format!("{size:.0} pt"), None, None, !enabled)
-                                        .clicked()
-                                        && enabled
-                                    {
-                                        font_size = Some(size);
-                                    }
-                                }
-                            });
-                        MenuButton::new("文字颜色")
-                            .icon(Icon::Edit)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, color) in [
-                                    ("主要文字", color_hex(theme.palette.label_primary)),
-                                    ("强调色", color_hex(theme.palette.accent)),
-                                    ("危险色", color_hex(theme.palette.danger)),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        text_color = Some(color);
-                                    }
-                                }
-                            });
-                        MenuButton::new("高亮颜色")
-                            .icon(Icon::Palette)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, color) in [
-                                    ("浅黄", color_hex(theme.palette.warning_surface)),
-                                    ("浅绿", color_hex(theme.palette.success_surface)),
-                                    ("浅蓝", color_hex(theme.palette.accent_tint)),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        highlight = Some(Some(color));
-                                    }
-                                }
-                                ui.separator();
-                                if menu_item(ui, "清除高亮", None, None, !enabled).clicked()
-                                    && enabled
-                                {
-                                    highlight = Some(None);
-                                }
-                            });
-                        MenuButton::new("上下标")
-                            .icon(Icon::TextBox)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, value) in [
-                                    ("上标", WordBaseline::Superscript),
-                                    ("下标", WordBaseline::Subscript),
-                                    ("正常文本", WordBaseline::Normal),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        baseline = Some(value);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, value) in [
-                                    ("小型大写字母", WordCaps::SmallCaps),
-                                    ("全部大写", WordCaps::AllCaps),
-                                    ("正常大小写", WordCaps::Normal),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        caps_choice = Some(value);
-                                    }
-                                }
-                                ui.separator();
-                                if menu_item(ui, "隐藏文字", None, None, !enabled).clicked()
-                                    && enabled
-                                {
-                                    hidden_choice = Some(true);
-                                }
-                                if menu_item(ui, "显示隐藏文字", None, None, !enabled).clicked()
-                                    && enabled
-                                {
-                                    hidden_choice = Some(false);
-                                }
-                            });
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "文本", |ui| {
-                        let enabled = selected.is_some();
-                        for (icon, label, value) in [
-                            (Icon::AlignLeft, "左对齐", "left"),
-                            (Icon::AlignCenter, "居中", "center"),
-                            (Icon::AlignRight, "右对齐", "right"),
-                        ] {
-                            if enabled && ribbon_action(ui, icon, label, true) {
-                                alignment = Some(value);
-                            } else if !enabled {
-                                ribbon_action(ui, icon, label, false);
-                            }
-                        }
-                    });
-                    ribbon_divider(ui);
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "样式", |ui| {
-                        let mut styles = vec![
-                            ("Normal".to_owned(), "正文".to_owned()),
-                            ("Heading1".to_owned(), "标题 1".to_owned()),
-                            ("Heading2".to_owned(), "标题 2".to_owned()),
-                            ("Heading3".to_owned(), "标题 3".to_owned()),
-                        ];
-                        for defined in self.document.paragraph_styles() {
-                            if styles.iter().any(|(id, _)| id == &defined.id) {
-                                continue;
-                            }
-                            let label = match defined.id.as_str() {
-                                "Title" => "文档标题".to_owned(),
-                                "Subtitle" => "副标题".to_owned(),
-                                "Quote" => "引用".to_owned(),
-                                "IntenseQuote" => "强调引用".to_owned(),
-                                _ => defined.name,
-                            };
-                            styles.push((defined.id, label));
-                        }
-                        MenuButton::new("段落样式")
-                            .icon(Icon::List)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (value, label) in &styles {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        style = Some(value.clone());
-                                    }
-                                }
-                            });
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "段落", |ui| {
-                        MenuButton::new("段落操作")
-                            .icon(Icon::Plus)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                if menu_item(ui, "在上方插入段落", None, None, false).clicked()
-                                {
-                                    insert = Some((true, String::new()));
-                                }
-                                if menu_item(ui, "在下方插入段落", None, None, false).clicked()
-                                {
-                                    insert = Some((false, String::new()));
-                                }
-                                if menu_item(ui, "删除段落", None, None, false).clicked() {
-                                    delete = true;
-                                }
-                                ui.separator();
-                                if menu_item(ui, "插入脚注", None, None, false).clicked() {
-                                    note_choice = Some(WordNoteKind::Footnote);
-                                }
-                                if menu_item(ui, "插入尾注", None, None, false).clicked() {
-                                    note_choice = Some(WordNoteKind::Endnote);
-                                }
-                                ui.separator();
-                                if menu_item(ui, "上移段落", None, None, false).clicked() {
-                                    move_paragraph = Some(true);
-                                }
-                                if menu_item(ui, "下移段落", None, None, false).clicked() {
-                                    move_paragraph = Some(false);
-                                }
-                                ui.separator();
-                                if menu_item(ui, "段前分页", None, None, false).clicked() {
-                                    page_break_before = Some(true);
-                                }
-                                if menu_item(ui, "取消段前分页", None, None, false).clicked()
-                                {
-                                    page_break_before = Some(false);
-                                }
-                                ui.separator();
-                                if menu_item(ui, "项目符号列表", None, None, false).clicked()
-                                {
-                                    paragraph_list = Some(Some(WordListKind::Bullet));
-                                }
-                                if menu_item(ui, "编号列表", None, None, false).clicked() {
-                                    paragraph_list = Some(Some(WordListKind::Numbered));
-                                }
-                                if menu_item(ui, "取消列表", None, None, false).clicked() {
-                                    paragraph_list = Some(None);
-                                }
-                                if menu_item(ui, "增加列表级别", None, None, false).clicked()
-                                {
-                                    list_level = Some(true);
-                                }
-                                if menu_item(ui, "降低列表级别", None, None, false).clicked()
-                                {
-                                    list_level = Some(false);
-                                }
-                                ui.separator();
-                                if menu_item(ui, "从右到左排版", None, None, false).clicked()
-                                {
-                                    paragraph_bidi = Some(true);
-                                }
-                                if menu_item(ui, "恢复从左到右", None, None, false).clicked()
-                                {
-                                    paragraph_bidi = Some(false);
-                                }
-                                ui.separator();
-                                if menu_item(ui, "两端对齐", None, None, false).clicked() {
-                                    alignment = Some("both");
-                                }
-                                if menu_item(ui, "分散对齐", None, None, false).clicked() {
-                                    alignment = Some("distribute");
-                                }
-                            });
-                        MenuButton::new("行距")
-                            .icon(Icon::List)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, multiplier) in [
-                                    ("单倍行距", 1.0),
-                                    ("1.15 倍行距", 1.15),
-                                    ("1.5 倍行距", 1.5),
-                                    ("双倍行距", 2.0),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        line_spacing = Some(multiplier);
-                                    }
-                                }
-                            });
-                        MenuButton::new("段间距")
-                            .icon(Icon::MoreHorizontal)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, before, after) in [
-                                    ("无段间距", 0.0, 0.0),
-                                    ("紧凑", 6.0, 6.0),
-                                    ("宽松", 12.0, 12.0),
-                                    ("大间距", 18.0, 18.0),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        paragraph_spacing = Some((before, after));
-                                    }
-                                }
-                                ui.separator();
-                                let keep_next_label = if keep_with_next_on {
-                                    "取消与下段同页"
-                                } else {
-                                    "与下段同页"
-                                };
-                                if menu_item(ui, keep_next_label, None, None, false).clicked() {
-                                    keep_with_next_choice = Some(!keep_with_next_on);
-                                }
-                                let keep_lines_label = if keep_lines_on {
-                                    "取消段中不分页"
-                                } else {
-                                    "段中不分页"
-                                };
-                                if menu_item(ui, keep_lines_label, None, None, false).clicked() {
-                                    keep_lines_choice = Some(!keep_lines_on);
-                                }
-                                let widow_label = if widow_on {
-                                    "取消孤行控制"
-                                } else {
-                                    "启用孤行控制"
-                                };
-                                if menu_item(ui, widow_label, None, None, false).clicked() {
-                                    widow_choice = Some(!widow_on);
-                                }
-                            });
-                        MenuButton::new("缩进")
-                            .icon(Icon::AlignRight)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                if menu_item(ui, "增加缩进", None, None, false).clicked() {
-                                    indent_delta = Some(24.0);
-                                }
-                                if menu_item(ui, "减少缩进", None, None, false).clicked() {
-                                    indent_delta = Some(-24.0);
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("首行缩进 24 pt", IndentOp::FirstLine),
-                                    ("悬挂缩进 24 pt", IndentOp::Hanging),
-                                    ("右缩进 24 pt", IndentOp::Right),
-                                    ("清除段落缩进", IndentOp::Clear),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        indent_op = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("制表位 72 pt", TabOp::Left72),
-                                    ("点线制表位 144 pt", TabOp::Dot144),
-                                    ("居中制表位 216 pt", TabOp::Center216),
-                                    ("右对齐制表位 288 pt", TabOp::Right288),
-                                    ("清除制表位", TabOp::Clear),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        tab_op = Some(op);
-                                    }
-                                }
-                            });
-                        MenuButton::new("段落底纹")
-                            .icon(Icon::Palette)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, color) in [
-                                    ("浅强调", color_hex(theme.palette.accent_tint)),
-                                    ("浅灰", color_hex(theme.palette.fill_secondary)),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        paragraph_shading_choice = Some(Some(color));
-                                    }
-                                }
-                                ui.separator();
-                                if menu_item(ui, "清除底纹", None, None, false).clicked() {
-                                    paragraph_shading_choice = Some(None);
-                                }
-                            });
-                        MenuButton::new("段落边框")
-                            .icon(Icon::Square)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, preset) in [
-                                    ("方框", WordParagraphBorder::Box),
-                                    ("下边框", WordParagraphBorder::Bottom),
-                                    ("无边框", WordParagraphBorder::None),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        paragraph_border_choice = Some(preset);
-                                    }
-                                }
-                            });
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "插入", |ui| {
-                        if ribbon_action(
-                            ui,
-                            Icon::File,
-                            "图片",
-                            selected.is_some() && self.image_picker.is_some(),
-                        ) && selected.is_some()
-                            && self.image_picker.is_some()
-                        {
-                            insert_image = true;
-                        }
-                        if ribbon_action(ui, Icon::ExternalLink, "超链接", selected.is_some()) {
-                            toggle_hyperlink = true;
-                        }
-                        MenuButton::new("表格")
-                            .icon(Icon::Grid)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, rows, cols) in [
-                                    ("2 × 2 表格", 2usize, 2usize),
-                                    ("3 × 3 表格", 3, 3),
-                                    ("4 × 4 表格", 4, 4),
-                                ] {
-                                    if menu_item(ui, label, None, None, selected.is_none())
-                                        .clicked()
-                                        && selected.is_some()
-                                    {
-                                        insert_table = Some((rows, cols));
-                                    }
-                                }
-                            });
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "页面", |ui| {
-                        MenuButton::new("页面设置")
-                            .icon(Icon::File)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                if menu_item(ui, "纵向", None, None, false).clicked() {
-                                    page_orientation = Some(false);
-                                }
-                                if menu_item(ui, "横向", None, None, false).clicked() {
-                                    page_orientation = Some(true);
-                                }
-                                ui.separator();
-                                for (label, margin) in [
-                                    ("窄边距", 720.0),
-                                    ("常规边距", 1_440.0),
-                                    ("宽边距", 2_160.0),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        page_margin = Some(margin);
-                                    }
-                                }
-                                ui.separator();
-                                for size in [
-                                    WordPaperSize::A4,
-                                    WordPaperSize::A3,
-                                    WordPaperSize::A5,
-                                    WordPaperSize::Letter,
-                                    WordPaperSize::Legal,
-                                ] {
-                                    if menu_item(ui, size.label(), None, None, false).clicked() {
-                                        page_size = Some(size);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, alignment) in [
-                                    ("页面顶端对齐", WordSectionVerticalAlignment::Top),
-                                    ("页面垂直居中", WordSectionVerticalAlignment::Center),
-                                    ("页面底端对齐", WordSectionVerticalAlignment::Bottom),
-                                    ("页面两端对齐", WordSectionVerticalAlignment::Both),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        vertical_align_choice = Some(alignment);
-                                    }
-                                }
-                            });
-                        MenuButton::new("页眉页脚")
-                            .icon(Icon::FileText)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                if menu_item(ui, "编辑页眉", None, None, false).clicked() {
-                                    header_footer_choice = Some((false, false, false));
-                                }
-                                if menu_item(ui, "编辑页脚", None, None, false).clicked() {
-                                    header_footer_choice = Some((true, false, false));
-                                }
-                                ui.separator();
-                                if menu_item(ui, "编辑首页页眉", None, None, false).clicked()
-                                {
-                                    header_footer_choice = Some((false, true, false));
-                                }
-                                if menu_item(ui, "编辑首页页脚", None, None, false).clicked()
-                                {
-                                    header_footer_choice = Some((true, true, false));
-                                }
-                                if menu_item(ui, "关闭首页不同", None, None, false).clicked()
-                                {
-                                    disable_title_page = true;
-                                }
-                                ui.separator();
-                                if menu_item(ui, "编辑偶数页页眉", None, None, false).clicked()
-                                {
-                                    header_footer_choice = Some((false, false, true));
-                                }
-                                if menu_item(ui, "编辑偶数页页脚", None, None, false).clicked()
-                                {
-                                    header_footer_choice = Some((true, false, true));
-                                }
-                                if menu_item(ui, "关闭奇偶页不同", None, None, false).clicked()
-                                {
-                                    disable_even_odd = true;
-                                }
-                            });
-                        MenuButton::new("分栏")
-                            .icon(Icon::Grid)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, count) in
-                                    [("单栏", 1u8), ("两栏", 2), ("三栏", 3), ("四栏", 4)]
-                                {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        column_choice = Some(count);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, space) in [
-                                    ("栏间距 18 pt", 18.0),
-                                    ("栏间距 36 pt", 36.0),
-                                    ("栏间距 54 pt", 54.0),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        column_spacing = Some(space);
-                                    }
-                                }
-                                ui.separator();
-                                let separator_label = if column_separator_on {
-                                    "隐藏栏间分隔线"
-                                } else {
-                                    "显示栏间分隔线"
-                                };
-                                if menu_item(ui, separator_label, None, None, false).clicked() {
-                                    column_separator = Some(!column_separator_on);
-                                }
-                            });
-                        MenuButton::new("页面边框")
-                            .icon(Icon::Square)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, preset) in [
-                                    ("细边框", WordPageBorder::Thin),
-                                    ("粗边框", WordPageBorder::Thick),
-                                    ("无边框", WordPageBorder::None),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        page_border_choice = Some(preset);
-                                    }
-                                }
-                            });
-                        MenuButton::new("页码")
-                            .icon(Icon::List)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, style) in [
-                                    ("数字页码", WordPageNumber::Number),
-                                    ("页码 / 总页数", WordPageNumber::PageOf),
-                                    ("第 X 页 / 共 Y 页", WordPageNumber::ChinesePageOf),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        page_number_choice = Some(Some(style));
-                                    }
-                                }
-                                ui.separator();
-                                for (label, format) in [
-                                    ("阿拉伯数字页码", WordPageNumberFormat::Decimal),
-                                    ("小写罗马数字页码", WordPageNumberFormat::LowerRoman),
-                                    ("大写罗马数字页码", WordPageNumberFormat::UpperRoman),
-                                    ("小写字母页码", WordPageNumberFormat::LowerLetter),
-                                    ("大写字母页码", WordPageNumberFormat::UpperLetter),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        page_number_format_choice = Some(format);
-                                    }
-                                }
-                                ui.separator();
-                                if menu_item(ui, "从第 1 页开始编号", None, None, false).clicked()
-                                {
-                                    page_number_start_choice = Some(Some(1));
-                                }
-                                if menu_item(ui, "清除起始页码", None, None, false).clicked()
-                                {
-                                    page_number_start_choice = Some(None);
-                                }
-                                ui.separator();
-                                if menu_item(ui, "移除页码", None, None, false).clicked() {
-                                    page_number_choice = Some(None);
-                                }
-                            });
-                        MenuButton::new("水印")
-                            .icon(Icon::Sparkles)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                for (label, text) in [
-                                    ("草稿", "DRAFT"),
-                                    ("机密", "CONFIDENTIAL"),
-                                    ("内部资料", "内部资料"),
-                                ] {
-                                    if menu_item(ui, label, None, None, false).clicked() {
-                                        watermark_choice = Some(text.to_owned());
-                                    }
-                                }
-                                ui.separator();
-                                if menu_item(ui, "移除水印", None, None, false).clicked() {
-                                    watermark_choice = Some(String::new());
-                                }
-                            });
-                    });
-                    ribbon_divider(ui);
-                    ribbon_group(ui, "表格", |ui| {
-                        MenuButton::new("表格行列")
-                            .icon(Icon::Grid)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                let enabled = selected_cell.is_some();
-                                for (label, op) in [
-                                    ("在上方插入行", TableOp::InsertRowBefore),
-                                    ("在下方插入行", TableOp::InsertRowAfter),
-                                    ("删除当前行", TableOp::DeleteRow),
-                                    ("在左侧插入列", TableOp::InsertColumnBefore),
-                                    ("在右侧插入列", TableOp::InsertColumnAfter),
-                                    ("删除当前列", TableOp::DeleteColumn),
-                                    ("向右合并单元格", TableOp::MergeRight),
-                                    ("向下合并单元格", TableOp::MergeDown),
-                                    ("拆分单元格", TableOp::SplitCell),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_op = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("当前列加宽 24 pt", TableOp::WidenColumn),
-                                    ("当前列缩窄 24 pt", TableOp::NarrowColumn),
-                                    ("平均分布列宽", TableOp::DistributeColumns),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_op = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                if menu_item(ui, "删除当前表格", None, None, !enabled).clicked()
-                                    && enabled
-                                {
-                                    delete_table = selected_cell.map(|(table, _, _)| table);
-                                }
-                            });
-                        MenuButton::new("表格样式")
-                            .icon(Icon::Palette)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                let enabled = selected_cell.is_some();
-                                for (label, op) in [
-                                    ("浅强调底纹", TableStyleOp::ShadeAccent),
-                                    ("浅灰底纹", TableStyleOp::ShadeGray),
-                                    ("清除底纹", TableStyleOp::ShadeClear),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("所有边框", TableStyleOp::BordersAll),
-                                    ("外边框", TableStyleOp::BordersOuter),
-                                    ("无边框", TableStyleOp::BordersNone),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("单元格顶端对齐", TableStyleOp::AlignTop),
-                                    ("单元格垂直居中", TableStyleOp::AlignCenter),
-                                    ("单元格底端对齐", TableStyleOp::AlignBottom),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("重复表头行", TableStyleOp::HeaderOn),
-                                    ("取消重复表头", TableStyleOp::HeaderOff),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("单元格所有边框", TableStyleOp::CellBorderAll),
-                                    ("单元格下边框", TableStyleOp::CellBorderBottom),
-                                    ("清除单元格边框", TableStyleOp::CellBorderNone),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                            });
-                        MenuButton::new("表格布局")
-                            .icon(Icon::Grid)
-                            .icon_only(true)
-                            .show(ui, |ui| {
-                                let enabled = selected_cell.is_some();
-                                for (label, op) in [
-                                    ("行高 24 pt", TableStyleOp::RowHeight24),
-                                    ("行高 36 pt", TableStyleOp::RowHeight36),
-                                    ("固定行高 36 pt", TableStyleOp::RowHeightExact),
-                                    ("自动行高", TableStyleOp::RowHeightClear),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("禁止跨页断行", TableStyleOp::CantSplitOn),
-                                    ("允许跨页断行", TableStyleOp::CantSplitOff),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("窄边距", TableStyleOp::MarginNarrow),
-                                    ("常规边距", TableStyleOp::MarginNormal),
-                                    ("宽边距", TableStyleOp::MarginWide),
-                                    ("清除单元格边距", TableStyleOp::MarginClear),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("单元格横排文字", TableStyleOp::DirectionHorizontal),
-                                    ("单元格竖排（顺时针）", TableStyleOp::DirectionClockwise),
-                                    (
-                                        "单元格竖排（逆时针）",
-                                        TableStyleOp::DirectionCounterClockwise,
-                                    ),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                                ui.separator();
-                                for (label, op) in [
-                                    ("表格左对齐", TableStyleOp::TableAlignLeft),
-                                    ("表格居中", TableStyleOp::TableAlignCenter),
-                                    ("表格右对齐", TableStyleOp::TableAlignRight),
-                                    ("表格自动调整", TableStyleOp::TableAutofit),
-                                    ("表格固定布局", TableStyleOp::TableFixed),
-                                ] {
-                                    if menu_item(ui, label, None, None, !enabled).clicked()
-                                        && enabled
-                                    {
-                                        table_style = Some(op);
-                                    }
-                                }
-                            });
-                    });
-                    if self.dirty {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(
-                                RichText::new("已修改")
-                                    .font(theme.small_font())
-                                    .color(theme.palette.accent),
-                            );
-                        });
-                    }
-                });
+        ribbon_bar(ui, |ui| {
+            ribbon_group(ui, "历史", |ui| {
+                if ribbon_action(ui, Icon::Undo, "撤销", self.document.can_undo()) {
+                    undo_requested = true;
+                }
+                if ribbon_action(ui, Icon::Redo, "恢复", self.document.can_redo()) {
+                    redo_requested = true;
+                }
             });
+            ribbon_divider(ui);
+            ribbon_group(ui, "字体", |ui| {
+                let enabled = selected.is_some();
+                if ribbon_toggle_enabled(ui, Icon::Bold, "加粗", self.bold, enabled) {
+                    bold = Some(!self.bold);
+                }
+                if ribbon_toggle_enabled(ui, Icon::Italic, "倾斜", self.italic, enabled) {
+                    italic = Some(!self.italic);
+                }
+                if ribbon_toggle_enabled(ui, Icon::Underline, "下划线", self.underline, enabled)
+                {
+                    underline = Some(!self.underline);
+                }
+                if ribbon_toggle_enabled(ui, Icon::Strikethrough, "删除线", self.strike, enabled)
+                {
+                    strike = Some(!self.strike);
+                }
+                MenuButton::new("字体与字号")
+                    .icon(Icon::TextBox)
+                    .icon_only(true)
+                    .enabled(enabled)
+                    .show(ui, |ui| {
+                        for (label, family) in [
+                            ("默认字体", None),
+                            ("Calibri", Some("Calibri")),
+                            ("Arial", Some("Arial")),
+                            ("Times New Roman", Some("Times New Roman")),
+                            ("微软雅黑", Some("Microsoft YaHei")),
+                            ("宋体", Some("SimSun")),
+                            ("等宽", Some("Courier New")),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                font_family = Some(family.map(str::to_owned));
+                            }
+                        }
+                        ui.separator();
+                        for (label, spacing) in [
+                            ("紧缩字符间距", Some(-0.5)),
+                            ("加宽 0.5 pt", Some(0.5)),
+                            ("加宽 1 pt", Some(1.0)),
+                            ("加宽 2 pt", Some(2.0)),
+                            ("清除字符间距", None),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                character_spacing = Some(spacing);
+                            }
+                        }
+                        ui.separator();
+                        for size in [10.0, 11.0, 12.0, 14.0, 18.0, 24.0] {
+                            if menu_item(ui, &format!("{size:.0} pt"), None, None, !enabled)
+                                .clicked()
+                                && enabled
+                            {
+                                font_size = Some(size);
+                            }
+                        }
+                    });
+                MenuButton::new("文字颜色")
+                    .icon(Icon::FontColor)
+                    .icon_only(true)
+                    .enabled(enabled)
+                    .show(ui, |ui| {
+                        for (label, color) in [
+                            ("主要文字", color_hex(theme.palette.label_primary)),
+                            ("强调色", color_hex(theme.palette.accent)),
+                            ("危险色", color_hex(theme.palette.danger)),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                text_color = Some(color);
+                            }
+                        }
+                    });
+                MenuButton::new("高亮颜色")
+                    .icon(Icon::Palette)
+                    .icon_only(true)
+                    .enabled(enabled)
+                    .show(ui, |ui| {
+                        for (label, color) in [
+                            ("浅黄", color_hex(theme.palette.warning_surface)),
+                            ("浅绿", color_hex(theme.palette.success_surface)),
+                            ("浅蓝", color_hex(theme.palette.accent_tint)),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                highlight = Some(Some(color));
+                            }
+                        }
+                        ui.separator();
+                        if menu_item(ui, "清除高亮", None, None, !enabled).clicked() && enabled
+                        {
+                            highlight = Some(None);
+                        }
+                    });
+                MenuButton::new("上下标")
+                    .icon(Icon::TextBox)
+                    .icon_only(true)
+                    .enabled(enabled)
+                    .show(ui, |ui| {
+                        for (label, value) in [
+                            ("上标", WordBaseline::Superscript),
+                            ("下标", WordBaseline::Subscript),
+                            ("正常文本", WordBaseline::Normal),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                baseline = Some(value);
+                            }
+                        }
+                        ui.separator();
+                        for (label, value) in [
+                            ("小型大写字母", WordCaps::SmallCaps),
+                            ("全部大写", WordCaps::AllCaps),
+                            ("正常大小写", WordCaps::Normal),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                caps_choice = Some(value);
+                            }
+                        }
+                        ui.separator();
+                        if menu_item(ui, "隐藏文字", None, None, !enabled).clicked() && enabled
+                        {
+                            hidden_choice = Some(true);
+                        }
+                        if menu_item(ui, "显示隐藏文字", None, None, !enabled).clicked() && enabled
+                        {
+                            hidden_choice = Some(false);
+                        }
+                    });
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "文本", |ui| {
+                let enabled = selected.is_some();
+                for (icon, label, value) in [
+                    (Icon::AlignLeft, "左对齐", "left"),
+                    (Icon::AlignCenter, "居中", "center"),
+                    (Icon::AlignRight, "右对齐", "right"),
+                ] {
+                    if enabled && ribbon_action(ui, icon, label, true) {
+                        alignment = Some(value);
+                    } else if !enabled {
+                        ribbon_action(ui, icon, label, false);
+                    }
+                }
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "样式", |ui| {
+                let mut styles = vec![
+                    ("Normal".to_owned(), "正文".to_owned()),
+                    ("Heading1".to_owned(), "标题 1".to_owned()),
+                    ("Heading2".to_owned(), "标题 2".to_owned()),
+                    ("Heading3".to_owned(), "标题 3".to_owned()),
+                ];
+                for defined in self.document.paragraph_styles() {
+                    if styles.iter().any(|(id, _)| id == &defined.id) {
+                        continue;
+                    }
+                    let label = match defined.id.as_str() {
+                        "Title" => "文档标题".to_owned(),
+                        "Subtitle" => "副标题".to_owned(),
+                        "Quote" => "引用".to_owned(),
+                        "IntenseQuote" => "强调引用".to_owned(),
+                        _ => defined.name,
+                    };
+                    styles.push((defined.id, label));
+                }
+                MenuButton::new("段落样式")
+                    .icon(Icon::List)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (value, label) in &styles {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                style = Some(value.clone());
+                            }
+                        }
+                    });
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "段落", |ui| {
+                MenuButton::new("段落操作")
+                    .icon(Icon::Plus)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        if menu_item(ui, "在上方插入段落", None, None, false).clicked() {
+                            insert = Some((true, String::new()));
+                        }
+                        if menu_item(ui, "在下方插入段落", None, None, false).clicked() {
+                            insert = Some((false, String::new()));
+                        }
+                        if menu_item(ui, "删除段落", None, None, false).clicked() {
+                            delete = true;
+                        }
+                        ui.separator();
+                        if menu_item(ui, "插入脚注", None, None, false).clicked() {
+                            note_choice = Some(WordNoteKind::Footnote);
+                        }
+                        if menu_item(ui, "插入尾注", None, None, false).clicked() {
+                            note_choice = Some(WordNoteKind::Endnote);
+                        }
+                        ui.separator();
+                        if menu_item(ui, "上移段落", None, None, false).clicked() {
+                            move_paragraph = Some(true);
+                        }
+                        if menu_item(ui, "下移段落", None, None, false).clicked() {
+                            move_paragraph = Some(false);
+                        }
+                        ui.separator();
+                        if menu_item(ui, "段前分页", None, None, false).clicked() {
+                            page_break_before = Some(true);
+                        }
+                        if menu_item(ui, "取消段前分页", None, None, false).clicked() {
+                            page_break_before = Some(false);
+                        }
+                        ui.separator();
+                        if menu_item(ui, "项目符号列表", None, None, false).clicked() {
+                            paragraph_list = Some(Some(WordListKind::Bullet));
+                        }
+                        if menu_item(ui, "编号列表", None, None, false).clicked() {
+                            paragraph_list = Some(Some(WordListKind::Numbered));
+                        }
+                        if menu_item(ui, "取消列表", None, None, false).clicked() {
+                            paragraph_list = Some(None);
+                        }
+                        if menu_item(ui, "增加列表级别", None, None, false).clicked() {
+                            list_level = Some(true);
+                        }
+                        if menu_item(ui, "降低列表级别", None, None, false).clicked() {
+                            list_level = Some(false);
+                        }
+                        ui.separator();
+                        if menu_item(ui, "从右到左排版", None, None, false).clicked() {
+                            paragraph_bidi = Some(true);
+                        }
+                        if menu_item(ui, "恢复从左到右", None, None, false).clicked() {
+                            paragraph_bidi = Some(false);
+                        }
+                        ui.separator();
+                        if menu_item(ui, "两端对齐", None, None, false).clicked() {
+                            alignment = Some("both");
+                        }
+                        if menu_item(ui, "分散对齐", None, None, false).clicked() {
+                            alignment = Some("distribute");
+                        }
+                    });
+                MenuButton::new("行距")
+                    .icon(Icon::List)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, multiplier) in [
+                            ("单倍行距", 1.0),
+                            ("1.15 倍行距", 1.15),
+                            ("1.5 倍行距", 1.5),
+                            ("双倍行距", 2.0),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                line_spacing = Some(multiplier);
+                            }
+                        }
+                    });
+                MenuButton::new("段间距")
+                    .icon(Icon::MoreHorizontal)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, before, after) in [
+                            ("无段间距", 0.0, 0.0),
+                            ("紧凑", 6.0, 6.0),
+                            ("宽松", 12.0, 12.0),
+                            ("大间距", 18.0, 18.0),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                paragraph_spacing = Some((before, after));
+                            }
+                        }
+                        ui.separator();
+                        let keep_next_label = if keep_with_next_on {
+                            "取消与下段同页"
+                        } else {
+                            "与下段同页"
+                        };
+                        if menu_item(ui, keep_next_label, None, None, false).clicked() {
+                            keep_with_next_choice = Some(!keep_with_next_on);
+                        }
+                        let keep_lines_label = if keep_lines_on {
+                            "取消段中不分页"
+                        } else {
+                            "段中不分页"
+                        };
+                        if menu_item(ui, keep_lines_label, None, None, false).clicked() {
+                            keep_lines_choice = Some(!keep_lines_on);
+                        }
+                        let widow_label = if widow_on {
+                            "取消孤行控制"
+                        } else {
+                            "启用孤行控制"
+                        };
+                        if menu_item(ui, widow_label, None, None, false).clicked() {
+                            widow_choice = Some(!widow_on);
+                        }
+                    });
+                MenuButton::new("缩进")
+                    .icon(Icon::AlignRight)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        if menu_item(ui, "增加缩进", None, None, false).clicked() {
+                            indent_delta = Some(24.0);
+                        }
+                        if menu_item(ui, "减少缩进", None, None, false).clicked() {
+                            indent_delta = Some(-24.0);
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("首行缩进 24 pt", IndentOp::FirstLine),
+                            ("悬挂缩进 24 pt", IndentOp::Hanging),
+                            ("右缩进 24 pt", IndentOp::Right),
+                            ("清除段落缩进", IndentOp::Clear),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                indent_op = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("制表位 72 pt", TabOp::Left72),
+                            ("点线制表位 144 pt", TabOp::Dot144),
+                            ("居中制表位 216 pt", TabOp::Center216),
+                            ("右对齐制表位 288 pt", TabOp::Right288),
+                            ("清除制表位", TabOp::Clear),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                tab_op = Some(op);
+                            }
+                        }
+                    });
+                MenuButton::new("段落底纹")
+                    .icon(Icon::Palette)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, color) in [
+                            ("浅强调", color_hex(theme.palette.accent_tint)),
+                            ("浅灰", color_hex(theme.palette.fill_secondary)),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                paragraph_shading_choice = Some(Some(color));
+                            }
+                        }
+                        ui.separator();
+                        if menu_item(ui, "清除底纹", None, None, false).clicked() {
+                            paragraph_shading_choice = Some(None);
+                        }
+                    });
+                MenuButton::new("段落边框")
+                    .icon(Icon::Square)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, preset) in [
+                            ("方框", WordParagraphBorder::Box),
+                            ("下边框", WordParagraphBorder::Bottom),
+                            ("无边框", WordParagraphBorder::None),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                paragraph_border_choice = Some(preset);
+                            }
+                        }
+                    });
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "插入", |ui| {
+                if ribbon_action(
+                    ui,
+                    Icon::Image,
+                    "图片",
+                    selected.is_some() && self.image_picker.is_some(),
+                ) && selected.is_some()
+                    && self.image_picker.is_some()
+                {
+                    insert_image = true;
+                }
+                if ribbon_action(ui, Icon::Link, "超链接", selected.is_some()) {
+                    toggle_hyperlink = true;
+                }
+                MenuButton::new("表格")
+                    .icon(Icon::Grid)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, rows, cols) in [
+                            ("2 × 2 表格", 2usize, 2usize),
+                            ("3 × 3 表格", 3, 3),
+                            ("4 × 4 表格", 4, 4),
+                        ] {
+                            if menu_item(ui, label, None, None, selected.is_none()).clicked()
+                                && selected.is_some()
+                            {
+                                insert_table = Some((rows, cols));
+                            }
+                        }
+                    });
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "页面", |ui| {
+                MenuButton::new("页面设置")
+                    .icon(Icon::File)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        if menu_item(ui, "纵向", None, None, false).clicked() {
+                            page_orientation = Some(false);
+                        }
+                        if menu_item(ui, "横向", None, None, false).clicked() {
+                            page_orientation = Some(true);
+                        }
+                        ui.separator();
+                        for (label, margin) in [
+                            ("窄边距", 720.0),
+                            ("常规边距", 1_440.0),
+                            ("宽边距", 2_160.0),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                page_margin = Some(margin);
+                            }
+                        }
+                        ui.separator();
+                        for size in [
+                            WordPaperSize::A4,
+                            WordPaperSize::A3,
+                            WordPaperSize::A5,
+                            WordPaperSize::Letter,
+                            WordPaperSize::Legal,
+                        ] {
+                            if menu_item(ui, size.label(), None, None, false).clicked() {
+                                page_size = Some(size);
+                            }
+                        }
+                        ui.separator();
+                        for (label, alignment) in [
+                            ("页面顶端对齐", WordSectionVerticalAlignment::Top),
+                            ("页面垂直居中", WordSectionVerticalAlignment::Center),
+                            ("页面底端对齐", WordSectionVerticalAlignment::Bottom),
+                            ("页面两端对齐", WordSectionVerticalAlignment::Both),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                vertical_align_choice = Some(alignment);
+                            }
+                        }
+                    });
+                MenuButton::new("页眉页脚")
+                    .icon(Icon::FileText)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        if menu_item(ui, "编辑页眉", None, None, false).clicked() {
+                            header_footer_choice = Some((false, false, false));
+                        }
+                        if menu_item(ui, "编辑页脚", None, None, false).clicked() {
+                            header_footer_choice = Some((true, false, false));
+                        }
+                        ui.separator();
+                        if menu_item(ui, "编辑首页页眉", None, None, false).clicked() {
+                            header_footer_choice = Some((false, true, false));
+                        }
+                        if menu_item(ui, "编辑首页页脚", None, None, false).clicked() {
+                            header_footer_choice = Some((true, true, false));
+                        }
+                        if menu_item(ui, "关闭首页不同", None, None, false).clicked() {
+                            disable_title_page = true;
+                        }
+                        ui.separator();
+                        if menu_item(ui, "编辑偶数页页眉", None, None, false).clicked() {
+                            header_footer_choice = Some((false, false, true));
+                        }
+                        if menu_item(ui, "编辑偶数页页脚", None, None, false).clicked() {
+                            header_footer_choice = Some((true, false, true));
+                        }
+                        if menu_item(ui, "关闭奇偶页不同", None, None, false).clicked() {
+                            disable_even_odd = true;
+                        }
+                    });
+                MenuButton::new("分栏")
+                    .icon(Icon::Grid)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, count) in [("单栏", 1u8), ("两栏", 2), ("三栏", 3), ("四栏", 4)]
+                        {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                column_choice = Some(count);
+                            }
+                        }
+                        ui.separator();
+                        for (label, space) in [
+                            ("栏间距 18 pt", 18.0),
+                            ("栏间距 36 pt", 36.0),
+                            ("栏间距 54 pt", 54.0),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                column_spacing = Some(space);
+                            }
+                        }
+                        ui.separator();
+                        let separator_label = if column_separator_on {
+                            "隐藏栏间分隔线"
+                        } else {
+                            "显示栏间分隔线"
+                        };
+                        if menu_item(ui, separator_label, None, None, false).clicked() {
+                            column_separator = Some(!column_separator_on);
+                        }
+                    });
+                MenuButton::new("页面边框")
+                    .icon(Icon::Square)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, preset) in [
+                            ("细边框", WordPageBorder::Thin),
+                            ("粗边框", WordPageBorder::Thick),
+                            ("无边框", WordPageBorder::None),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                page_border_choice = Some(preset);
+                            }
+                        }
+                    });
+                MenuButton::new("页码")
+                    .icon(Icon::List)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, style) in [
+                            ("数字页码", WordPageNumber::Number),
+                            ("页码 / 总页数", WordPageNumber::PageOf),
+                            ("第 X 页 / 共 Y 页", WordPageNumber::ChinesePageOf),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                page_number_choice = Some(Some(style));
+                            }
+                        }
+                        ui.separator();
+                        for (label, format) in [
+                            ("阿拉伯数字页码", WordPageNumberFormat::Decimal),
+                            ("小写罗马数字页码", WordPageNumberFormat::LowerRoman),
+                            ("大写罗马数字页码", WordPageNumberFormat::UpperRoman),
+                            ("小写字母页码", WordPageNumberFormat::LowerLetter),
+                            ("大写字母页码", WordPageNumberFormat::UpperLetter),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                page_number_format_choice = Some(format);
+                            }
+                        }
+                        ui.separator();
+                        if menu_item(ui, "从第 1 页开始编号", None, None, false).clicked() {
+                            page_number_start_choice = Some(Some(1));
+                        }
+                        if menu_item(ui, "清除起始页码", None, None, false).clicked() {
+                            page_number_start_choice = Some(None);
+                        }
+                        ui.separator();
+                        if menu_item(ui, "移除页码", None, None, false).clicked() {
+                            page_number_choice = Some(None);
+                        }
+                    });
+                MenuButton::new("水印")
+                    .icon(Icon::Sparkles)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        for (label, text) in [
+                            ("草稿", "DRAFT"),
+                            ("机密", "CONFIDENTIAL"),
+                            ("内部资料", "内部资料"),
+                        ] {
+                            if menu_item(ui, label, None, None, false).clicked() {
+                                watermark_choice = Some(text.to_owned());
+                            }
+                        }
+                        ui.separator();
+                        if menu_item(ui, "移除水印", None, None, false).clicked() {
+                            watermark_choice = Some(String::new());
+                        }
+                    });
+            });
+            ribbon_divider(ui);
+            ribbon_group(ui, "表格", |ui| {
+                MenuButton::new("表格行列")
+                    .icon(Icon::Grid)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        let enabled = selected_cell.is_some();
+                        for (label, op) in [
+                            ("在上方插入行", TableOp::InsertRowBefore),
+                            ("在下方插入行", TableOp::InsertRowAfter),
+                            ("删除当前行", TableOp::DeleteRow),
+                            ("在左侧插入列", TableOp::InsertColumnBefore),
+                            ("在右侧插入列", TableOp::InsertColumnAfter),
+                            ("删除当前列", TableOp::DeleteColumn),
+                            ("向右合并单元格", TableOp::MergeRight),
+                            ("向下合并单元格", TableOp::MergeDown),
+                            ("拆分单元格", TableOp::SplitCell),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_op = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("当前列加宽 24 pt", TableOp::WidenColumn),
+                            ("当前列缩窄 24 pt", TableOp::NarrowColumn),
+                            ("平均分布列宽", TableOp::DistributeColumns),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_op = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        if menu_item(ui, "删除当前表格", None, None, !enabled).clicked() && enabled
+                        {
+                            delete_table = selected_cell.map(|(table, _, _)| table);
+                        }
+                    });
+                MenuButton::new("表格样式")
+                    .icon(Icon::Palette)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        let enabled = selected_cell.is_some();
+                        for (label, op) in [
+                            ("浅强调底纹", TableStyleOp::ShadeAccent),
+                            ("浅灰底纹", TableStyleOp::ShadeGray),
+                            ("清除底纹", TableStyleOp::ShadeClear),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("所有边框", TableStyleOp::BordersAll),
+                            ("外边框", TableStyleOp::BordersOuter),
+                            ("无边框", TableStyleOp::BordersNone),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("单元格顶端对齐", TableStyleOp::AlignTop),
+                            ("单元格垂直居中", TableStyleOp::AlignCenter),
+                            ("单元格底端对齐", TableStyleOp::AlignBottom),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("重复表头行", TableStyleOp::HeaderOn),
+                            ("取消重复表头", TableStyleOp::HeaderOff),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("单元格所有边框", TableStyleOp::CellBorderAll),
+                            ("单元格下边框", TableStyleOp::CellBorderBottom),
+                            ("清除单元格边框", TableStyleOp::CellBorderNone),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                    });
+                MenuButton::new("表格布局")
+                    .icon(Icon::Grid)
+                    .icon_only(true)
+                    .show(ui, |ui| {
+                        let enabled = selected_cell.is_some();
+                        for (label, op) in [
+                            ("行高 24 pt", TableStyleOp::RowHeight24),
+                            ("行高 36 pt", TableStyleOp::RowHeight36),
+                            ("固定行高 36 pt", TableStyleOp::RowHeightExact),
+                            ("自动行高", TableStyleOp::RowHeightClear),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("禁止跨页断行", TableStyleOp::CantSplitOn),
+                            ("允许跨页断行", TableStyleOp::CantSplitOff),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("窄边距", TableStyleOp::MarginNarrow),
+                            ("常规边距", TableStyleOp::MarginNormal),
+                            ("宽边距", TableStyleOp::MarginWide),
+                            ("清除单元格边距", TableStyleOp::MarginClear),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("单元格横排文字", TableStyleOp::DirectionHorizontal),
+                            ("单元格竖排（顺时针）", TableStyleOp::DirectionClockwise),
+                            (
+                                "单元格竖排（逆时针）",
+                                TableStyleOp::DirectionCounterClockwise,
+                            ),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                        ui.separator();
+                        for (label, op) in [
+                            ("表格左对齐", TableStyleOp::TableAlignLeft),
+                            ("表格居中", TableStyleOp::TableAlignCenter),
+                            ("表格右对齐", TableStyleOp::TableAlignRight),
+                            ("表格自动调整", TableStyleOp::TableAutofit),
+                            ("表格固定布局", TableStyleOp::TableFixed),
+                        ] {
+                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                                table_style = Some(op);
+                            }
+                        }
+                    });
+            });
+            if self.dirty {
+                ui.add_space(8.0);
+                ribbon_group(ui, "状态", |ui| {
+                    ui.label(
+                        RichText::new("已修改")
+                            .font(theme.small_font())
+                            .color(theme.palette.accent),
+                    );
+                });
+            }
+        });
 
         if toggle_hyperlink {
             self.hyperlink_open = !self.hyperlink_open;

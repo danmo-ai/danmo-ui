@@ -67,6 +67,10 @@ pub enum Icon {
     Bold,
     Italic,
     Underline,
+    Strikethrough,
+    FontColor,
+    Link,
+    WrapText,
     AlignLeft,
     AlignCenter,
     AlignRight,
@@ -552,6 +556,41 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke, rotat
         Icon::Underline => {
             glyph(painter, "U", size, stroke.color);
             line((0.3, 0.86), (0.7, 0.86));
+        }
+        Icon::Strikethrough => {
+            glyph(painter, "S", size, stroke.color);
+            line((0.24, 0.52), (0.76, 0.52));
+        }
+        Icon::FontColor => {
+            glyph(painter, "A", size, stroke.color);
+            line((0.28, 0.86), (0.72, 0.86));
+        }
+        Icon::Link => {
+            poly(&[
+                (0.46, 0.58),
+                (0.36, 0.68),
+                (0.24, 0.68),
+                (0.14, 0.58),
+                (0.14, 0.46),
+                (0.3, 0.3),
+                (0.42, 0.3),
+            ]);
+            poly(&[
+                (0.54, 0.42),
+                (0.64, 0.32),
+                (0.76, 0.32),
+                (0.86, 0.42),
+                (0.86, 0.54),
+                (0.7, 0.7),
+                (0.58, 0.7),
+            ]);
+            line((0.38, 0.62), (0.62, 0.38));
+        }
+        Icon::WrapText => {
+            line((0.14, 0.24), (0.86, 0.24));
+            line((0.14, 0.46), (0.62, 0.46));
+            poly(&[(0.62, 0.34), (0.62, 0.6), (0.8, 0.6)]);
+            line((0.14, 0.74), (0.48, 0.74));
         }
         Icon::AlignLeft => {
             line((0.14, 0.28), (0.86, 0.28));
