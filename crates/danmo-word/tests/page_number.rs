@@ -1,6 +1,6 @@
 //! Word page numbers through the ribbon.
 
-use danmo_word::{WordPageNumber, WordView};
+use danmo_word::{WordPageNumber, WordPageNumberFormat, WordView};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 
@@ -40,6 +40,24 @@ fn ribbon_sets_and_removes_footer_page_number() {
         harness.state().document().footer_page_number(),
         Some(WordPageNumber::Number)
     );
+    harness.get_by_label("页码").click();
+    harness.run_steps(2);
+    harness.get_by_label("小写罗马数字页码").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness.state().document().page_number_format(),
+        WordPageNumberFormat::LowerRoman
+    );
+    harness.get_by_label("页码").click();
+    harness.run_steps(2);
+    harness.get_by_label("从第 1 页开始编号").click();
+    harness.run_steps(5);
+    assert_eq!(harness.state().document().page_number_start(), Some(1));
+    harness.get_by_label("页码").click();
+    harness.run_steps(2);
+    harness.get_by_label("清除起始页码").click();
+    harness.run_steps(5);
+    assert_eq!(harness.state().document().page_number_start(), None);
     harness.get_by_label("页码").click();
     harness.run_steps(2);
     harness.get_by_label("移除页码").click();

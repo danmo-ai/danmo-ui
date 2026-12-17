@@ -1061,6 +1061,47 @@ pub type WordImageSource = (Vec<u8>, String);
 
 type ImagePicker = Box<dyn Fn() -> Option<WordImageSource>>;
 
+/// Numbering format for page numbers in a section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordPageNumberFormat {
+    Decimal,
+    LowerRoman,
+    UpperRoman,
+    LowerLetter,
+    UpperLetter,
+}
+
+impl WordPageNumberFormat {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Decimal => "decimal",
+            Self::LowerRoman => "lowerRoman",
+            Self::UpperRoman => "upperRoman",
+            Self::LowerLetter => "lowerLetter",
+            Self::UpperLetter => "upperLetter",
+        }
+    }
+
+    fn from_str(value: Option<&str>) -> Self {
+        match value {
+            Some("lowerRoman") => Self::LowerRoman,
+            Some("upperRoman") => Self::UpperRoman,
+            Some("lowerLetter") => Self::LowerLetter,
+            Some("upperLetter") => Self::UpperLetter,
+            _ => Self::Decimal,
+        }
+    }
+}
+
+/// Vertical alignment of body text on a Word page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordSectionVerticalAlignment {
+    Top,
+    Center,
+    Bottom,
+    Both,
+}
+
 /// Common paper sizes, in portrait twips.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordPaperSize {
@@ -2968,6 +3009,89 @@ impl WordDocument {
             props.page_width = Some(width);
             props.page_height = Some(height);
             props.orientation = Some(if landscape { "landscape" } else { "portrait" }.to_owned());
+        });
+        self.save_and_reload()
+    }
+
+    /// Page number display format of the final section.
+    pub fn page_number_format(&self) -> WordPageNumberFormat {
+        let value = self
+            .text
+            .body()
+            .final_section_properties
+            .as_ref()
+            .and_then(|props| props.page_numbering.as_ref())
+            .and_then(|numbering| numbering.format.as_deref());
+        WordPageNumberFormat::from_str(value)
+    }
+
+    /// Set the page number display format on every section.
+    pub fn set_page_number_format(
+        &mut self,
+        format: WordPageNumberFormat,
+    ) -> Result<(), WordError> {
+        self.update_section_properties(|props| {
+            let numbering = props.page_numbering.get_or_insert_with(Default::default);
+            numbering.format = Some(format.as_str().to_owned());
+        });
+        self.save_and_reload()
+    }
+
+    /// Explicit starting page number of the final section, when set.
+    pub fn page_number_start(&self) -> Option<u32> {
+        self.text
+            .body()
+            .final_section_properties
+            .as_ref()
+            .and_then(|props| props.page_numbering.as_ref())
+            .and_then(|numbering| numbering.start)
+            .map(|start| start.round() as u32)
+    }
+
+    /// Restart page numbering at `start` (1–32767) on every section, or clear the
+    /// explicit start with `None`.
+    pub fn set_page_number_start(&mut self, start: Option<u32>) -> Result<(), WordError> {
+        if let Some(start) = start {
+            if !(1..=32_767).contains(&start) {
+                return Err(WordError("起始页码需在 1 到 32767 之间".to_owned()));
+            }
+        }
+        self.update_section_properties(|props| {
+            let numbering = props.page_numbering.get_or_insert_with(Default::default);
+            numbering.start = start.map(f64::from);
+        });
+        self.save_and_reload()
+    }
+
+    /// Vertical alignment of body text on the final section's pages.
+    pub fn section_vertical_alignment(&self) -> WordSectionVerticalAlignment {
+        match self
+            .text
+            .body()
+            .final_section_properties
+            .as_ref()
+            .and_then(|props| props.vertical_align.as_deref())
+        {
+            Some("center") => WordSectionVerticalAlignment::Center,
+            Some("bottom") => WordSectionVerticalAlignment::Bottom,
+            Some("both") => WordSectionVerticalAlignment::Both,
+            _ => WordSectionVerticalAlignment::Top,
+        }
+    }
+
+    /// Set body vertical alignment on every section.
+    pub fn set_section_vertical_alignment(
+        &mut self,
+        alignment: WordSectionVerticalAlignment,
+    ) -> Result<(), WordError> {
+        let value = match alignment {
+            WordSectionVerticalAlignment::Top => "top",
+            WordSectionVerticalAlignment::Center => "center",
+            WordSectionVerticalAlignment::Bottom => "bottom",
+            WordSectionVerticalAlignment::Both => "both",
+        };
+        self.update_section_properties(|props| {
+            props.vertical_align = Some(value.to_owned());
         });
         self.save_and_reload()
     }
@@ -6926,6 +7050,9 @@ impl WordView {
         let mut paragraph_border_choice: Option<WordParagraphBorder> = None;
         let mut page_border_choice: Option<WordPageBorder> = None;
         let mut page_number_choice: Option<Option<WordPageNumber>> = None;
+        let mut page_number_format_choice: Option<WordPageNumberFormat> = None;
+        let mut page_number_start_choice: Option<Option<u32>> = None;
+        let mut vertical_align_choice: Option<WordSectionVerticalAlignment> = None;
         let selected = self.selected_paragraph;
         let keep_with_next_on = selected
             .map(|index| self.document.paragraph_keep_with_next(index))
@@ -7383,6 +7510,17 @@ impl WordView {
                                         page_size = Some(size);
                                     }
                                 }
+                                ui.separator();
+                                for (label, alignment) in [
+                                    ("页面顶端对齐", WordSectionVerticalAlignment::Top),
+                                    ("页面垂直居中", WordSectionVerticalAlignment::Center),
+                                    ("页面底端对齐", WordSectionVerticalAlignment::Bottom),
+                                    ("页面两端对齐", WordSectionVerticalAlignment::Both),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        vertical_align_choice = Some(alignment);
+                                    }
+                                }
                             });
                         MenuButton::new("页眉页脚")
                             .icon(Icon::FileText)
@@ -7465,6 +7603,27 @@ impl WordView {
                                     if menu_item(ui, label, None, None, false).clicked() {
                                         page_number_choice = Some(Some(style));
                                     }
+                                }
+                                ui.separator();
+                                for (label, format) in [
+                                    ("阿拉伯数字页码", WordPageNumberFormat::Decimal),
+                                    ("小写罗马数字页码", WordPageNumberFormat::LowerRoman),
+                                    ("大写罗马数字页码", WordPageNumberFormat::UpperRoman),
+                                    ("小写字母页码", WordPageNumberFormat::LowerLetter),
+                                    ("大写字母页码", WordPageNumberFormat::UpperLetter),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        page_number_format_choice = Some(format);
+                                    }
+                                }
+                                ui.separator();
+                                if menu_item(ui, "从第 1 页开始编号", None, None, false).clicked()
+                                {
+                                    page_number_start_choice = Some(Some(1));
+                                }
+                                if menu_item(ui, "清除起始页码", None, None, false).clicked()
+                                {
+                                    page_number_start_choice = Some(None);
                                 }
                                 ui.separator();
                                 if menu_item(ui, "移除页码", None, None, false).clicked() {
@@ -7714,6 +7873,42 @@ impl WordView {
                 None => self.document.clear_footer_page_number(),
             };
             match result {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                    self.editing = None;
+                }
+                Err(error) => self.render_error = Some(error.to_string()),
+            }
+        }
+        if let Some(format) = page_number_format_choice {
+            match self.document.set_page_number_format(format) {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                    self.editing = None;
+                }
+                Err(error) => self.render_error = Some(error.to_string()),
+            }
+        }
+        if let Some(start) = page_number_start_choice {
+            match self.document.set_page_number_start(start) {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                    self.editing = None;
+                }
+                Err(error) => self.render_error = Some(error.to_string()),
+            }
+        }
+        if let Some(alignment) = vertical_align_choice {
+            match self.document.set_section_vertical_alignment(alignment) {
                 Ok(()) => {
                     self.dirty = true;
                     self.pages.clear();
@@ -8907,6 +9102,68 @@ mod tests {
             .as_ref()
             .and_then(|props| props.page_borders.as_ref())
             .is_none());
+    }
+
+    #[test]
+    fn sets_page_number_format_start_and_vertical_alignment() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        assert_eq!(document.page_number_format(), WordPageNumberFormat::Decimal);
+        assert_eq!(document.page_number_start(), None);
+        assert_eq!(
+            document.section_vertical_alignment(),
+            WordSectionVerticalAlignment::Top
+        );
+        document
+            .set_page_number_format(WordPageNumberFormat::LowerRoman)
+            .expect("roman format");
+        document.set_page_number_start(Some(3)).expect("start page");
+        document
+            .set_section_vertical_alignment(WordSectionVerticalAlignment::Center)
+            .expect("vertical center");
+        assert_eq!(
+            document.page_number_format(),
+            WordPageNumberFormat::LowerRoman
+        );
+        assert_eq!(document.page_number_start(), Some(3));
+        assert_eq!(
+            document.section_vertical_alignment(),
+            WordSectionVerticalAlignment::Center
+        );
+        let mut reopened = WordDocument::from_bytes(document.save_bytes().expect("save"))
+            .expect("reopen page numbering");
+        assert_eq!(
+            reopened.page_number_format(),
+            WordPageNumberFormat::LowerRoman
+        );
+        assert_eq!(reopened.page_number_start(), Some(3));
+        assert_eq!(
+            reopened.section_vertical_alignment(),
+            WordSectionVerticalAlignment::Center
+        );
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        reopened
+            .set_footer_page_number(WordPageNumber::PageOf)
+            .expect("footer page number");
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        reopened
+            .set_page_number_format(WordPageNumberFormat::UpperLetter)
+            .expect("upper letter");
+        reopened.set_page_number_start(None).expect("clear start");
+        assert_eq!(
+            reopened.page_number_format(),
+            WordPageNumberFormat::UpperLetter
+        );
+        assert_eq!(reopened.page_number_start(), None);
+        reopened
+            .set_section_vertical_alignment(WordSectionVerticalAlignment::Both)
+            .expect("vertical both");
+        assert_eq!(
+            reopened.section_vertical_alignment(),
+            WordSectionVerticalAlignment::Both
+        );
+        assert!(reopened.set_page_number_start(Some(0)).is_err());
+        assert!(reopened.set_page_number_start(Some(40_000)).is_err());
+        assert!(reopened.render_page(0, 0.5).is_ok());
     }
 
     #[test]
