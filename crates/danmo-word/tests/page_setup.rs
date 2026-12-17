@@ -1,6 +1,6 @@
 //! Word page setup through the ribbon.
 
-use danmo_word::WordView;
+use danmo_word::{WordPaperSize, WordView};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 
@@ -34,5 +34,15 @@ fn ribbon_sets_landscape_and_narrow_margins() {
     harness.get_by_label("窄边距").click();
     harness.run_steps(5);
     assert_eq!(harness.state().document().page_setup().margin_top, 720.0);
+    harness.get_by_label("页面设置").click();
+    harness.run_steps(2);
+    harness.get_by_label("A5").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness.state().document().paper_size(),
+        Some(WordPaperSize::A5)
+    );
+    assert!(harness.state().document().page_setup().landscape);
+    assert!(harness.state().document().render_page(0, 0.5).is_ok());
     assert!(harness.state().is_dirty());
 }

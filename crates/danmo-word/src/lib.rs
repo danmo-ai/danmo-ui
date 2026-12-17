@@ -946,6 +946,38 @@ pub type WordImageSource = (Vec<u8>, String);
 
 type ImagePicker = Box<dyn Fn() -> Option<WordImageSource>>;
 
+/// Common paper sizes, in portrait twips.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordPaperSize {
+    A3,
+    A4,
+    A5,
+    Letter,
+    Legal,
+}
+
+impl WordPaperSize {
+    pub fn dimensions(self) -> (f64, f64) {
+        match self {
+            Self::A3 => (16_838.0, 23_811.0),
+            Self::A4 => (11_906.0, 16_838.0),
+            Self::A5 => (8_391.0, 11_906.0),
+            Self::Letter => (12_240.0, 15_840.0),
+            Self::Legal => (12_240.0, 20_160.0),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::A3 => "A3",
+            Self::A4 => "A4",
+            Self::A5 => "A5",
+            Self::Letter => "Letter",
+            Self::Legal => "Legal",
+        }
+    }
+}
+
 /// Page setup read from the final section, with margins in twips.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WordPageSetup {
@@ -2252,6 +2284,51 @@ impl WordDocument {
                 .or(defaults.margin_right)
                 .unwrap_or(1_440.0),
         }
+    }
+
+    /// Recognized paper size of the final section, when it matches a preset.
+    pub fn paper_size(&self) -> Option<WordPaperSize> {
+        let defaults = docx_parse::section::default_section_properties();
+        let authored = self.text.body().final_section_properties.as_ref();
+        let width = authored
+            .and_then(|props| props.page_width)
+            .or(defaults.page_width)
+            .unwrap_or(12_240.0);
+        let height = authored
+            .and_then(|props| props.page_height)
+            .or(defaults.page_height)
+            .unwrap_or(15_840.0);
+        let short = width.min(height);
+        let long = width.max(height);
+        [
+            WordPaperSize::A3,
+            WordPaperSize::A4,
+            WordPaperSize::A5,
+            WordPaperSize::Letter,
+            WordPaperSize::Legal,
+        ]
+        .into_iter()
+        .find(|size| {
+            let (preset_w, preset_h) = size.dimensions();
+            (short - preset_w).abs() <= 8.0 && (long - preset_h).abs() <= 8.0
+        })
+    }
+
+    /// Switch every section to a paper size, keeping the current orientation.
+    pub fn set_page_size(&mut self, size: WordPaperSize) -> Result<(), WordError> {
+        let landscape = self.page_setup().landscape;
+        let (width, height) = size.dimensions();
+        let (width, height) = if landscape {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        self.update_section_properties(|props| {
+            props.page_width = Some(width);
+            props.page_height = Some(height);
+            props.orientation = Some(if landscape { "landscape" } else { "portrait" }.to_owned());
+        });
+        self.save_and_reload()
     }
 
     /// Number of equal columns used by the final section (at least 1).
@@ -5598,6 +5675,7 @@ impl WordView {
         let mut insert_image = false;
         let mut page_orientation: Option<bool> = None;
         let mut page_margin: Option<f64> = None;
+        let mut page_size: Option<WordPaperSize> = None;
         let mut header_footer_choice: Option<bool> = None;
         let mut watermark_choice: Option<String> = None;
         let mut column_choice: Option<u8> = None;
@@ -5987,6 +6065,18 @@ impl WordView {
                                         page_margin = Some(margin);
                                     }
                                 }
+                                ui.separator();
+                                for size in [
+                                    WordPaperSize::A4,
+                                    WordPaperSize::A3,
+                                    WordPaperSize::A5,
+                                    WordPaperSize::Letter,
+                                    WordPaperSize::Legal,
+                                ] {
+                                    if menu_item(ui, size.label(), None, None, false).clicked() {
+                                        page_size = Some(size);
+                                    }
+                                }
                             });
                         MenuButton::new("页眉页脚")
                             .icon(Icon::FileText)
@@ -6234,6 +6324,18 @@ impl WordView {
         }
         if let Some(preset) = page_border_choice {
             match self.document.set_page_border(preset) {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                    self.editing = None;
+                }
+                Err(error) => self.render_error = Some(error.to_string()),
+            }
+        }
+        if let Some(size) = page_size {
+            match self.document.set_page_size(size) {
                 Ok(()) => {
                     self.dirty = true;
                     self.pages.clear();
@@ -8215,6 +8317,33 @@ mod tests {
         assert_eq!(document.page_setup().margin_top, initial.margin_top);
         assert!(document.undo().expect("undo orientation"));
         assert!(!document.page_setup().landscape);
+    }
+
+    #[test]
+    fn switches_paper_size_preserving_orientation() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        document
+            .set_page_size(WordPaperSize::Letter)
+            .expect("letter");
+        assert_eq!(document.paper_size(), Some(WordPaperSize::Letter));
+        document.set_page_size(WordPaperSize::A3).expect("a3");
+        assert_eq!(document.paper_size(), Some(WordPaperSize::A3));
+        let portrait = document.page_setup();
+        assert!(!portrait.landscape);
+        let (a3_w, a3_h) = document.page_size(0);
+        assert!(a3_w < a3_h);
+        document.set_page_orientation(true).expect("landscape");
+        document.set_page_size(WordPaperSize::A5).expect("a5");
+        assert_eq!(document.paper_size(), Some(WordPaperSize::A5));
+        assert!(document.page_setup().landscape);
+        let (a5_w, a5_h) = document.page_size(0);
+        assert!(a5_w > a5_h);
+        let reopened = WordDocument::from_bytes(document.save_bytes().expect("save"))
+            .expect("reopen paper size");
+        assert_eq!(reopened.paper_size(), Some(WordPaperSize::A5));
+        assert!(reopened.page_setup().landscape);
+        assert!(document.render_page(0, 0.5).is_ok());
+        let _ = (a3_w, a3_h);
     }
 
     #[test]
