@@ -144,6 +144,33 @@ pub struct WordNote {
     pub text: String,
 }
 
+/// Alignment of a Word tab stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordTabAlignment {
+    Left,
+    Center,
+    Right,
+    Decimal,
+}
+
+/// Leader line drawn to a Word tab stop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WordTabLeader {
+    #[default]
+    None,
+    Dot,
+    Hyphen,
+    Underscore,
+}
+
+/// One custom tab stop on a paragraph.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WordTabStop {
+    pub position: f64,
+    pub alignment: WordTabAlignment,
+    pub leader: WordTabLeader,
+}
+
 /// Paragraph indentation in points; a negative `first_line` is a hanging indent.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WordParagraphIndent {
@@ -2210,6 +2237,82 @@ impl WordDocument {
             return Err(WordError("注释不存在".to_owned()));
         }
         self.save_and_reload()
+    }
+
+    /// Custom tab stops of a paragraph in points.
+    pub fn paragraph_tab_stops(&self, index: usize) -> Vec<WordTabStop> {
+        self.text
+            .paragraphs()
+            .get(index)
+            .copied()
+            .and_then(|paragraph| paragraph.formatting.as_ref())
+            .and_then(|formatting| formatting.tabs.as_deref())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|stop| {
+                let alignment = match stop.alignment.as_str() {
+                    "center" => WordTabAlignment::Center,
+                    "right" => WordTabAlignment::Right,
+                    "decimal" => WordTabAlignment::Decimal,
+                    "left" | "start" => WordTabAlignment::Left,
+                    _ => return None,
+                };
+                let leader = match stop.leader.as_deref() {
+                    Some("dot") | Some("middleDot") => WordTabLeader::Dot,
+                    Some("hyphen") => WordTabLeader::Hyphen,
+                    Some("underscore") => WordTabLeader::Underscore,
+                    _ => WordTabLeader::None,
+                };
+                Some(WordTabStop {
+                    position: stop.position / 20.0,
+                    alignment,
+                    leader,
+                })
+            })
+            .collect()
+    }
+
+    /// Replace a paragraph's custom tab stops (positions in points, sorted).
+    pub fn set_paragraph_tab_stops(
+        &mut self,
+        index: usize,
+        stops: Vec<WordTabStop>,
+    ) -> Result<(), WordError> {
+        if stops.len() > 32 {
+            return Err(WordError("制表位数量超出范围".to_owned()));
+        }
+        if stops
+            .iter()
+            .any(|stop| !stop.position.is_finite() || !(0.0..=720.0).contains(&stop.position))
+        {
+            return Err(WordError("制表位位置超出范围".to_owned()));
+        }
+        let mut stops = stops;
+        stops.sort_by(|left, right| left.position.total_cmp(&right.position));
+        let converted: Vec<docx_parse::TabStop> = stops
+            .into_iter()
+            .map(|stop| docx_parse::TabStop {
+                position: (stop.position * 20.0).round(),
+                alignment: match stop.alignment {
+                    WordTabAlignment::Left => "left",
+                    WordTabAlignment::Center => "center",
+                    WordTabAlignment::Right => "right",
+                    WordTabAlignment::Decimal => "decimal",
+                }
+                .to_owned(),
+                leader: match stop.leader {
+                    WordTabLeader::None => None,
+                    WordTabLeader::Dot => Some("dot".to_owned()),
+                    WordTabLeader::Hyphen => Some("hyphen".to_owned()),
+                    WordTabLeader::Underscore => Some("underscore".to_owned()),
+                },
+            })
+            .collect();
+        self.mutate_paragraph(index, move |paragraph| {
+            let formatting = paragraph.formatting.get_or_insert_with(Default::default);
+            formatting.tabs = (!converted.is_empty()).then_some(converted);
+            Ok(())
+        })
     }
 
     /// Current paragraph indentation in points.
@@ -5102,6 +5205,15 @@ enum IndentOp {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabOp {
+    Left72,
+    Dot144,
+    Center216,
+    Right288,
+    Clear,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TableOp {
     InsertRowBefore,
     InsertRowAfter,
@@ -6743,6 +6855,7 @@ impl WordView {
         let mut paragraph_spacing: Option<(f64, f64)> = None;
         let mut indent_delta: Option<f64> = None;
         let mut indent_op: Option<IndentOp> = None;
+        let mut tab_op: Option<TabOp> = None;
         let mut keep_with_next_choice: Option<bool> = None;
         let mut keep_lines_choice: Option<bool> = None;
         let mut widow_choice: Option<bool> = None;
@@ -7109,6 +7222,18 @@ impl WordView {
                                 ] {
                                     if menu_item(ui, label, None, None, false).clicked() {
                                         indent_op = Some(op);
+                                    }
+                                }
+                                ui.separator();
+                                for (label, op) in [
+                                    ("制表位 72 pt", TabOp::Left72),
+                                    ("点线制表位 144 pt", TabOp::Dot144),
+                                    ("居中制表位 216 pt", TabOp::Center216),
+                                    ("右对齐制表位 288 pt", TabOp::Right288),
+                                    ("清除制表位", TabOp::Clear),
+                                ] {
+                                    if menu_item(ui, label, None, None, false).clicked() {
+                                        tab_op = Some(op);
                                     }
                                 }
                             });
@@ -8020,6 +8145,53 @@ impl WordView {
                     IndentOp::Clear => indent = WordParagraphIndent::default(),
                 }
                 match self.document.set_paragraph_indent(index, indent) {
+                    Ok(()) => {
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                        self.render_error = None;
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some(op) = tab_op {
+                let mut stops = self.document.paragraph_tab_stops(index);
+                match op {
+                    TabOp::Left72 => {
+                        stops.retain(|stop| (stop.position - 72.0).abs() > 0.1);
+                        stops.push(WordTabStop {
+                            position: 72.0,
+                            alignment: WordTabAlignment::Left,
+                            leader: WordTabLeader::None,
+                        });
+                    }
+                    TabOp::Dot144 => {
+                        stops.retain(|stop| (stop.position - 144.0).abs() > 0.1);
+                        stops.push(WordTabStop {
+                            position: 144.0,
+                            alignment: WordTabAlignment::Left,
+                            leader: WordTabLeader::Dot,
+                        });
+                    }
+                    TabOp::Center216 => {
+                        stops.retain(|stop| (stop.position - 216.0).abs() > 0.1);
+                        stops.push(WordTabStop {
+                            position: 216.0,
+                            alignment: WordTabAlignment::Center,
+                            leader: WordTabLeader::None,
+                        });
+                    }
+                    TabOp::Right288 => {
+                        stops.retain(|stop| (stop.position - 288.0).abs() > 0.1);
+                        stops.push(WordTabStop {
+                            position: 288.0,
+                            alignment: WordTabAlignment::Right,
+                            leader: WordTabLeader::None,
+                        });
+                    }
+                    TabOp::Clear => stops.clear(),
+                }
+                match self.document.set_paragraph_tab_stops(index, stops) {
                     Ok(()) => {
                         self.dirty = true;
                         self.pages.clear();
@@ -10030,6 +10202,100 @@ mod tests {
         assert!(reopened.notes(WordNoteKind::Endnote).is_empty());
         assert!(reopened.render_page(0, 0.5).is_ok());
         assert!(reopened.delete_note(WordNoteKind::Footnote, 99).is_err());
+    }
+
+    #[test]
+    fn sets_and_clears_paragraph_tab_stops() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let index = document
+            .paragraph_entries()
+            .into_iter()
+            .find(|entry| !entry.text.trim().is_empty())
+            .expect("body paragraph")
+            .index;
+        assert!(document.paragraph_tab_stops(index).is_empty());
+        document
+            .set_paragraph_tab_stops(
+                index,
+                vec![
+                    WordTabStop {
+                        position: 216.0,
+                        alignment: WordTabAlignment::Center,
+                        leader: WordTabLeader::None,
+                    },
+                    WordTabStop {
+                        position: 72.0,
+                        alignment: WordTabAlignment::Left,
+                        leader: WordTabLeader::Dot,
+                    },
+                    WordTabStop {
+                        position: 144.0,
+                        alignment: WordTabAlignment::Right,
+                        leader: WordTabLeader::Hyphen,
+                    },
+                ],
+            )
+            .expect("tab stops");
+        let stops = document.paragraph_tab_stops(index);
+        assert_eq!(stops.len(), 3);
+        assert_eq!(stops[0].position, 72.0);
+        assert_eq!(stops[0].leader, WordTabLeader::Dot);
+        assert_eq!(stops[1].position, 144.0);
+        assert_eq!(stops[1].alignment, WordTabAlignment::Right);
+        assert_eq!(stops[1].leader, WordTabLeader::Hyphen);
+        assert_eq!(stops[2].position, 216.0);
+        assert_eq!(stops[2].alignment, WordTabAlignment::Center);
+        let formatting = document
+            .text
+            .paragraphs()
+            .get(index)
+            .and_then(|paragraph| paragraph.formatting.clone())
+            .expect("formatting");
+        let tabs = formatting.tabs.expect("tabs");
+        assert_eq!(tabs[0].position, 1_440.0);
+        assert_eq!(tabs[0].alignment, "left");
+        assert_eq!(tabs[0].leader.as_deref(), Some("dot"));
+        assert_eq!(tabs[2].position, 4_320.0);
+        let mut reopened = WordDocument::from_bytes(document.save_bytes().expect("save"))
+            .expect("reopen tab stops");
+        let stops = reopened.paragraph_tab_stops(index);
+        assert_eq!(stops.len(), 3);
+        assert_eq!(stops[0].position, 72.0);
+        assert_eq!(stops[0].leader, WordTabLeader::Dot);
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        reopened
+            .set_paragraph_tab_stops(index, Vec::new())
+            .expect("clear tabs");
+        assert!(reopened.paragraph_tab_stops(index).is_empty());
+        assert!(reopened
+            .set_paragraph_tab_stops(
+                index,
+                vec![WordTabStop {
+                    position: -1.0,
+                    alignment: WordTabAlignment::Left,
+                    leader: WordTabLeader::None,
+                }]
+            )
+            .is_err());
+        assert!(reopened
+            .set_paragraph_tab_stops(
+                index,
+                vec![WordTabStop {
+                    position: 800.0,
+                    alignment: WordTabAlignment::Left,
+                    leader: WordTabLeader::None,
+                }]
+            )
+            .is_err());
+        let too_many = vec![
+            WordTabStop {
+                position: 72.0,
+                alignment: WordTabAlignment::Left,
+                leader: WordTabLeader::None,
+            };
+            33
+        ];
+        assert!(reopened.set_paragraph_tab_stops(index, too_many).is_err());
     }
 
     #[test]
