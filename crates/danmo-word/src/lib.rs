@@ -71,6 +71,10 @@ pub struct WordRunFormat {
     pub highlight: Option<Option<String>>,
     /// Applies or clears superscript / subscript baseline.
     pub baseline: Option<WordBaseline>,
+    /// Applies small caps / all caps or restores normal casing.
+    pub caps: Option<WordCaps>,
+    /// Applies or clears hidden text.
+    pub hidden: Option<bool>,
 }
 
 /// Baseline offset for a run.
@@ -79,6 +83,21 @@ pub enum WordBaseline {
     Normal,
     Superscript,
     Subscript,
+}
+
+/// Capitalization effect applied to a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordCaps {
+    Normal,
+    SmallCaps,
+    AllCaps,
+}
+
+/// One paragraph style defined or implied by the document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WordStyleInfo {
+    pub id: String,
+    pub name: String,
 }
 
 /// Kind of a Word note attached to a paragraph.
@@ -2606,6 +2625,25 @@ impl WordDocument {
                 if let Some(baseline) = patch.baseline {
                     formatting.vert_align = baseline_value(baseline).map(str::to_owned);
                 }
+                if let Some(caps) = patch.caps {
+                    match caps {
+                        WordCaps::Normal => {
+                            formatting.small_caps = None;
+                            formatting.all_caps = None;
+                        }
+                        WordCaps::SmallCaps => {
+                            formatting.small_caps = Some(true);
+                            formatting.all_caps = None;
+                        }
+                        WordCaps::AllCaps => {
+                            formatting.all_caps = Some(true);
+                            formatting.small_caps = None;
+                        }
+                    }
+                }
+                if let Some(hidden) = patch.hidden {
+                    formatting.hidden = hidden.then_some(true);
+                }
             }
         }
         let bytes = self
@@ -3340,6 +3378,91 @@ impl WordDocument {
             Some("subscript") => WordBaseline::Subscript,
             _ => WordBaseline::Normal,
         }
+    }
+
+    /// Capitalization effect of a paragraph's first run.
+    pub fn paragraph_caps(&self, index: usize) -> WordCaps {
+        let Some(paragraph) = self.text.paragraphs().get(index).copied() else {
+            return WordCaps::Normal;
+        };
+        let formatting = paragraph_runs(paragraph)
+            .into_iter()
+            .find_map(|run| run.formatting.as_ref());
+        let Some(formatting) = formatting else {
+            return WordCaps::Normal;
+        };
+        if formatting.small_caps == Some(true) {
+            WordCaps::SmallCaps
+        } else if formatting.all_caps == Some(true) {
+            WordCaps::AllCaps
+        } else {
+            WordCaps::Normal
+        }
+    }
+
+    /// Whether a paragraph's text is hidden.
+    pub fn paragraph_hidden(&self, index: usize) -> bool {
+        self.text
+            .paragraphs()
+            .get(index)
+            .copied()
+            .and_then(|paragraph| {
+                paragraph_runs(paragraph)
+                    .into_iter()
+                    .find_map(|run| run.formatting.as_ref()?.hidden)
+            })
+            .unwrap_or(false)
+    }
+
+    /// Set or clear small caps / all caps on every run of a paragraph.
+    pub fn set_paragraph_caps(&mut self, index: usize, caps: WordCaps) -> Result<(), WordError> {
+        self.mutate_paragraph(index, move |paragraph| {
+            for run in paragraph_runs_mut(paragraph) {
+                let formatting = run.formatting.get_or_insert_with(Default::default);
+                match caps {
+                    WordCaps::Normal => {
+                        formatting.small_caps = None;
+                        formatting.all_caps = None;
+                    }
+                    WordCaps::SmallCaps => {
+                        formatting.small_caps = Some(true);
+                        formatting.all_caps = None;
+                    }
+                    WordCaps::AllCaps => {
+                        formatting.all_caps = Some(true);
+                        formatting.small_caps = None;
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Hide or show every run of a paragraph.
+    pub fn set_paragraph_hidden(&mut self, index: usize, hidden: bool) -> Result<(), WordError> {
+        self.mutate_paragraph(index, move |paragraph| {
+            for run in paragraph_runs_mut(paragraph) {
+                let formatting = run.formatting.get_or_insert_with(Default::default);
+                formatting.hidden = hidden.then_some(true);
+            }
+            Ok(())
+        })
+    }
+
+    /// Paragraph styles available in the document's style definitions.
+    pub fn paragraph_styles(&self) -> Vec<WordStyleInfo> {
+        let Some(styles) = self.text.model().styles.as_ref() else {
+            return Vec::new();
+        };
+        styles
+            .styles
+            .iter()
+            .filter(|style| style.style_type == "paragraph" && style.hidden != Some(true))
+            .map(|style| WordStyleInfo {
+                id: style.style_id.clone(),
+                name: style.name.clone().unwrap_or_else(|| style.style_id.clone()),
+            })
+            .collect()
     }
 
     /// Background shading fill of a paragraph as `#rrggbb`.
@@ -7068,7 +7191,9 @@ impl WordView {
         let mut character_spacing: Option<Option<f64>> = None;
         let mut text_color = None;
         let mut alignment = None;
-        let mut style: Option<&'static str> = None;
+        let mut style: Option<String> = None;
+        let mut caps_choice: Option<WordCaps> = None;
+        let mut hidden_choice: Option<bool> = None;
         let mut insert: Option<(bool, String)> = None;
         let mut insert_table: Option<(usize, usize)> = None;
         let mut table_op: Option<TableOp> = None;
@@ -7270,6 +7395,29 @@ impl WordView {
                                         baseline = Some(value);
                                     }
                                 }
+                                ui.separator();
+                                for (label, value) in [
+                                    ("小型大写字母", WordCaps::SmallCaps),
+                                    ("全部大写", WordCaps::AllCaps),
+                                    ("正常大小写", WordCaps::Normal),
+                                ] {
+                                    if menu_item(ui, label, None, None, !enabled).clicked()
+                                        && enabled
+                                    {
+                                        caps_choice = Some(value);
+                                    }
+                                }
+                                ui.separator();
+                                if menu_item(ui, "隐藏文字", None, None, !enabled).clicked()
+                                    && enabled
+                                {
+                                    hidden_choice = Some(true);
+                                }
+                                if menu_item(ui, "显示隐藏文字", None, None, !enabled).clicked()
+                                    && enabled
+                                {
+                                    hidden_choice = Some(false);
+                                }
                             });
                     });
                     ribbon_divider(ui);
@@ -7290,18 +7438,32 @@ impl WordView {
                     ribbon_divider(ui);
                     ribbon_divider(ui);
                     ribbon_group(ui, "样式", |ui| {
+                        let mut styles = vec![
+                            ("Normal".to_owned(), "正文".to_owned()),
+                            ("Heading1".to_owned(), "标题 1".to_owned()),
+                            ("Heading2".to_owned(), "标题 2".to_owned()),
+                            ("Heading3".to_owned(), "标题 3".to_owned()),
+                        ];
+                        for defined in self.document.paragraph_styles() {
+                            if styles.iter().any(|(id, _)| id == &defined.id) {
+                                continue;
+                            }
+                            let label = match defined.id.as_str() {
+                                "Title" => "文档标题".to_owned(),
+                                "Subtitle" => "副标题".to_owned(),
+                                "Quote" => "引用".to_owned(),
+                                "IntenseQuote" => "强调引用".to_owned(),
+                                _ => defined.name,
+                            };
+                            styles.push((defined.id, label));
+                        }
                         MenuButton::new("段落样式")
                             .icon(Icon::List)
                             .icon_only(true)
                             .show(ui, |ui| {
-                                for (label, value) in [
-                                    ("正文", "Normal"),
-                                    ("标题 1", "Heading1"),
-                                    ("标题 2", "Heading2"),
-                                    ("标题 3", "Heading3"),
-                                ] {
+                                for (value, label) in &styles {
                                     if menu_item(ui, label, None, None, false).clicked() {
-                                        style = Some(value);
+                                        style = Some(value.clone());
                                     }
                                 }
                             });
@@ -8326,6 +8488,44 @@ impl WordView {
                     Err(error) => self.render_error = Some(error.to_string()),
                 }
             }
+            if let Some(value) = caps_choice {
+                let result = if let Some((start, end)) = active_range {
+                    self.document.format_range(
+                        index,
+                        start,
+                        end,
+                        WordRunFormat {
+                            caps: Some(value),
+                            ..Default::default()
+                        },
+                    )
+                } else {
+                    self.document.set_paragraph_caps(index, value)
+                };
+                match result {
+                    Ok(()) => changed = true,
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some(value) = hidden_choice {
+                let result = if let Some((start, end)) = active_range {
+                    self.document.format_range(
+                        index,
+                        start,
+                        end,
+                        WordRunFormat {
+                            hidden: Some(value),
+                            ..Default::default()
+                        },
+                    )
+                } else {
+                    self.document.set_paragraph_hidden(index, value)
+                };
+                match result {
+                    Ok(()) => changed = true,
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
             if let Some(value) = paragraph_shading_choice {
                 match self.document.set_paragraph_shading(index, value.as_deref()) {
                     Ok(()) => changed = true,
@@ -8461,7 +8661,7 @@ impl WordView {
                 self.pages.clear();
                 self.order.clear();
             }
-            if let Some(value) = style {
+            if let Some(value) = &style {
                 match self.document.set_paragraph_style(index, value) {
                     Ok(()) => {
                         self.dirty = true;
@@ -10803,6 +11003,81 @@ mod tests {
             33
         ];
         assert!(reopened.set_paragraph_tab_stops(index, too_many).is_err());
+    }
+
+    #[test]
+    fn applies_caps_hidden_text_and_lists_paragraph_styles() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let index = document
+            .paragraph_entries()
+            .into_iter()
+            .find(|entry| !entry.text.trim().is_empty())
+            .expect("body paragraph")
+            .index;
+        let styles = document.paragraph_styles();
+        assert!(styles.iter().any(|style| style.id == "Normal"));
+        assert!(styles.iter().any(|style| style.id == "Heading1"));
+        assert!(styles.iter().any(|style| style.id == "Title"));
+        assert_eq!(document.paragraph_caps(index), WordCaps::Normal);
+        assert!(!document.paragraph_hidden(index));
+        document
+            .set_paragraph_caps(index, WordCaps::SmallCaps)
+            .expect("small caps");
+        assert_eq!(document.paragraph_caps(index), WordCaps::SmallCaps);
+        let formatting = document
+            .text
+            .paragraphs()
+            .get(index)
+            .map(|paragraph| paragraph_runs(paragraph))
+            .expect("paragraph")
+            .into_iter()
+            .filter_map(|run| run.formatting.clone())
+            .find(|formatting| formatting.small_caps == Some(true))
+            .expect("small caps run formatting");
+        assert_eq!(formatting.small_caps, Some(true));
+        let mut reopened =
+            WordDocument::from_bytes(document.save_bytes().expect("save")).expect("reopen caps");
+        assert_eq!(reopened.paragraph_caps(index), WordCaps::SmallCaps);
+        reopened
+            .set_paragraph_caps(index, WordCaps::AllCaps)
+            .expect("all caps");
+        assert_eq!(reopened.paragraph_caps(index), WordCaps::AllCaps);
+        reopened
+            .set_paragraph_caps(index, WordCaps::Normal)
+            .expect("normal caps");
+        assert_eq!(reopened.paragraph_caps(index), WordCaps::Normal);
+        reopened
+            .set_paragraph_hidden(index, true)
+            .expect("hide text");
+        assert!(reopened.paragraph_hidden(index));
+        let reopened =
+            WordDocument::from_bytes(reopened.save_bytes().expect("save")).expect("reopen hidden");
+        assert!(reopened.paragraph_hidden(index));
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        let mut reopened = reopened;
+        reopened
+            .set_paragraph_hidden(index, false)
+            .expect("show text");
+        assert!(!reopened.paragraph_hidden(index));
+        let length = reopened
+            .paragraph_text(index)
+            .unwrap_or_default()
+            .chars()
+            .count();
+        reopened
+            .format_range(
+                index,
+                0,
+                length.min(1),
+                WordRunFormat {
+                    caps: Some(WordCaps::AllCaps),
+                    hidden: Some(true),
+                    ..Default::default()
+                },
+            )
+            .expect("range effects");
+        assert_eq!(reopened.paragraph_caps(index), WordCaps::AllCaps);
+        assert!(reopened.paragraph_hidden(index));
     }
 
     #[test]
