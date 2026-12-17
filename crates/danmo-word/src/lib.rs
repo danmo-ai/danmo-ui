@@ -902,6 +902,21 @@ pub enum WordPageBorder {
     None,
 }
 
+/// Horizontal alignment of a Word table between the page margins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordTableAlignment {
+    Left,
+    Center,
+    Right,
+}
+
+/// Width algorithm of a Word table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordTableLayout {
+    Autofit,
+    Fixed,
+}
+
 /// Border presets for one Word table cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordCellBorder {
@@ -3644,6 +3659,67 @@ impl WordDocument {
         }
     }
 
+    /// Horizontal alignment of a table (defaults to left).
+    pub fn table_alignment(&self, table_index: usize) -> WordTableAlignment {
+        let mut counter = 0usize;
+        let value = find_table(&self.text.body().content, table_index, &mut counter)
+            .and_then(|table| table.formatting.as_ref())
+            .and_then(|formatting| formatting.justification.as_deref());
+        match value {
+            Some("center") => WordTableAlignment::Center,
+            Some("right") => WordTableAlignment::Right,
+            _ => WordTableAlignment::Left,
+        }
+    }
+
+    /// Align a table left, center or right within the page margins.
+    pub fn set_table_alignment(
+        &mut self,
+        table_index: usize,
+        alignment: WordTableAlignment,
+    ) -> Result<(), WordError> {
+        let value = match alignment {
+            WordTableAlignment::Left => "left",
+            WordTableAlignment::Center => "center",
+            WordTableAlignment::Right => "right",
+        };
+        self.mutate_table(table_index, move |table| {
+            let formatting = table.formatting.get_or_insert_with(Default::default);
+            formatting.justification = Some(value.to_owned());
+            Ok(())
+        })
+    }
+
+    /// Current width algorithm of a table (defaults to autofit).
+    pub fn table_layout(&self, table_index: usize) -> WordTableLayout {
+        let mut counter = 0usize;
+        let value = find_table(&self.text.body().content, table_index, &mut counter)
+            .and_then(|table| table.formatting.as_ref())
+            .and_then(|formatting| formatting.layout.as_deref());
+        if value == Some("fixed") {
+            WordTableLayout::Fixed
+        } else {
+            WordTableLayout::Autofit
+        }
+    }
+
+    /// Switch a table between autofit and fixed layout.
+    pub fn set_table_layout(
+        &mut self,
+        table_index: usize,
+        layout: WordTableLayout,
+    ) -> Result<(), WordError> {
+        let value = match layout {
+            WordTableLayout::Autofit => "autofit",
+            WordTableLayout::Fixed => "fixed",
+        };
+        self.mutate_table(table_index, move |table| {
+            let formatting = table.formatting.get_or_insert_with(Default::default);
+            formatting.layout = Some(value.to_owned());
+            Ok(())
+        })
+    }
+
     /// Border preset of one table cell.
     pub fn table_cell_borders(
         &self,
@@ -4310,12 +4386,10 @@ enum TableStyleOp {
     HeaderOff,
     RowHeight24,
     RowHeight36,
-    RowHeight54,
     RowHeightExact,
     RowHeightClear,
     CantSplitOn,
     CantSplitOff,
-    MarginNone,
     MarginNarrow,
     MarginNormal,
     MarginWide,
@@ -4326,6 +4400,11 @@ enum TableStyleOp {
     CellBorderAll,
     CellBorderBottom,
     CellBorderNone,
+    TableAlignLeft,
+    TableAlignCenter,
+    TableAlignRight,
+    TableAutofit,
+    TableFixed,
 }
 
 /// The paragraph being edited, with the text the editor holds.
@@ -6255,7 +6334,6 @@ impl WordView {
                                 for (label, op) in [
                                     ("行高 24 pt", TableStyleOp::RowHeight24),
                                     ("行高 36 pt", TableStyleOp::RowHeight36),
-                                    ("行高 54 pt", TableStyleOp::RowHeight54),
                                     ("固定行高 36 pt", TableStyleOp::RowHeightExact),
                                     ("自动行高", TableStyleOp::RowHeightClear),
                                 ] {
@@ -6278,7 +6356,6 @@ impl WordView {
                                 }
                                 ui.separator();
                                 for (label, op) in [
-                                    ("无边距", TableStyleOp::MarginNone),
                                     ("窄边距", TableStyleOp::MarginNarrow),
                                     ("常规边距", TableStyleOp::MarginNormal),
                                     ("宽边距", TableStyleOp::MarginWide),
@@ -6298,6 +6375,20 @@ impl WordView {
                                         "单元格竖排（逆时针）",
                                         TableStyleOp::DirectionCounterClockwise,
                                     ),
+                                ] {
+                                    if menu_item(ui, label, None, None, !enabled).clicked()
+                                        && enabled
+                                    {
+                                        table_style = Some(op);
+                                    }
+                                }
+                                ui.separator();
+                                for (label, op) in [
+                                    ("表格左对齐", TableStyleOp::TableAlignLeft),
+                                    ("表格居中", TableStyleOp::TableAlignCenter),
+                                    ("表格右对齐", TableStyleOp::TableAlignRight),
+                                    ("表格自动调整", TableStyleOp::TableAutofit),
+                                    ("表格固定布局", TableStyleOp::TableFixed),
                                 ] {
                                     if menu_item(ui, label, None, None, !enabled).clicked()
                                         && enabled
@@ -6509,10 +6600,6 @@ impl WordView {
                     self.document
                         .set_table_row_height(table, row, 36.0, WordRowHeightRule::AtLeast)
                 }
-                TableStyleOp::RowHeight54 => {
-                    self.document
-                        .set_table_row_height(table, row, 54.0, WordRowHeightRule::AtLeast)
-                }
                 TableStyleOp::RowHeightExact => {
                     self.document
                         .set_table_row_height(table, row, 36.0, WordRowHeightRule::Exact)
@@ -6523,10 +6610,6 @@ impl WordView {
                 }
                 TableStyleOp::CantSplitOff => {
                     self.document.set_table_row_cant_split(table, row, false)
-                }
-                TableStyleOp::MarginNone => {
-                    self.document
-                        .set_table_cell_margin(table, row, col, Some(0.0))
                 }
                 TableStyleOp::MarginNarrow => {
                     self.document
@@ -6575,6 +6658,21 @@ impl WordView {
                     self.document
                         .set_table_cell_borders(table, row, col, WordCellBorder::None)
                 }
+                TableStyleOp::TableAlignLeft => self
+                    .document
+                    .set_table_alignment(table, WordTableAlignment::Left),
+                TableStyleOp::TableAlignCenter => self
+                    .document
+                    .set_table_alignment(table, WordTableAlignment::Center),
+                TableStyleOp::TableAlignRight => self
+                    .document
+                    .set_table_alignment(table, WordTableAlignment::Right),
+                TableStyleOp::TableAutofit => self
+                    .document
+                    .set_table_layout(table, WordTableLayout::Autofit),
+                TableStyleOp::TableFixed => self
+                    .document
+                    .set_table_layout(table, WordTableLayout::Fixed),
             };
             match result {
                 Ok(()) => {
@@ -7833,6 +7931,40 @@ mod tests {
         );
         assert!(reopened.set_paragraph_list_level(index, 9).is_err());
         assert!(reopened.render_page(0, 0.5).is_ok());
+    }
+
+    #[test]
+    fn aligns_tables_and_switches_table_layout() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        assert_eq!(document.table_alignment(0), WordTableAlignment::Left);
+        assert_eq!(document.table_layout(0), WordTableLayout::Autofit);
+        document
+            .set_table_alignment(0, WordTableAlignment::Center)
+            .expect("center table");
+        assert_eq!(document.table_alignment(0), WordTableAlignment::Center);
+        document
+            .set_table_layout(0, WordTableLayout::Fixed)
+            .expect("fixed layout");
+        assert_eq!(document.table_layout(0), WordTableLayout::Fixed);
+        let reopened = WordDocument::from_bytes(document.save_bytes().expect("save"))
+            .expect("reopen table layout");
+        assert_eq!(reopened.table_alignment(0), WordTableAlignment::Center);
+        assert_eq!(reopened.table_layout(0), WordTableLayout::Fixed);
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        document
+            .set_table_alignment(0, WordTableAlignment::Right)
+            .expect("right table");
+        assert_eq!(document.table_alignment(0), WordTableAlignment::Right);
+        document
+            .set_table_layout(0, WordTableLayout::Autofit)
+            .expect("autofit table");
+        assert_eq!(document.table_layout(0), WordTableLayout::Autofit);
+        assert!(document
+            .set_table_alignment(99, WordTableAlignment::Left)
+            .is_err());
+        assert!(document
+            .set_table_layout(99, WordTableLayout::Fixed)
+            .is_err());
     }
 
     #[test]

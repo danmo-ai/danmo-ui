@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Word 表格对齐与布局：新增 `WordTableAlignment`（左 / 居中 / 右）与 `WordTableLayout`（自动 / 固定）及 `table_alignment` / `set_table_alignment`、`table_layout` / `set_table_layout`，写回表级 justification / layout 并保存重排；「表格布局」菜单新增表格左 / 居中 / 右对齐与自动 / 固定布局预设（精简行高与边距菜单项以保持可点击）；新增模型往返 / 非法表格与功能区 kittest
 - Word 纸张尺寸：新增 `WordPaperSize`（A3 / A4 / A5 / Letter / Legal）与 `paper_size` / `set_page_size`，按当前纵向 / 横向切换各 section 页面宽高，保存重排并支持撤销；「页面设置」菜单新增纸张尺寸预设；新增模型方向保持 / 重开测试与功能区 kittest
 - Word 多级列表：内置 bullet / decimal 编号定义扩展为 9 级（序号 %1–%9 / 交替项目符号与逐级缩进），新增 `paragraph_list_level` / `set_paragraph_list_level`（0–8 校验、切换列表类型保留当前级别），「段落操作」菜单新增「增加列表级别 / 降低列表级别」；保存重开保留；新增多级往返 / 非法级别测试与功能区 kittest
 - Mermaid 架构图：新增 `architecture-beta` / `architecture` 解析与渲染（`group` / `service` / `junction` 与 `in group` 成员、端口连线 `id:L -- R:id` / `-->` 默认左右端口、分组容器与卡片 / 菱形节点布局及贝塞尔箭头），接入共享 `DiagramDirectives` 的 `click` / `classDef` / `class` / `style`（服务 / 分组可聚焦外链与悬停高亮）；未知分组 / 重复 id / 非法端口 / 未知外链样式目标回退源码卡片；新增解析单测与渲染 / 点击外链 kittest
