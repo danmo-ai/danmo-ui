@@ -146,6 +146,7 @@
 - Mermaid 架构图（architecture-beta 分组 / 服务 / junction 与端口连线）
 - Word 批注解决 / 重新打开 / 删除与锚点清理
 - Word 批注编辑与回复（嵌套 parent_id 与审阅面板内联编辑）
+- Word 脚注与尾注（FootnoteRef / EndnoteRef 插入、footnotes / endnotes 部件关系与分隔符、编辑 / 删除与注释编辑条）
 - Slides 文本框复制保留文字与样式；PDF 适合页面缩放模式
 - SplitPane 键盘可达性：分割条暴露 `Role::Splitter`，支持方向键 / Shift+方向键 / Home / End 调整并保持最小尺寸约束
 

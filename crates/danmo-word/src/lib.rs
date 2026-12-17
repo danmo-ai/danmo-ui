@@ -81,6 +81,69 @@ pub enum WordBaseline {
     Subscript,
 }
 
+/// Kind of a Word note attached to a paragraph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordNoteKind {
+    Footnote,
+    Endnote,
+}
+
+impl WordNoteKind {
+    fn story_type(self) -> &'static str {
+        match self {
+            Self::Footnote => "footnote",
+            Self::Endnote => "endnote",
+        }
+    }
+
+    fn reference_style(self) -> &'static str {
+        match self {
+            Self::Footnote => "FootnoteReference",
+            Self::Endnote => "EndnoteReference",
+        }
+    }
+
+    fn relation_type(self) -> &'static str {
+        match self {
+            Self::Footnote => {
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"
+            }
+            Self::Endnote => {
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes"
+            }
+        }
+    }
+
+    fn target(self) -> &'static str {
+        match self {
+            Self::Footnote => "footnotes.xml",
+            Self::Endnote => "endnotes.xml",
+        }
+    }
+
+    fn ref_mark_type(self) -> &'static str {
+        match self {
+            Self::Footnote => "footnoteRefMark",
+            Self::Endnote => "endnoteRefMark",
+        }
+    }
+
+    fn ref_type(self) -> &'static str {
+        match self {
+            Self::Footnote => "footnoteRef",
+            Self::Endnote => "endnoteRef",
+        }
+    }
+}
+
+/// One footnote or endnote with its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WordNote {
+    pub id: u32,
+    pub kind: WordNoteKind,
+    pub text: String,
+}
+
 /// Paragraph indentation in points; a negative `first_line` is a hanging indent.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WordParagraphIndent {
@@ -1824,6 +1887,329 @@ impl WordDocument {
             formatting.indent_left_chars = None;
             Ok(())
         })
+    }
+
+    /// Footnotes or endnotes currently in the document in id order.
+    pub fn notes(&self, kind: WordNoteKind) -> Vec<WordNote> {
+        let model = self.text.model();
+        let entries = match kind {
+            WordNoteKind::Footnote => &model.footnotes,
+            WordNoteKind::Endnote => &model.endnotes,
+        };
+        let mut notes: Vec<WordNote> = entries
+            .iter()
+            .filter(|note| !note.is_separator())
+            .filter_map(|note| {
+                let id = note.id.round();
+                if !id.is_finite() || id < 0.0 {
+                    return None;
+                }
+                let text = note
+                    .content
+                    .iter()
+                    .filter_map(|block| match block {
+                        betteroffice_docx::BlockContent::Paragraph(paragraph) => {
+                            Some(betteroffice_docx::get_paragraph_text(paragraph))
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Some(WordNote {
+                    id: id as u32,
+                    kind,
+                    text: text.trim_start().to_owned(),
+                })
+            })
+            .collect();
+        notes.sort_by_key(|note| note.id);
+        notes
+    }
+
+    /// Attach a footnote to the end of a body paragraph.
+    pub fn insert_footnote(&mut self, index: usize, text: &str) -> Result<u32, WordError> {
+        self.insert_note(WordNoteKind::Footnote, index, text)
+    }
+
+    /// Attach an endnote to the end of a body paragraph.
+    pub fn insert_endnote(&mut self, index: usize, text: &str) -> Result<u32, WordError> {
+        self.insert_note(WordNoteKind::Endnote, index, text)
+    }
+
+    fn insert_note(
+        &mut self,
+        kind: WordNoteKind,
+        index: usize,
+        text: &str,
+    ) -> Result<u32, WordError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(WordError("注释内容不能为空".to_owned()));
+        }
+        let id = {
+            let model = self.text.model_mut();
+            let max_id = match kind {
+                WordNoteKind::Footnote => &model.footnotes,
+                WordNoteKind::Endnote => &model.endnotes,
+            }
+            .iter()
+            .map(|note| note.id.round() as i64)
+            .max()
+            .unwrap_or(0)
+            .max(0);
+            let id = (max_id + 1) as u32;
+            let blocks = Self::build_note_blocks(kind, f64::from(id), text)?;
+            let separators = match kind {
+                WordNoteKind::Footnote => &mut model.footnote_separators,
+                WordNoteKind::Endnote => &mut model.endnote_separators,
+            };
+            if separators.is_empty() {
+                separators.extend(Self::build_note_separators(kind)?);
+            }
+            let entries = match kind {
+                WordNoteKind::Footnote => &mut model.footnotes,
+                WordNoteKind::Endnote => &mut model.endnotes,
+            };
+            entries.push(docx_parse::Note {
+                story_type: kind.story_type().to_owned(),
+                id: f64::from(id),
+                note_type: "normal".to_owned(),
+                content: blocks,
+                custom_root_bindings: Vec::new(),
+                verbatim_xml: None,
+                source_ordinal: None,
+            });
+            let mut seen = 0usize;
+            let mut found = None;
+            for block in &mut model.body.content {
+                let betteroffice_docx::BlockContent::Paragraph(paragraph) = block else {
+                    continue;
+                };
+                if seen == index {
+                    found = Some(paragraph);
+                    break;
+                }
+                seen += 1;
+            }
+            let Some(paragraph) = found else {
+                entries.pop();
+                return Err(WordError("段落不存在".to_owned()));
+            };
+            let reference: betteroffice_docx::InlineNode =
+                serde_json::from_value(serde_json::json!({
+                    "type": "run",
+                    "formatting": { "styleId": kind.reference_style() },
+                    "content": [{ "type": kind.ref_type(), "id": f64::from(id) }]
+                }))
+                .map_err(|error| WordError(error.to_string()))?;
+            std::sync::Arc::make_mut(paragraph)
+                .content
+                .push(docx_parse::ParagraphContent::Inline(reference));
+            id
+        };
+        self.ensure_note_relationship(kind);
+        self.save_and_reload()?;
+        Ok(id)
+    }
+
+    fn build_note_separators(kind: WordNoteKind) -> Result<Vec<docx_parse::Note>, WordError> {
+        let mut notes = Vec::with_capacity(2);
+        for (id, note_type, marker) in [
+            (-1.0, "separator", "separator"),
+            (0.0, "continuationSeparator", "continuationSeparator"),
+        ] {
+            let paragraph: betteroffice_docx::Paragraph =
+                serde_json::from_value(serde_json::json!({
+                    "type": "paragraph",
+                    "content": [{
+                        "type": "run",
+                        "content": [{ "type": marker }]
+                    }]
+                }))
+                .map_err(|error| WordError(error.to_string()))?;
+            notes.push(docx_parse::Note {
+                story_type: kind.story_type().to_owned(),
+                id,
+                note_type: note_type.to_owned(),
+                content: vec![betteroffice_docx::BlockContent::Paragraph(
+                    std::sync::Arc::new(paragraph),
+                )],
+                custom_root_bindings: Vec::new(),
+                verbatim_xml: None,
+                source_ordinal: None,
+            });
+        }
+        Ok(notes)
+    }
+
+    fn build_note_blocks(
+        kind: WordNoteKind,
+        id: f64,
+        text: &str,
+    ) -> Result<Vec<betteroffice_docx::BlockContent>, WordError> {
+        let lines: Vec<&str> = if text.is_empty() {
+            vec![""]
+        } else {
+            text.split('\n').collect()
+        };
+        let mut blocks = Vec::with_capacity(lines.len());
+        for (position, line) in lines.iter().enumerate() {
+            let content = if position == 0 {
+                serde_json::json!([{
+                    "type": "run",
+                    "formatting": { "styleId": kind.reference_style() },
+                    "content": [
+                        { "type": kind.ref_mark_type() },
+                        { "type": "text", "text": " " },
+                        { "type": "text", "text": line, "preserveSpace": true }
+                    ]
+                }])
+            } else {
+                serde_json::json!([{
+                    "type": "run",
+                    "content": [{ "type": "text", "text": line, "preserveSpace": true }]
+                }])
+            };
+            let paragraph: betteroffice_docx::Paragraph = serde_json::from_value(
+                serde_json::json!({ "type": "paragraph", "content": content }),
+            )
+            .map_err(|error| WordError(error.to_string()))?;
+            blocks.push(betteroffice_docx::BlockContent::Paragraph(
+                std::sync::Arc::new(paragraph),
+            ));
+        }
+        let _ = id;
+        Ok(blocks)
+    }
+
+    fn ensure_note_relationship(&mut self, kind: WordNoteKind) {
+        let model = self.text.model_mut();
+        if model
+            .relationships
+            .iter()
+            .any(|(_, relationship)| relationship.relationship_type == kind.relation_type())
+        {
+            return;
+        }
+        let mut ordinal = 1usize;
+        let id = loop {
+            let candidate = format!("rIdDanmo{}", kind.story_type());
+            if !model.relationships.iter().any(|(existing, relationship)| {
+                existing == &candidate || relationship.id == candidate
+            }) {
+                break candidate;
+            }
+            ordinal += 1;
+            if ordinal > 1000 {
+                break format!("rIdDanmo{}{}", kind.story_type(), ordinal);
+            }
+        };
+        model.relationships.push((
+            id.clone(),
+            docx_parse::Relationship {
+                id: id.clone(),
+                relationship_type: kind.relation_type().to_owned(),
+                target: kind.target().to_owned(),
+                target_mode: None,
+            },
+        ));
+    }
+
+    /// Replace the text of a footnote or endnote by id.
+    pub fn set_note_text(
+        &mut self,
+        kind: WordNoteKind,
+        id: u32,
+        text: &str,
+    ) -> Result<(), WordError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(WordError("注释内容不能为空".to_owned()));
+        }
+        let blocks = Self::build_note_blocks(kind, f64::from(id), text)?;
+        let mut changed = false;
+        {
+            let model = self.text.model_mut();
+            let entries = match kind {
+                WordNoteKind::Footnote => &mut model.footnotes,
+                WordNoteKind::Endnote => &mut model.endnotes,
+            };
+            for note in entries {
+                if !note.is_separator() && note.id.round() as u32 == id {
+                    note.content = blocks.clone();
+                    note.verbatim_xml = None;
+                    note.source_ordinal = None;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if !changed {
+            return Err(WordError("注释不存在".to_owned()));
+        }
+        self.save_and_reload()
+    }
+
+    /// Delete a footnote or endnote and remove its references from body paragraphs.
+    pub fn delete_note(&mut self, kind: WordNoteKind, id: u32) -> Result<(), WordError> {
+        let changed;
+        {
+            let model = self.text.model_mut();
+            let entries = match kind {
+                WordNoteKind::Footnote => &mut model.footnotes,
+                WordNoteKind::Endnote => &mut model.endnotes,
+            };
+            let before = entries.len();
+            entries.retain(|note| note.is_separator() || note.id.round() as u32 != id);
+            changed = entries.len() != before;
+            if changed {
+                fn strip(inline: &mut betteroffice_docx::InlineNode, kind: WordNoteKind, id: f64) {
+                    match inline {
+                        betteroffice_docx::InlineNode::Run(run) => {
+                            run.content.retain(|content| match (kind, content) {
+                                (
+                                    WordNoteKind::Footnote,
+                                    betteroffice_docx::RunContent::FootnoteRef { id: note, .. },
+                                )
+                                | (
+                                    WordNoteKind::Endnote,
+                                    betteroffice_docx::RunContent::EndnoteRef { id: note, .. },
+                                ) => (note.round() - id).abs() > 1e-9,
+                                _ => true,
+                            });
+                        }
+                        betteroffice_docx::InlineNode::Tracked(tracked) => {
+                            for child in &mut tracked.content {
+                                strip(child, kind, id);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for block in &mut model.body.content {
+                    if let betteroffice_docx::BlockContent::Paragraph(paragraph) = block {
+                        let paragraph = std::sync::Arc::make_mut(paragraph);
+                        for content in &mut paragraph.content {
+                            match content {
+                                docx_parse::ParagraphContent::Inline(inline) => {
+                                    strip(inline, kind, f64::from(id));
+                                }
+                                docx_parse::ParagraphContent::Tracked(tracked) => {
+                                    for inline in &mut tracked.content {
+                                        strip(inline, kind, f64::from(id));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !changed {
+            return Err(WordError("注释不存在".to_owned()));
+        }
+        self.save_and_reload()
     }
 
     /// Current paragraph indentation in points.
@@ -4682,6 +5068,11 @@ pub struct WordView {
     header_footer_first: bool,
     header_footer_text: String,
     header_footer_status: Option<String>,
+    note_bar_open: bool,
+    note_kind: WordNoteKind,
+    note_editing_id: Option<u32>,
+    note_text: String,
+    note_status: Option<String>,
 }
 
 impl WordView {
@@ -4743,6 +5134,11 @@ impl WordView {
             header_footer_first: false,
             header_footer_text: String::new(),
             header_footer_status: None,
+            note_bar_open: false,
+            note_kind: WordNoteKind::Footnote,
+            note_editing_id: None,
+            note_text: String::new(),
+            note_status: None,
         }
     }
 
@@ -5058,6 +5454,9 @@ impl WordView {
         if self.header_footer_open && self.editable() {
             self.show_header_footer_bar(ui);
         }
+        if self.note_bar_open && self.editable() {
+            self.show_note_bar(ui);
+        }
         if self.editable() {
             self.show_ribbon(ui);
         }
@@ -5359,6 +5758,167 @@ impl WordView {
         if close {
             self.header_footer_open = false;
             self.header_footer_status = None;
+        }
+    }
+
+    fn show_note_bar(&mut self, ui: &mut Ui) {
+        let theme = theme(ui.ctx());
+        let kind = self.note_kind;
+        let kind_label = match kind {
+            WordNoteKind::Footnote => "脚注",
+            WordNoteKind::Endnote => "尾注",
+        };
+        let notes = self.document.notes(kind);
+        let editing_id = self.note_editing_id;
+        let mut text = std::mem::take(&mut self.note_text);
+        let status = self.note_status.clone();
+        let selected = self.selected_paragraph;
+        let mut apply = false;
+        let mut close = false;
+        let mut edit_note: Option<u32> = None;
+        let mut delete_note: Option<u32> = None;
+        egui::Frame::new()
+            .fill(theme.palette.bg_page)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let target = match (editing_id, kind) {
+                        (Some(id), _) => format!("编辑{kind_label} {id}"),
+                        (None, WordNoteKind::Footnote) => "脚注".to_owned(),
+                        (None, WordNoteKind::Endnote) => "尾注".to_owned(),
+                    };
+                    ui.label(
+                        RichText::new(target)
+                            .font(theme.small_font())
+                            .color(theme.palette.label_secondary),
+                    );
+                    TextInput::new(&mut text)
+                        .placeholder(&format!("输入{kind_label}内容…"))
+                        .accessible_name(&format!("{kind_label}内容"))
+                        .width(300.0)
+                        .show(ui);
+                    let ready =
+                        !text.trim().is_empty() && (editing_id.is_some() || selected.is_some());
+                    if Button::new("应用")
+                        .size(ControlSize::Small)
+                        .enabled(ready)
+                        .show(ui)
+                        .clicked()
+                    {
+                        apply = true;
+                    }
+                    if IconButton::new(Icon::Close, "关闭注释")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                    if let Some(status) = &status {
+                        ui.label(
+                            RichText::new(status)
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                        );
+                    }
+                });
+                if !notes.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for note in &notes {
+                            let label = if note.text.chars().count() > 24 {
+                                format!(
+                                    "{kind_label} {}：{}…",
+                                    note.id,
+                                    note.text.chars().take(24).collect::<String>()
+                                )
+                            } else {
+                                format!("{kind_label} {}：{}", note.id, note.text)
+                            };
+                            ui.label(
+                                RichText::new(label)
+                                    .font(theme.small_font())
+                                    .color(theme.palette.label_tertiary),
+                            );
+                            let edit_label = format!("编辑{kind_label} {}", note.id);
+                            if IconButton::new(Icon::Edit, &edit_label)
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                edit_note = Some(note.id);
+                            }
+                            let delete_label = format!("删除{kind_label} {}", note.id);
+                            if IconButton::new(Icon::Trash, &delete_label)
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                delete_note = Some(note.id);
+                            }
+                        }
+                    });
+                }
+            });
+        self.note_text = text;
+        if let Some(id) = edit_note {
+            if let Some(note) = notes.iter().find(|note| note.id == id) {
+                self.note_editing_id = Some(id);
+                self.note_text = note.text.clone();
+                self.note_status = None;
+            }
+        }
+        if let Some(id) = delete_note {
+            match self.document.delete_note(kind, id) {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                    if self.note_editing_id == Some(id) {
+                        self.note_editing_id = None;
+                        self.note_text.clear();
+                    }
+                    self.note_status = Some(format!("已删除{kind_label} {id}"));
+                }
+                Err(error) => self.note_status = Some(error.to_string()),
+            }
+        } else if apply {
+            let result = if let Some(id) = self.note_editing_id {
+                self.document
+                    .set_note_text(kind, id, self.note_text.trim())
+                    .map(|_| id)
+            } else if let Some(index) = self.selected_paragraph {
+                match kind {
+                    WordNoteKind::Footnote => {
+                        self.document.insert_footnote(index, self.note_text.trim())
+                    }
+                    WordNoteKind::Endnote => {
+                        self.document.insert_endnote(index, self.note_text.trim())
+                    }
+                }
+            } else {
+                Err(WordError("请先选择段落".to_owned()))
+            };
+            match result {
+                Ok(id) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                    self.editing = None;
+                    self.note_editing_id = None;
+                    self.note_text.clear();
+                    self.note_status = Some(format!("已更新{kind_label} {id}"));
+                }
+                Err(error) => self.note_status = Some(error.to_string()),
+            }
+        }
+        if close {
+            self.note_bar_open = false;
+            self.note_editing_id = None;
+            self.note_text.clear();
+            self.note_status = None;
         }
     }
 
@@ -5996,6 +6556,7 @@ impl WordView {
         let mut page_margin: Option<f64> = None;
         let mut page_size: Option<WordPaperSize> = None;
         let mut header_footer_choice: Option<(bool, bool)> = None;
+        let mut note_choice: Option<WordNoteKind> = None;
         let mut disable_title_page = false;
         let mut watermark_choice: Option<String> = None;
         let mut column_choice: Option<u8> = None;
@@ -6214,6 +6775,13 @@ impl WordView {
                                 }
                                 if menu_item(ui, "删除段落", None, None, false).clicked() {
                                     delete = true;
+                                }
+                                ui.separator();
+                                if menu_item(ui, "插入脚注", None, None, false).clicked() {
+                                    note_choice = Some(WordNoteKind::Footnote);
+                                }
+                                if menu_item(ui, "插入尾注", None, None, false).clicked() {
+                                    note_choice = Some(WordNoteKind::Endnote);
                                 }
                                 ui.separator();
                                 if menu_item(ui, "上移段落", None, None, false).clicked() {
@@ -6780,6 +7348,13 @@ impl WordView {
                 }
                 Err(error) => self.render_error = Some(error.to_string()),
             }
+        }
+        if let Some(kind) = note_choice {
+            self.note_bar_open = true;
+            self.note_kind = kind;
+            self.note_editing_id = None;
+            self.note_text.clear();
+            self.note_status = None;
         }
         if let Some((footer, first)) = header_footer_choice {
             self.header_footer_open = true;
@@ -9126,6 +9701,69 @@ mod tests {
         reopened.render_page(0, 0.5).expect("render reopened");
         assert!(document.set_paragraph_line_spacing(index, 9.0).is_err());
         assert!(document.set_paragraph_spacing(index, -1.0, 0.0).is_err());
+    }
+
+    #[test]
+    fn inserts_edits_and_deletes_footnotes_and_endnotes() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let index = document
+            .paragraph_entries()
+            .into_iter()
+            .find(|entry| !entry.text.trim().is_empty())
+            .expect("body paragraph")
+            .index;
+        assert!(document.notes(WordNoteKind::Footnote).is_empty());
+        assert!(document.insert_footnote(index, "  ").is_err());
+        let first = document
+            .insert_footnote(index, "第一条脚注")
+            .expect("insert footnote");
+        let second = document
+            .insert_footnote(index, "Second note")
+            .expect("insert second footnote");
+        assert_eq!(first, 1);
+        assert_eq!(second, 2);
+        let endnote = document
+            .insert_endnote(index, "尾注内容")
+            .expect("insert endnote");
+        assert_eq!(endnote, 1);
+        let footnotes = document.notes(WordNoteKind::Footnote);
+        assert_eq!(footnotes.len(), 2);
+        assert_eq!(footnotes[0].text, "第一条脚注");
+        assert_eq!(footnotes[1].text, "Second note");
+        let endnotes = document.notes(WordNoteKind::Endnote);
+        assert_eq!(endnotes.len(), 1);
+        assert_eq!(endnotes[0].text, "尾注内容");
+        let reopened =
+            WordDocument::from_bytes(document.save_bytes().expect("save")).expect("reopen notes");
+        assert_eq!(reopened.notes(WordNoteKind::Footnote).len(), 2);
+        assert_eq!(reopened.notes(WordNoteKind::Footnote)[0].text, "第一条脚注");
+        assert_eq!(reopened.notes(WordNoteKind::Endnote)[0].text, "尾注内容");
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        let mut reopened = reopened;
+        reopened
+            .set_note_text(WordNoteKind::Footnote, first, "修改后的脚注")
+            .expect("edit note");
+        assert_eq!(
+            reopened.notes(WordNoteKind::Footnote)[0].text,
+            "修改后的脚注"
+        );
+        assert!(reopened
+            .set_note_text(WordNoteKind::Footnote, 99, "missing")
+            .is_err());
+        reopened
+            .delete_note(WordNoteKind::Footnote, first)
+            .expect("delete note");
+        assert_eq!(reopened.notes(WordNoteKind::Footnote).len(), 1);
+        reopened
+            .delete_note(WordNoteKind::Endnote, endnote)
+            .expect("delete endnote");
+        assert!(reopened.notes(WordNoteKind::Endnote).is_empty());
+        let mut reopened = WordDocument::from_bytes(reopened.save_bytes().expect("save"))
+            .expect("reopen deleted notes");
+        assert_eq!(reopened.notes(WordNoteKind::Footnote).len(), 1);
+        assert!(reopened.notes(WordNoteKind::Endnote).is_empty());
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        assert!(reopened.delete_note(WordNoteKind::Footnote, 99).is_err());
     }
 
     #[test]
