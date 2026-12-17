@@ -1,6 +1,6 @@
 //! Word table row height, split and cell margin controls through the ribbon.
 
-use danmo_word::{WordRowHeightRule, WordView};
+use danmo_word::{WordCellTextDirection, WordRowHeightRule, WordView};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 
@@ -70,6 +70,28 @@ fn ribbon_styles_table_row_height_split_and_margins() {
             .document()
             .table_cell_margin(table, row, col),
         None
+    );
+    harness.get_by_label("表格布局").click();
+    harness.run_steps(2);
+    harness.get_by_label("单元格竖排（顺时针）").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .table_cell_text_direction(table, row, col),
+        WordCellTextDirection::Clockwise
+    );
+    harness.get_by_label("表格布局").click();
+    harness.run_steps(2);
+    harness.get_by_label("单元格横排文字").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .table_cell_text_direction(table, row, col),
+        WordCellTextDirection::Horizontal
     );
     assert!(harness.state().document().render_page(0, 0.5).is_ok());
 }

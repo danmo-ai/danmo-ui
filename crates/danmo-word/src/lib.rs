@@ -911,6 +911,14 @@ pub enum WordRowHeightRule {
     Exact,
 }
 
+/// Text direction inside a Word table cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordCellTextDirection {
+    Horizontal,
+    Clockwise,
+    CounterClockwise,
+}
+
 /// Host-provided image bytes and MIME type for Word image insertion.
 pub type WordImageSource = (Vec<u8>, String);
 
@@ -3361,6 +3369,51 @@ impl WordDocument {
         })
     }
 
+    /// Text direction of one table cell.
+    pub fn table_cell_text_direction(
+        &self,
+        table_index: usize,
+        row_index: usize,
+        col_index: usize,
+    ) -> WordCellTextDirection {
+        let mut counter = 0usize;
+        let direction = find_table(&self.text.body().content, table_index, &mut counter)
+            .and_then(|table| table.rows.get(row_index))
+            .and_then(|row| row.cells.get(col_index))
+            .and_then(|cell| cell.formatting.as_ref())
+            .and_then(|formatting| formatting.text_direction.as_deref());
+        match direction {
+            Some("tbRl") => WordCellTextDirection::Clockwise,
+            Some("btLr") => WordCellTextDirection::CounterClockwise,
+            _ => WordCellTextDirection::Horizontal,
+        }
+    }
+
+    /// Set the text direction of one table cell.
+    pub fn set_table_cell_text_direction(
+        &mut self,
+        table_index: usize,
+        row_index: usize,
+        col_index: usize,
+        direction: WordCellTextDirection,
+    ) -> Result<(), WordError> {
+        let value = match direction {
+            WordCellTextDirection::Horizontal => None,
+            WordCellTextDirection::Clockwise => Some("tbRl"),
+            WordCellTextDirection::CounterClockwise => Some("btLr"),
+        };
+        self.mutate_table(table_index, move |table| {
+            let cell = table
+                .rows
+                .get_mut(row_index)
+                .and_then(|row| row.cells.get_mut(col_index))
+                .ok_or_else(|| WordError("表格单元格不存在".to_owned()))?;
+            let formatting = cell.formatting.get_or_insert_with(Default::default);
+            formatting.text_direction = value.map(str::to_owned);
+            Ok(())
+        })
+    }
+
     /// Delete a table (top-level or nested), preserving the rest of the body.
     pub fn delete_table(&mut self, table_index: usize) -> Result<(), WordError> {
         {
@@ -3959,6 +4012,9 @@ enum TableStyleOp {
     MarginNormal,
     MarginWide,
     MarginClear,
+    DirectionHorizontal,
+    DirectionClockwise,
+    DirectionCounterClockwise,
 }
 
 /// The paragraph being edited, with the text the editor holds.
@@ -5840,6 +5896,21 @@ impl WordView {
                                         table_style = Some(op);
                                     }
                                 }
+                                ui.separator();
+                                for (label, op) in [
+                                    ("单元格横排文字", TableStyleOp::DirectionHorizontal),
+                                    ("单元格竖排（顺时针）", TableStyleOp::DirectionClockwise),
+                                    (
+                                        "单元格竖排（逆时针）",
+                                        TableStyleOp::DirectionCounterClockwise,
+                                    ),
+                                ] {
+                                    if menu_item(ui, label, None, None, !enabled).clicked()
+                                        && enabled
+                                    {
+                                        table_style = Some(op);
+                                    }
+                                }
                             });
                     });
                     if self.dirty {
@@ -6065,6 +6136,26 @@ impl WordView {
                 }
                 TableStyleOp::MarginClear => {
                     self.document.set_table_cell_margin(table, row, col, None)
+                }
+                TableStyleOp::DirectionHorizontal => self.document.set_table_cell_text_direction(
+                    table,
+                    row,
+                    col,
+                    WordCellTextDirection::Horizontal,
+                ),
+                TableStyleOp::DirectionClockwise => self.document.set_table_cell_text_direction(
+                    table,
+                    row,
+                    col,
+                    WordCellTextDirection::Clockwise,
+                ),
+                TableStyleOp::DirectionCounterClockwise => {
+                    self.document.set_table_cell_text_direction(
+                        table,
+                        row,
+                        col,
+                        WordCellTextDirection::CounterClockwise,
+                    )
                 }
             };
             match result {
@@ -7032,6 +7123,49 @@ mod tests {
             .set_table_row_height(0, 99, 24.0, WordRowHeightRule::AtLeast)
             .is_err());
         assert!(reopened.render_page(0, 0.5).is_ok());
+    }
+
+    #[test]
+    fn rotates_table_cell_text_direction() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        assert_eq!(
+            document.table_cell_text_direction(0, 0, 0),
+            WordCellTextDirection::Horizontal
+        );
+        let before = document.render_page(0, 0.5).expect("render before");
+        document
+            .set_table_cell_text_direction(0, 0, 0, WordCellTextDirection::Clockwise)
+            .expect("clockwise direction");
+        assert_eq!(
+            document.table_cell_text_direction(0, 0, 0),
+            WordCellTextDirection::Clockwise
+        );
+        let after = document.render_page(0, 0.5).expect("render rotated");
+        assert_ne!(before.0, after.0, "rotated cell text changes pixels");
+        let mut reopened =
+            WordDocument::from_bytes(document.save_bytes().expect("save")).expect("reopen rotated");
+        assert_eq!(
+            reopened.table_cell_text_direction(0, 0, 0),
+            WordCellTextDirection::Clockwise
+        );
+        reopened
+            .set_table_cell_text_direction(0, 0, 0, WordCellTextDirection::CounterClockwise)
+            .expect("counter-clockwise");
+        assert_eq!(
+            reopened.table_cell_text_direction(0, 0, 0),
+            WordCellTextDirection::CounterClockwise
+        );
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        reopened
+            .set_table_cell_text_direction(0, 0, 0, WordCellTextDirection::Horizontal)
+            .expect("horizontal");
+        assert_eq!(
+            reopened.table_cell_text_direction(0, 0, 0),
+            WordCellTextDirection::Horizontal
+        );
+        assert!(reopened
+            .set_table_cell_text_direction(0, 99, 0, WordCellTextDirection::Horizontal)
+            .is_err());
     }
 
     #[test]

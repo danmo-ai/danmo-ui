@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Word 表格单元格文字方向：新增 `WordCellTextDirection`（横排 / 顺时针 / 逆时针）与 `table_cell_text_direction` / `set_table_cell_text_direction`，写回单元格 `textDirection`（`tbRl` / `btLr` 或清除），布局按 90° / -90° 旋转排版并保存重开保留；「表格布局」菜单新增「单元格横排文字」「单元格竖排（顺时针）」「单元格竖排（逆时针）」；新增模型像素变化 / 保存重开 / 错误校验与功能区 kittest
 - CodeView 括号匹配高亮：新增 `matching_brackets`，在光标处或前一位识别 `()` / `[]` / `{}` 并跨行 / 嵌套括号向前或向后匹配，编辑 / 预览画布用强调色下边框高亮命中的两个括号；支持光标后优先与未匹配回退；新增跨行 / 嵌套 / 未匹配解析与 kittest
 - CodeView 跳转到行：新增 `goto_open` / `open_goto` / `close_goto` / `go_to_line` / `edit_caret` 与 ⌘G 顶部跳转条（行号输入、跳转 / 关闭按钮、Enter / Esc、无效行号范围校验提示），跳转后滚动定位并选中预览行或在编辑模式把光标放到行首；新增编辑 / 预览模式跳转与范围校验 kittest
 - Sheet 清除格式：新增 `Workbook::clear_formatting` 与 `SheetView::clear_selection_format`，经一次 `apply_ops` 的 `PatchRangeStyle`（clear 全部样式属性）与 `SetRangeNumberFormat`（恢复自动数字格式）一步清除选区格式并支持撤销，单元格值与公式保留；顶部「格式刷」菜单新增「清除选区格式」；新增模型保存重开 / 撤销与 kittest
