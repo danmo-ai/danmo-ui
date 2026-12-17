@@ -3765,6 +3765,49 @@ impl WordDocument {
         self.set_header_footer_text_kind(true, "first", text)
     }
 
+    /// Whether different odd and even page headers / footers are enabled.
+    pub fn even_odd_headers(&self) -> bool {
+        self.text
+            .body()
+            .final_section_properties
+            .as_ref()
+            .and_then(|props| props.even_and_odd_headers)
+            .unwrap_or(false)
+    }
+
+    /// Plain text of the even-page header, when one exists.
+    pub fn even_page_header_text(&self) -> Option<String> {
+        let reference = self.header_footer_reference_id(false, "even");
+        header_footer_text_of_kind(&self.text.model().headers, "even", reference.as_deref())
+    }
+
+    /// Plain text of the even-page footer, when one exists.
+    pub fn even_page_footer_text(&self) -> Option<String> {
+        let reference = self.header_footer_reference_id(true, "even");
+        header_footer_text_of_kind(&self.text.model().footers, "even", reference.as_deref())
+    }
+
+    /// Set the even-page header text and enable odd/even headers on every section.
+    pub fn set_even_page_header_text(&mut self, text: &str) -> Result<(), WordError> {
+        self.set_header_footer_text_kind(false, "even", text)
+    }
+
+    /// Set the even-page footer text and enable odd/even headers on every section.
+    pub fn set_even_page_footer_text(&mut self, text: &str) -> Result<(), WordError> {
+        self.set_header_footer_text_kind(true, "even", text)
+    }
+
+    /// Enable or disable different odd/even page headers on every section.
+    pub fn set_even_odd_headers(&mut self, enabled: bool) -> Result<(), WordError> {
+        if self.even_odd_headers() == enabled {
+            return Ok(());
+        }
+        self.update_section_properties(|props| {
+            props.even_and_odd_headers = if enabled { Some(true) } else { None };
+        });
+        self.save_and_reload()
+    }
+
     /// Enable or disable different first-page header / footer on every section.
     pub fn set_title_page(&mut self, enabled: bool) -> Result<(), WordError> {
         if self.title_page() == enabled {
@@ -3949,6 +3992,10 @@ impl WordDocument {
         if kind == "first" {
             self.update_section_properties(|props| {
                 props.title_pg = Some(true);
+            });
+        } else if kind == "even" {
+            self.update_section_properties(|props| {
+                props.even_and_odd_headers = Some(true);
             });
         }
         self.save_and_reload()
@@ -5547,6 +5594,7 @@ pub struct WordView {
     header_footer_open: bool,
     header_footer_footer: bool,
     header_footer_first: bool,
+    header_footer_even: bool,
     header_footer_text: String,
     header_footer_status: Option<String>,
     note_bar_open: bool,
@@ -5613,6 +5661,7 @@ impl WordView {
             header_footer_open: false,
             header_footer_footer: false,
             header_footer_first: false,
+            header_footer_even: false,
             header_footer_text: String::new(),
             header_footer_status: None,
             note_bar_open: false,
@@ -6160,11 +6209,14 @@ impl WordView {
         let theme = theme(ui.ctx());
         let footer = self.header_footer_footer;
         let first = self.header_footer_first;
-        let target = match (first, footer) {
-            (true, true) => "首页页脚",
-            (true, false) => "首页页眉",
-            (false, true) => "页脚",
-            (false, false) => "页眉",
+        let even = self.header_footer_even;
+        let target = match (first, even, footer) {
+            (true, _, true) => "首页页脚",
+            (true, _, false) => "首页页眉",
+            (_, true, true) => "偶数页页脚",
+            (_, true, false) => "偶数页页眉",
+            (_, _, true) => "页脚",
+            (_, _, false) => "页眉",
         };
         let mut text = std::mem::take(&mut self.header_footer_text);
         let status = self.header_footer_status.clone();
@@ -6210,17 +6262,23 @@ impl WordView {
             });
         self.header_footer_text = text;
         if apply {
-            let result = match (first, footer) {
-                (true, true) => self
+            let result = match (first, even, footer) {
+                (true, _, true) => self
                     .document
                     .set_first_page_footer_text(self.header_footer_text.as_str()),
-                (true, false) => self
+                (true, _, false) => self
                     .document
                     .set_first_page_header_text(self.header_footer_text.as_str()),
-                (false, true) => self
+                (_, true, true) => self
+                    .document
+                    .set_even_page_footer_text(self.header_footer_text.as_str()),
+                (_, true, false) => self
+                    .document
+                    .set_even_page_header_text(self.header_footer_text.as_str()),
+                (_, _, true) => self
                     .document
                     .set_footer_text(self.header_footer_text.as_str()),
-                (false, false) => self
+                (_, _, false) => self
                     .document
                     .set_header_text(self.header_footer_text.as_str()),
             };
@@ -7037,9 +7095,10 @@ impl WordView {
         let mut page_orientation: Option<bool> = None;
         let mut page_margin: Option<f64> = None;
         let mut page_size: Option<WordPaperSize> = None;
-        let mut header_footer_choice: Option<(bool, bool)> = None;
+        let mut header_footer_choice: Option<(bool, bool, bool)> = None;
         let mut note_choice: Option<WordNoteKind> = None;
         let mut disable_title_page = false;
+        let mut disable_even_odd = false;
         let mut watermark_choice: Option<String> = None;
         let mut column_choice: Option<u8> = None;
         let mut column_spacing: Option<f64> = None;
@@ -7527,23 +7586,36 @@ impl WordView {
                             .icon_only(true)
                             .show(ui, |ui| {
                                 if menu_item(ui, "编辑页眉", None, None, false).clicked() {
-                                    header_footer_choice = Some((false, false));
+                                    header_footer_choice = Some((false, false, false));
                                 }
                                 if menu_item(ui, "编辑页脚", None, None, false).clicked() {
-                                    header_footer_choice = Some((true, false));
+                                    header_footer_choice = Some((true, false, false));
                                 }
                                 ui.separator();
                                 if menu_item(ui, "编辑首页页眉", None, None, false).clicked()
                                 {
-                                    header_footer_choice = Some((false, true));
+                                    header_footer_choice = Some((false, true, false));
                                 }
                                 if menu_item(ui, "编辑首页页脚", None, None, false).clicked()
                                 {
-                                    header_footer_choice = Some((true, true));
+                                    header_footer_choice = Some((true, true, false));
                                 }
                                 if menu_item(ui, "关闭首页不同", None, None, false).clicked()
                                 {
                                     disable_title_page = true;
+                                }
+                                ui.separator();
+                                if menu_item(ui, "编辑偶数页页眉", None, None, false).clicked()
+                                {
+                                    header_footer_choice = Some((false, false, true));
+                                }
+                                if menu_item(ui, "编辑偶数页页脚", None, None, false).clicked()
+                                {
+                                    header_footer_choice = Some((true, false, true));
+                                }
+                                if menu_item(ui, "关闭奇偶页不同", None, None, false).clicked()
+                                {
+                                    disable_even_odd = true;
                                 }
                             });
                         MenuButton::new("分栏")
@@ -7979,20 +8051,34 @@ impl WordView {
             self.note_text.clear();
             self.note_status = None;
         }
-        if let Some((footer, first)) = header_footer_choice {
+        if let Some((footer, first, even)) = header_footer_choice {
             self.header_footer_open = true;
             self.header_footer_footer = footer;
             self.header_footer_first = first;
-            self.header_footer_text = match (first, footer) {
-                (true, true) => self.document.first_page_footer_text().unwrap_or_default(),
-                (true, false) => self.document.first_page_header_text().unwrap_or_default(),
-                (false, true) => self.document.footer_text().unwrap_or_default(),
-                (false, false) => self.document.header_text().unwrap_or_default(),
+            self.header_footer_even = even;
+            self.header_footer_text = match (first, even, footer) {
+                (true, _, true) => self.document.first_page_footer_text().unwrap_or_default(),
+                (true, _, false) => self.document.first_page_header_text().unwrap_or_default(),
+                (_, true, true) => self.document.even_page_footer_text().unwrap_or_default(),
+                (_, true, false) => self.document.even_page_header_text().unwrap_or_default(),
+                (_, _, true) => self.document.footer_text().unwrap_or_default(),
+                (_, _, false) => self.document.header_text().unwrap_or_default(),
             };
             self.header_footer_status = None;
         }
         if disable_title_page {
             match self.document.set_title_page(false) {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                }
+                Err(error) => self.render_error = Some(error.to_string()),
+            }
+        }
+        if disable_even_odd {
+            match self.document.set_even_odd_headers(false) {
                 Ok(()) => {
                     self.dirty = true;
                     self.pages.clear();
@@ -9716,6 +9802,58 @@ mod tests {
         assert!(document
             .set_table_layout(99, WordTableLayout::Fixed)
             .is_err());
+    }
+
+    #[test]
+    fn sets_even_odd_page_header_and_footer() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        assert!(!document.even_odd_headers());
+        document.set_header_text("Default Header").expect("header");
+        document
+            .set_even_page_header_text("Even Header")
+            .expect("even header");
+        document
+            .set_even_page_footer_text("Even Footer")
+            .expect("even footer");
+        assert!(document.even_odd_headers());
+        assert_eq!(document.header_text().as_deref(), Some("Default Header"));
+        assert_eq!(
+            document.even_page_header_text().as_deref(),
+            Some("Even Header")
+        );
+        assert_eq!(
+            document.even_page_footer_text().as_deref(),
+            Some("Even Footer")
+        );
+        let headings = document.headings();
+        let target = headings
+            .get(1)
+            .or_else(|| headings.first())
+            .map(|heading| heading.index)
+            .unwrap_or(0);
+        document
+            .set_paragraph_page_break_before(target, true)
+            .expect("page break");
+        assert!(document.page_count() >= 2);
+        assert!(document.render_page(1, 0.5).is_ok());
+        let mut reopened = WordDocument::from_bytes(document.save_bytes().expect("save"))
+            .expect("reopen even header");
+        assert!(reopened.even_odd_headers());
+        assert_eq!(reopened.header_text().as_deref(), Some("Default Header"));
+        assert_eq!(
+            reopened.even_page_header_text().as_deref(),
+            Some("Even Header")
+        );
+        assert_eq!(
+            reopened.even_page_footer_text().as_deref(),
+            Some("Even Footer")
+        );
+        assert!(reopened.render_page(1, 0.5).is_ok());
+        reopened.set_even_odd_headers(false).expect("disable even");
+        assert!(!reopened.even_odd_headers());
+        let reopened = WordDocument::from_bytes(reopened.save_bytes().expect("save"))
+            .expect("reopen disabled even");
+        assert!(!reopened.even_odd_headers());
     }
 
     #[test]

@@ -116,7 +116,7 @@
 - Word 内联图片插入（模型 Drawing + 宿主图片选择器，Word / Slides 接入系统文件对话框）
 - CodeView 画布顶部查找条（⌘F / 计数 / 上下命中 / Esc）
 - PDF 页码输入跳转与全文复制
-- Word 页眉页脚编辑（默认与首页不同的页眉 / 页脚部件、关系写入与按 section 引用解析）
+- Word 页眉页脚编辑（默认 / 首页不同 / 奇偶页不同的页眉 / 页脚部件、关系写入与按 section 引用解析）
 - Word 文字水印（默认页眉水印写入 / 清除 + 布局请求 headerWatermarks）
 - Markdown 安全 HTML 渲染（白名单标签样式 / 实体 / script 与 style 丢弃）
 - Word 多栏 section 布局（1–4 栏、栏间距预设与栏间分隔线）

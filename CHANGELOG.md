@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Word 奇偶页不同页眉页脚：新增 `even_odd_headers` / `set_even_odd_headers`、`even_page_header_text` / `set_even_page_header_text` 与 `even_page_footer_text` / `set_even_page_footer_text`，按 section 的 `even` 引用解析 / 写入部件并同步 `evenAndOddHeaders`，保存重开保留；「页眉页脚」菜单新增编辑偶数页页眉 / 页脚与关闭奇偶页不同；新增多页渲染 / 保存重开单测与功能区 kittest
 - Word 页码格式 / 起始页码与页面垂直对齐：新增 `WordPageNumberFormat`（十进制 / 小写罗马 / 大写罗马 / 小写字母 / 大写字母）与 `page_number_format` / `set_page_number_format`、`page_number_start` / `set_page_number_start`（1–32767，写回 section `pgNumType`）以及 `WordSectionVerticalAlignment`（顶 / 居中 / 底 / 两端）与 `section_vertical_alignment` / `set_section_vertical_alignment`（写回 `vAlign`）；「页码」菜单新增格式预设与从第 1 页开始 / 清除起始页码，「页面设置」菜单新增页面垂直对齐预设；新增保存重开 / 范围校验单测与功能区 kittest
 - Word 分栏间距与分隔线：新增 `section_column_spacing` / `set_section_column_spacing` 与 `section_column_separator` / `set_section_column_separator`，写回 section `column_space` / `separator` 并清除不等宽自定义列定义，保存重排；「分栏」菜单新增栏间距 18 / 36 / 54 pt 预设与栏间分隔线显示 / 隐藏切换；新增保存重开 / 范围校验单测与功能区 kittest
 - Word 段落制表位：新增 `WordTabAlignment` / `WordTabLeader` / `WordTabStop` 与 `paragraph_tab_stops` / `set_paragraph_tab_stops`，按点读写段落自定义制表位（左 / 居中 / 右 / 小数点对齐与点线 / 虚线 / 下划线引导符），写回 `tabs` 并排序、限制最多 32 个与位置 0–720 pt；「缩进」菜单新增 72 / 144（点线）/ 216（居中）/ 288（右对齐）pt 预设与清除制表位；新增保存重开 / 非法参数单测与功能区 kittest
