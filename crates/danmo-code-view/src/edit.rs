@@ -17,36 +17,31 @@ fn line_comment(language: Language) -> Option<&'static str> {
     }
 }
 
-fn replace_text_case_insensitive(
+fn replace_text_with_options(
     text: &str,
     query: &str,
     replacement: &str,
     all: bool,
+    case_sensitive: bool,
+    whole_word: bool,
 ) -> (String, usize) {
-    let needle: Vec<char> = query.chars().collect();
-    if needle.is_empty() {
+    let ranges = crate::find_ranges_with_options(text, query, case_sensitive, whole_word);
+    if ranges.is_empty() {
         return (text.to_owned(), 0);
     }
-    let haystack: Vec<char> = text.chars().collect();
-    let mut output = String::new();
-    let mut index = 0usize;
+    let mut output = String::with_capacity(text.len());
+    let mut cursor = 0usize;
     let mut count = 0usize;
-    while index < haystack.len() {
-        let matches = index + needle.len() <= haystack.len()
-            && (0..needle.len()).all(|offset| {
-                haystack[index + offset]
-                    .to_lowercase()
-                    .eq(needle[offset].to_lowercase())
-            });
-        if matches && (all || count == 0) {
-            output.push_str(replacement);
-            index += needle.len();
-            count += 1;
-        } else {
-            output.push(haystack[index]);
-            index += 1;
+    for (start, end) in ranges {
+        if !all && count > 0 {
+            break;
         }
+        output.push_str(&text[cursor..start]);
+        output.push_str(replacement);
+        cursor = end;
+        count += 1;
     }
+    output.push_str(&text[cursor..]);
     (output, count)
 }
 
@@ -129,8 +124,14 @@ impl CodeView {
             return Err("查找内容不能为空".to_owned());
         }
         if all {
-            let (buffer, count) =
-                replace_text_case_insensitive(&self.edit_buffer, query, replacement, true);
+            let (buffer, count) = replace_text_with_options(
+                &self.edit_buffer,
+                query,
+                replacement,
+                true,
+                self.search_case_sensitive,
+                self.search_whole_word,
+            );
             if count == 0 {
                 return Ok(0);
             }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- CodeView 查找选项：新增 `search_case_sensitive` / `set_search_case_sensitive` 与 `search_whole_word` / `set_search_whole_word`，查找条新增「区分大小写」「全词匹配」切换，命中重算并同步替换当前 / 全部替换；新增选项过滤与替换 kittest
 - Word 字体选择：新增 `WordRunFormat::font_family`（`Some(Some(name))` 设置 / `Some(None)` 清除）、`paragraph_font_family` / `set_paragraph_font_family`，为 run 写入 ascii / hAnsi / eastAsia / cs 字体族并支持选区级 `format_range` 分流与 64 字符校验；字体组「字号」菜单合并为「字体与字号」（默认字体 / Calibri / Arial / Times New Roman / 微软雅黑 / 宋体 / 等宽 + 10–24 pt 字号），保存重开保留；新增模型往返 / 校验与功能区 kittest
 - Mermaid 报文图：新增 `packet-beta` / `packet` 解析与渲染（title、连续位区间 `start-end: "Label"`、单 bit 字段、按位宽比例自动换行字段卡片与位范围 / 标签显示），接入共享 `DiagramDirectives` 的 `click` / `classDef` / `class` / `style` 与 `:::class` 内联样式（带引号字段名 id 可聚焦外链 / 悬停高亮）；不连续 / 越界 / 倒置区间、未知样式或外链目标回退源码卡片；新增解析单测与渲染 / 点击外链 kittest
 - Word 段落从右到左排版：新增 `paragraph_bidi` / `set_paragraph_bidi`，写入 / 清除段落 `bidi` 与全部 run 的 `rtl` 方向，布局支持 RTL 基方向并保存重开保留；「段落操作」菜单新增「从右到左排版」「恢复从左到右」；新增模型保存重开 / run 方向与功能区 kittest

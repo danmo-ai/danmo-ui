@@ -93,6 +93,8 @@ pub struct CodeView {
     edit_preedit: String,
     search_open: bool,
     search_focus: bool,
+    search_case_sensitive: bool,
+    search_whole_word: bool,
     replace_open: bool,
     replace_with: String,
     replace_status: Option<String>,
@@ -145,6 +147,8 @@ impl CodeView {
             edit_preedit: String::new(),
             search_open: false,
             search_focus: false,
+            search_case_sensitive: false,
+            search_whole_word: false,
             replace_open: false,
             replace_with: String::new(),
             replace_status: None,
@@ -303,11 +307,50 @@ impl CodeView {
         }
         for index in 0..self.line_count {
             let line = self.line_text(index);
-            for (start, end) in find_ranges(&line, &self.search) {
+            for (start, end) in find_ranges_with_options(
+                &line,
+                &self.search,
+                self.search_case_sensitive,
+                self.search_whole_word,
+            ) {
                 self.matches.push((index, start, end));
             }
         }
         self.active_match = (!self.matches.is_empty()).then_some(0);
+    }
+
+    /// Whether search treats letter case as significant.
+    pub fn search_case_sensitive(&self) -> bool {
+        self.search_case_sensitive
+    }
+
+    /// Change case sensitivity and re-materialize current matches.
+    pub fn set_search_case_sensitive(&mut self, case_sensitive: bool) {
+        if self.search_case_sensitive == case_sensitive {
+            return;
+        }
+        self.search_case_sensitive = case_sensitive;
+        if !self.search.is_empty() {
+            let query = self.search.clone();
+            self.set_search(query);
+        }
+    }
+
+    /// Whether search only matches whole words.
+    pub fn search_whole_word(&self) -> bool {
+        self.search_whole_word
+    }
+
+    /// Change whole-word matching and re-materialize current matches.
+    pub fn set_search_whole_word(&mut self, whole_word: bool) {
+        if self.search_whole_word == whole_word {
+            return;
+        }
+        self.search_whole_word = whole_word;
+        if !self.search.is_empty() {
+            let query = self.search.clone();
+            self.set_search(query);
+        }
     }
 
     /// The active match as (1-based position, total).
@@ -1104,6 +1147,8 @@ impl CodeView {
         let editing = self.editing;
         let replace_open = self.replace_open;
         let mut toggle_replace = false;
+        let mut toggle_case = false;
+        let mut toggle_word = false;
         let mut replace_current = false;
         let mut replace_all = false;
         egui::Frame::new()
@@ -1177,6 +1222,22 @@ impl CodeView {
                     {
                         toggle_replace = true;
                     }
+                    if IconButton::new(Icon::Search, "区分大小写")
+                        .size(danmo_ui_egui::ControlSize::Small)
+                        .selected(self.search_case_sensitive)
+                        .show(ui)
+                        .clicked()
+                    {
+                        toggle_case = true;
+                    }
+                    if IconButton::new(Icon::List, "全词匹配")
+                        .size(danmo_ui_egui::ControlSize::Small)
+                        .selected(self.search_whole_word)
+                        .show(ui)
+                        .clicked()
+                    {
+                        toggle_word = true;
+                    }
                     if IconButton::new(Icon::Close, "关闭查找")
                         .size(danmo_ui_egui::ControlSize::Small)
                         .show(ui)
@@ -1227,6 +1288,12 @@ impl CodeView {
         self.replace_with = replace;
         if toggle_replace {
             self.replace_open = !self.replace_open;
+        }
+        if toggle_case {
+            self.set_search_case_sensitive(!self.search_case_sensitive);
+        }
+        if toggle_word {
+            self.set_search_whole_word(!self.search_whole_word);
         }
         if next {
             self.next_match();
@@ -1550,37 +1617,68 @@ fn append_segment(
 }
 
 /// Find byte ranges in a segment using absolute search ranges for the line.
-pub(crate) fn find_ranges(haystack: &str, needle: &str) -> Vec<(usize, usize)> {
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+pub(crate) fn find_ranges_with_options(
+    haystack: &str,
+    needle: &str,
+    case_sensitive: bool,
+    whole_word: bool,
+) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
     if needle.is_empty() || haystack.is_empty() {
         return ranges;
     }
-    if haystack.is_ascii() && needle.is_ascii() {
-        let lower = haystack.to_ascii_lowercase();
-        let needle = needle.to_ascii_lowercase();
-        let mut cursor = 0;
-        while let Some(pos) = lower[cursor..].find(&needle) {
-            let start = cursor + pos;
-            let end = start + needle.len();
-            ranges.push((start, end));
-            cursor = end.max(start + 1);
-            if cursor >= lower.len() {
-                break;
-            }
-        }
+    let lower_storage;
+    let (search_text, search_needle): (&str, &str) =
+        if !case_sensitive && haystack.is_ascii() && needle.is_ascii() {
+            lower_storage = haystack.to_ascii_lowercase();
+            (&lower_storage, needle)
+        } else {
+            (haystack, needle)
+        };
+    let needle_lower;
+    let search_needle = if !case_sensitive && search_text == haystack && haystack.is_ascii() {
+        needle_lower = needle.to_ascii_lowercase();
+        needle_lower.as_str()
+    } else if !case_sensitive && haystack.is_ascii() && needle.is_ascii() {
+        needle_lower = needle.to_ascii_lowercase();
+        needle_lower.as_str()
     } else {
-        let mut cursor = 0;
-        while let Some(pos) = haystack[cursor..].find(needle) {
-            let start = cursor + pos;
-            let end = start + needle.len();
+        search_needle
+    };
+    let mut cursor = 0usize;
+    while cursor < search_text.len() {
+        let Some(position) = search_text[cursor..].find(search_needle) else {
+            break;
+        };
+        let start = cursor + position;
+        let end = start + search_needle.len();
+        let boundary_ok = !whole_word
+            || (!haystack[..start]
+                .chars()
+                .next_back()
+                .is_some_and(is_word_char)
+                && !haystack[end..].chars().next().is_some_and(is_word_char));
+        if boundary_ok {
             ranges.push((start, end));
             cursor = end.max(start + 1);
-            if cursor >= haystack.len() {
-                break;
-            }
+        } else {
+            let step = search_text[start..]
+                .chars()
+                .next()
+                .map(char::len_utf8)
+                .unwrap_or(1);
+            cursor = start + step;
         }
     }
     ranges
+}
+
+pub(crate) fn find_ranges(haystack: &str, needle: &str) -> Vec<(usize, usize)> {
+    find_ranges_with_options(haystack, needle, false, false)
 }
 
 #[cfg(test)]

@@ -129,7 +129,7 @@ pulldown-cmark events
 
 - Diff 的折叠是纯状态机：`gaps` 记录未修改段落的 (起点, 长度)，`folds` 记录 Folded{top,bottom} / Expanded；`visible()` 把折叠段渲染成"分隔条 + 上下文"，统一与分栏各有一份 gaps（Replace 配对让两者行号不同），折叠状态共享。
 - 词级高亮只在 Replace 行对内部做二次 `TextDiff::from_words`，取首个到末个变更词的连续区间；两侧分别作为 `Overlays.emphasis` 传进 `line_job`。
-- Code 搜索在 `set_search` 时物化全部命中，当前命中通过 `active_match` 索引，`next_match` / `prev_match` 负责滚动；渲染不再逐行重算。画布顶部查找条由 ⌘F / `open_search` 打开，输入即 `set_search`，显示 n/m 或「无匹配」并提供上一个 / 下一个（Enter / Shift+Enter / 按钮），Esc / 关闭按钮调用 `close_search` 清除高亮；`search_open` 供宿主同步状态。编辑模式下查找条可展开「替换」控件，`replace_edit` 对当前命中或全部匹配做大小写不敏感替换，替换后刷新编辑缓冲 / 搜索命中 / 选区并作为单步撤销记录；非编辑模式禁用并提示先进入编辑。
+- Code 搜索在 `set_search` 时物化全部命中，当前命中通过 `active_match` 索引，`next_match` / `prev_match` 负责滚动；渲染不再逐行重算。画布顶部查找条由 ⌘F / `open_search` 打开，输入即 `set_search`，显示 n/m 或「无匹配」并提供上一个 / 下一个（Enter / Shift+Enter / 按钮），Esc / 关闭按钮调用 `close_search` 清除高亮；`search_open` 供宿主同步状态；查找条提供「区分大小写」「全词匹配」切换（`search_case_sensitive` / `search_whole_word`），命中重算并同步作用于替换。编辑模式下查找条可展开「替换」控件，`replace_edit` 对当前命中或全部匹配做大小写不敏感替换，替换后刷新编辑缓冲 / 搜索命中 / 选区并作为单步撤销记录；非编辑模式禁用并提示先进入编辑。
 - Code 的 `from_path` 捕获读取失败为 `LoadState::Failed`，二进制文件只给大小与空态，不把内容当文本渲染。
 
 ## 7. PDF Surface
