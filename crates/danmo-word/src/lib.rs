@@ -4265,6 +4265,204 @@ impl WordDocument {
         }
     }
 
+    fn table_content_width_twips(&self) -> f64 {
+        let setup = self.page_setup();
+        let page_width_px = self.page_size(0).0 as f64;
+        (page_width_px * 15.0 - setup.margin_left - setup.margin_right).max(1_440.0)
+    }
+
+    fn table_column_widths_twips(
+        table: &betteroffice_docx::Table,
+        columns: usize,
+        default_total: f64,
+    ) -> Vec<f64> {
+        if let Some(widths) = table.column_widths.as_ref() {
+            if widths.len() >= columns && widths[..columns].iter().all(|width| *width > 0.0) {
+                return widths[..columns].to_vec();
+            }
+        }
+        let mut derived: Vec<Option<f64>> = vec![None; columns];
+        if let Some(row) = table.rows.first() {
+            let mut column = 0usize;
+            for cell in &row.cells {
+                let span = cell_grid_span(cell);
+                if let Some(width) = cell
+                    .formatting
+                    .as_ref()
+                    .and_then(|formatting| formatting.width.as_ref())
+                    .filter(|measure| measure.kind == "dxa" && measure.value > 0.0)
+                    .map(|measure| measure.value / span as f64)
+                {
+                    for offset in 0..span {
+                        if let Some(slot) = derived.get_mut(column + offset) {
+                            *slot = Some(width);
+                        }
+                    }
+                }
+                column += span;
+            }
+        }
+        let total = table
+            .formatting
+            .as_ref()
+            .and_then(|formatting| formatting.width.as_ref())
+            .filter(|measure| measure.kind == "dxa" && measure.value > 0.0)
+            .map(|measure| measure.value)
+            .unwrap_or(default_total);
+        let fallback = total / columns as f64;
+        derived
+            .into_iter()
+            .map(|width| width.unwrap_or(fallback))
+            .collect()
+    }
+
+    fn apply_table_column_widths(
+        table: &mut betteroffice_docx::Table,
+        widths: &[f64],
+    ) -> Result<(), WordError> {
+        if widths.is_empty()
+            || widths
+                .iter()
+                .any(|width| !width.is_finite() || *width <= 0.0)
+        {
+            return Err(WordError("列宽无效".to_owned()));
+        }
+        let total: f64 = widths.iter().sum();
+        table.column_widths = Some(widths.to_vec());
+        let formatting = table.formatting.get_or_insert_with(Default::default);
+        formatting.width = Some(docx_parse::TableMeasurement {
+            value: total.round(),
+            kind: "dxa".to_owned(),
+        });
+        for row in &mut table.rows {
+            let mut column = 0usize;
+            for cell in &mut row.cells {
+                let span = cell_grid_span(cell);
+                let mut cell_width = 0.0;
+                for offset in 0..span {
+                    cell_width += widths
+                        .get(column + offset)
+                        .copied()
+                        .or_else(|| widths.last().copied())
+                        .unwrap_or(1_440.0);
+                }
+                let formatting = cell.formatting.get_or_insert_with(Default::default);
+                formatting.width = Some(docx_parse::TableMeasurement {
+                    value: cell_width.round(),
+                    kind: "dxa".to_owned(),
+                });
+                column += span;
+            }
+        }
+        Ok(())
+    }
+
+    /// Table column widths in points when the table carries width information.
+    pub fn table_column_widths(&self, table_index: usize) -> Option<Vec<f64>> {
+        let table = self.text.tables().get(table_index).copied()?;
+        let columns = table.rows.iter().map(row_grid_columns).max().unwrap_or(0);
+        if columns == 0 {
+            return None;
+        }
+        let default_total = self.table_content_width_twips();
+        Some(
+            Self::table_column_widths_twips(table, columns, default_total)
+                .into_iter()
+                .map(|width| width / 20.0)
+                .collect(),
+        )
+    }
+
+    /// Total table width in points (explicit width or the sum of columns).
+    pub fn table_width(&self, table_index: usize) -> Option<f64> {
+        let table = self.text.tables().get(table_index).copied()?;
+        if let Some(measure) = table
+            .formatting
+            .as_ref()
+            .and_then(|formatting| formatting.width.as_ref())
+        {
+            if measure.kind == "dxa" {
+                return Some(measure.value / 20.0);
+            }
+        }
+        self.table_column_widths(table_index)
+            .map(|widths| widths.into_iter().sum())
+    }
+
+    /// Set one table column width in points, updating grid columns, cell widths
+    /// and the overall table width.
+    pub fn set_table_column_width(
+        &mut self,
+        table_index: usize,
+        column_index: usize,
+        width_pt: f64,
+    ) -> Result<(), WordError> {
+        if !width_pt.is_finite() || !(8.0..=720.0).contains(&width_pt) {
+            return Err(WordError("列宽超出范围".to_owned()));
+        }
+        let default_total = self.table_content_width_twips();
+        self.mutate_table(table_index, move |table| {
+            let columns = table.rows.iter().map(row_grid_columns).max().unwrap_or(0);
+            if column_index >= columns {
+                return Err(WordError("表格列不存在".to_owned()));
+            }
+            let mut widths = Self::table_column_widths_twips(table, columns, default_total);
+            widths[column_index] = (width_pt * 20.0).round();
+            Self::apply_table_column_widths(table, &widths)
+        })
+    }
+
+    /// Grow or shrink the grid column containing a table cell by delta points.
+    pub fn adjust_table_column_width(
+        &mut self,
+        table_index: usize,
+        row_index: usize,
+        cell_index: usize,
+        delta_pt: f64,
+    ) -> Result<(), WordError> {
+        if !delta_pt.is_finite() {
+            return Err(WordError("列宽变化无效".to_owned()));
+        }
+        let default_total = self.table_content_width_twips();
+        self.mutate_table(table_index, move |table| {
+            let Some(row) = table.rows.get(row_index) else {
+                return Err(WordError("表格行不存在".to_owned()));
+            };
+            if cell_index >= row.cells.len() {
+                return Err(WordError("表格单元格不存在".to_owned()));
+            }
+            let column_index: usize = row.cells.iter().take(cell_index).map(cell_grid_span).sum();
+            let columns = table.rows.iter().map(row_grid_columns).max().unwrap_or(0);
+            if column_index >= columns {
+                return Err(WordError("表格列不存在".to_owned()));
+            }
+            let mut widths = Self::table_column_widths_twips(table, columns, default_total);
+            let current = widths
+                .get(column_index)
+                .copied()
+                .unwrap_or(default_total / columns as f64);
+            let next = (current + delta_pt * 20.0).clamp(160.0, 14_400.0);
+            widths[column_index] = next.round();
+            Self::apply_table_column_widths(table, &widths)
+        })
+    }
+
+    /// Distribute the table's current total width equally across all columns.
+    pub fn distribute_table_columns(&mut self, table_index: usize) -> Result<(), WordError> {
+        let default_total = self.table_content_width_twips();
+        self.mutate_table(table_index, move |table| {
+            let columns = table.rows.iter().map(row_grid_columns).max().unwrap_or(0);
+            if columns == 0 {
+                return Err(WordError("表格没有列".to_owned()));
+            }
+            let widths = Self::table_column_widths_twips(table, columns, default_total);
+            let total: f64 = widths.iter().sum();
+            let each = (total / columns as f64).max(160.0);
+            let distributed = vec![each; columns];
+            Self::apply_table_column_widths(table, &distributed)
+        })
+    }
+
     /// Horizontal alignment of a table (defaults to left).
     pub fn table_alignment(&self, table_index: usize) -> WordTableAlignment {
         let mut counter = 0usize;
@@ -4914,6 +5112,9 @@ enum TableOp {
     MergeRight,
     MergeDown,
     SplitCell,
+    WidenColumn,
+    NarrowColumn,
+    DistributeColumns,
 }
 
 fn remove_comment_anchors(blocks: &mut [betteroffice_docx::BlockContent], comment_id: f64) {
@@ -7123,6 +7324,18 @@ impl WordView {
                                     }
                                 }
                                 ui.separator();
+                                for (label, op) in [
+                                    ("当前列加宽 24 pt", TableOp::WidenColumn),
+                                    ("当前列缩窄 24 pt", TableOp::NarrowColumn),
+                                    ("平均分布列宽", TableOp::DistributeColumns),
+                                ] {
+                                    if menu_item(ui, label, None, None, !enabled).clicked()
+                                        && enabled
+                                    {
+                                        table_op = Some(op);
+                                    }
+                                }
+                                ui.separator();
                                 if menu_item(ui, "删除当前表格", None, None, !enabled).clicked()
                                     && enabled
                                 {
@@ -7984,6 +8197,13 @@ impl WordView {
                         }
                         TableOp::MergeDown => self.document.merge_table_cells_down(table, row, col),
                         TableOp::SplitCell => self.document.split_table_cell(table, row, col),
+                        TableOp::WidenColumn => self
+                            .document
+                            .adjust_table_column_width(table, row, col, 24.0),
+                        TableOp::NarrowColumn => self
+                            .document
+                            .adjust_table_column_width(table, row, col, -24.0),
+                        TableOp::DistributeColumns => self.document.distribute_table_columns(table),
                     };
                     match result {
                         Ok(()) => {
@@ -8875,6 +9095,52 @@ mod tests {
         );
         assert!(reopened.set_paragraph_list_level(index, 9).is_err());
         assert!(reopened.render_page(0, 0.5).is_ok());
+    }
+
+    #[test]
+    fn sets_and_distributes_table_column_widths() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let before = document
+            .table_column_widths(0)
+            .expect("table column widths");
+        assert!(before.len() >= 2);
+        assert!(before.iter().all(|width| *width > 0.0));
+        let total_before: f64 = before.iter().sum();
+        document
+            .set_table_column_width(0, 0, 90.0)
+            .expect("set column width");
+        let widths = document.table_column_widths(0).expect("widths");
+        assert!((widths[0] - 90.0).abs() < 0.05);
+        assert_eq!(widths[1], before[1]);
+        let expected_total = total_before - before[0] + 90.0;
+        assert!((document.table_width(0).expect("table width") - expected_total).abs() < 0.1);
+        let closed = WordDocument::from_bytes(document.save_bytes().expect("save"))
+            .expect("reopen table widths");
+        let reopened = closed.table_column_widths(0).expect("reopened widths");
+        assert!((reopened[0] - 90.0).abs() < 0.05);
+        assert!(closed.render_page(0, 0.5).is_ok());
+        let mut document = closed;
+        document
+            .adjust_table_column_width(0, 0, 0, 24.0)
+            .expect("widen column");
+        let widened = document.table_column_widths(0).expect("widened");
+        assert!((widened[0] - 114.0).abs() < 0.05);
+        document
+            .adjust_table_column_width(0, 0, 0, -24.0)
+            .expect("narrow column");
+        let narrowed = document.table_column_widths(0).expect("narrowed");
+        assert!((narrowed[0] - 90.0).abs() < 0.05);
+        document
+            .distribute_table_columns(0)
+            .expect("distribute columns");
+        let widths = document.table_column_widths(0).expect("distributed");
+        let first = widths[0];
+        assert!(widths.iter().all(|width| (width - first).abs() < 0.05));
+        assert!(document.render_page(0, 0.5).is_ok());
+        assert!(document.set_table_column_width(0, 99, 60.0).is_err());
+        assert!(document.set_table_column_width(0, 0, 2.0).is_err());
+        assert!(document.set_table_column_width(99, 0, 60.0).is_err());
+        assert!(document.adjust_table_column_width(0, 0, 99, 10.0).is_err());
     }
 
     #[test]

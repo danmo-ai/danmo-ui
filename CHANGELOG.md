@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Word 表格列宽：新增 `table_column_widths` / `table_width` / `set_table_column_width` / `adjust_table_column_width` / `distribute_table_columns`，写回 `tblGrid` 列宽、各单元格 `tcW`（按 `gridSpan` 合并跨列宽度）与表级 `tblW`，支持按点设置、按选中单元格所在网格列增减 24 pt 与按当前总宽平均分配；「表格行列」菜单新增当前列加宽 / 缩窄与平均分布列宽；新增保存重开 / 边界校验单测与功能区 kittest
 - Sheet 命名区域：`DefinedNameInfo` 与 `Workbook::defined_names` / `define_name` / `delete_name` / `define_range_name`，把选区定义为带工作表引用的命名公式（自动为特殊表名加引号）并支持工作簿 / 工作表作用域与公式重算；「工作表」菜单新增「命名区域…」编辑条（名称输入、定义选区名称、列出已有名称与删除）；新增公式重算 / 保存重开 / 校验单测与功能区 kittest
 - Sheet 自动筛选：`Workbook::set_auto_filter` / `auto_filter` 写回 `SetAutoFilter` 并缓存到 `Sheet::auto_filter`，保存重开保留，网格在筛选首行单元格绘制下拉指示三角；「插入或删除行列」菜单新增「启用 / 取消自动筛选」；新增保存重开 / 撤销 / 越界单测与功能区 kittest
 - Word 脚注与尾注：新增 `WordNoteKind` / `WordNote` 与 `notes`、`insert_footnote` / `insert_endnote`、`set_note_text` / `delete_note`，在段落末尾插入 `FootnoteRef` / `EndnoteRef` 引用运行并创建 `footnotes.xml` / `endnotes.xml` 部件、关系与标准分隔符注，编辑 / 删除同步清理引用并保存重排；「段落操作」菜单新增「插入脚注 / 插入尾注」与注释编辑条（输入 / 应用 / 关闭、现有注释列表、编辑与删除按钮）；新增保存重开 / 渲染 / 删除单测与功能区 kittest
