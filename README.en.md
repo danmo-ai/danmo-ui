@@ -60,12 +60,12 @@ This repository owns the **UI layer only**: design tokens, general-purpose compo
 - **Keyboard and accessibility**: Interactive components expose accessible names; Tabs / PillTabs / SectionTabs / Segmented use arrow-key + Home / End roving focus, Select opens / chooses from the keyboard and returns focus on Escape, SplitPane dividers resize with arrows / Shift+arrows / Home / End, Tree / Table support keyboard row navigation and sorting, ImageView supports keyboard zoom and pan, and charts expose accessible summaries; covered by component-level kittest interaction tests, keyboard tests, and a11y goldens.
 - **Previews and visual regression**: Manual kittest PNG renders and kit-diff pixel snapshots.
 
-Not in this repository yet:
+The UI / Surface layer is now closed out. Items outside the current scope or blocked on external conditions:
 
-- Deeper rich-text and structural editing for Word / Sheet / Slides (complex row / column / shape operations)
+- Office operations limited by the current BetterOffice engine (Sheet row / column hide or move, executing filters, creating charts, and some complex shape operations)
 - LSP, multi-cursor editing, and full two-way source editing (CodeView offers single-buffer raw editing and save, including multi-line Tab / Shift+Tab indentation, Enter auto-indent, ⌘/ line comments, Alt+↑/↓ line moves, ⌘D duplicate line, ⌘⇧K delete line, ⌘G go-to-line, bracket / quote auto-pairing, matching-bracket highlighting, case-sensitive / whole-word search and undo)
-- Remaining Mermaid diagram directive and theme details
-- A real-device Chinese IME matrix on Windows / Linux
+- PDF complex-corpus regression, a real-device Chinese IME matrix on Windows / Linux, and cross-platform WebView device regression
+- Unsupported Mermaid syntax details continue to fall back to source cards
 
 ## Crates
 

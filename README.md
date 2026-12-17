@@ -60,12 +60,12 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 - 键盘与可访问性：可交互组件提供可访问名称；Tabs / PillTabs / SectionTabs / Segmented 方向键 + Home / End 漫游焦点，Select 键盘打开 / 选择 / Esc 归还焦点，SplitPane 分割条方向键 / Shift+方向键 / Home / End 调整，Tree / Table 键盘行导航与排序，ImageView 键盘缩放平移，图表提供可访问摘要；组件级 kittest 交互测试、键盘测试与 a11y golden
 - 预览与视觉回归：kittest 渲染 PNG（手动执行）与 kit-diff 像素快照
 
-尚未进入本仓库的内容：
+当前 UI / Surface 层已收口。以下内容不在本仓库当前范围内或依赖外部条件：
 
-- Word / Sheet / Slides 更深入的富文本与结构编辑（复杂行列 / 形状操作等）
-- LSP、多光标编辑、完整源码双向编辑（CodeView 提供单缓冲区原文编辑与保存，含多行 Tab / Shift+Tab 缩进、Enter 自动缩进、⌘/ 行注释、Alt+↑/↓ 移动行、⌘D 复制行、⌘⇧K 删除行、⌘G 跳转到行、括号引号自动配对、配对括号高亮、查找区分大小写 / 全词匹配与撤销）
-- Mermaid 其余图类型的指令与主题细节
-- Windows / Linux 中文 IME 真机矩阵
+- 受 BetterOffice 当前能力限制的 Office 操作（如 Sheet 行列隐藏 / 移动、实际筛选执行、图表创建与部分复杂形状操作）
+- LSP、多光标编辑与完整源码双向编辑（CodeView 提供单缓冲区原文编辑与保存，含多行 Tab / Shift+Tab 缩进、Enter 自动缩进、⌘/ 行注释、Alt+↑/↓ 移动行、⌘D 复制行、⌘⇧K 删除行、⌘G 跳转到行、括号引号自动配对、配对括号高亮、查找区分大小写 / 全词匹配与撤销）
+- PDF 真实复杂语料回归、Windows / Linux 中文 IME 真机矩阵与 WebView 跨平台真机回归
+- 尚未支持的 Mermaid 语法细节继续回退为源码卡片
 
 ## Crates
 
