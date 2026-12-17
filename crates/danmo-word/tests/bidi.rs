@@ -44,4 +44,16 @@ fn ribbon_toggles_paragraph_direction() {
     harness.get_by_label("恢复从左到右").click();
     harness.run_steps(5);
     assert!(!harness.state().document().paragraph_bidi(index));
+    harness.get_by_label("段落操作").click();
+    harness.run_steps(2);
+    harness.get_by_label("两端对齐").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .paragraph_alignment(index)
+            .as_deref(),
+        Some("both")
+    );
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Word 文字与表格补充：新增 `WordRunFormat::character_spacing`（点值转 twips）与 `paragraph_character_spacing` / `set_paragraph_character_spacing`，以及 `WordCellBorder`（所有 / 下边框 / 无）与 `table_cell_borders` / `set_table_cell_borders`、`paragraph_alignment` 读取与菜单「两端对齐 / 分散对齐」；「字体与字号」菜单新增紧缩 / 加宽 0.5–2 pt / 清除字符间距，「表格样式」菜单新增单元格所有 / 下 / 清除边框；保存重开保留；新增模型往返 / 校验与功能区 kittest
 - CodeView 查找选项：新增 `search_case_sensitive` / `set_search_case_sensitive` 与 `search_whole_word` / `set_search_whole_word`，查找条新增「区分大小写」「全词匹配」切换，命中重算并同步替换当前 / 全部替换；新增选项过滤与替换 kittest
 - Word 字体选择：新增 `WordRunFormat::font_family`（`Some(Some(name))` 设置 / `Some(None)` 清除）、`paragraph_font_family` / `set_paragraph_font_family`，为 run 写入 ascii / hAnsi / eastAsia / cs 字体族并支持选区级 `format_range` 分流与 64 字符校验；字体组「字号」菜单合并为「字体与字号」（默认字体 / Calibri / Arial / Times New Roman / 微软雅黑 / 宋体 / 等宽 + 10–24 pt 字号），保存重开保留；新增模型往返 / 校验与功能区 kittest
 - Mermaid 报文图：新增 `packet-beta` / `packet` 解析与渲染（title、连续位区间 `start-end: "Label"`、单 bit 字段、按位宽比例自动换行字段卡片与位范围 / 标签显示），接入共享 `DiagramDirectives` 的 `click` / `classDef` / `class` / `style` 与 `:::class` 内联样式（带引号字段名 id 可聚焦外链 / 悬停高亮）；不连续 / 越界 / 倒置区间、未知样式或外链目标回退源码卡片；新增解析单测与渲染 / 点击外链 kittest

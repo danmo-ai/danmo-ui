@@ -48,6 +48,17 @@ fn ribbon_sets_and_clears_font_family() {
     assert!(harness.state().document().render_page(0, 0.5).is_ok());
     harness.get_by_label("字体与字号").click();
     harness.run_steps(2);
+    harness.get_by_label("加宽 1 pt").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .paragraph_character_spacing(index),
+        Some(1.0)
+    );
+    harness.get_by_label("字体与字号").click();
+    harness.run_steps(2);
     harness.get_by_label("默认字体").click();
     harness.run_steps(5);
     assert_eq!(

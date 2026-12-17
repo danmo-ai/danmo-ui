@@ -65,6 +65,8 @@ pub struct WordRunFormat {
     pub color: Option<String>,
     /// `Some(Some(family))` sets the Latin / East Asian / complex-script face, `Some(None)` clears it.
     pub font_family: Option<Option<String>>,
+    /// `Some(Some(points))` sets character spacing in points, `Some(None)` clears it.
+    pub character_spacing: Option<Option<f64>>,
     /// `Some(Some(hex))` applies a shading fill, `Some(None)` clears it.
     pub highlight: Option<Option<String>>,
     /// Applies or clears superscript / subscript baseline.
@@ -900,6 +902,14 @@ pub enum WordPageBorder {
     None,
 }
 
+/// Border presets for one Word table cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordCellBorder {
+    All,
+    Bottom,
+    None,
+}
+
 /// Border presets for a Word table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordTableBorders {
@@ -1255,6 +1265,15 @@ impl WordDocument {
         self.reload(bytes)
     }
 
+    /// Paragraph alignment value ("left" / "center" / "right" / "both" / "distribute"), when set.
+    pub fn paragraph_alignment(&self, index: usize) -> Option<String> {
+        self.text
+            .paragraphs()
+            .get(index)
+            .and_then(|paragraph| paragraph.formatting.as_ref())
+            .and_then(|formatting| formatting.alignment.clone())
+    }
+
     /// Whether a paragraph is laid out right-to-left.
     pub fn paragraph_bidi(&self, index: usize) -> bool {
         self.text
@@ -1307,6 +1326,35 @@ impl WordDocument {
             for run in paragraph_runs_mut(paragraph) {
                 let formatting = run.formatting.get_or_insert_with(Default::default);
                 formatting.font_family = family.as_deref().map(font_family_value);
+            }
+            Ok(())
+        })
+    }
+
+    /// Character spacing of a paragraph's first run in points.
+    pub fn paragraph_character_spacing(&self, index: usize) -> Option<f64> {
+        let paragraph = *self.text.paragraphs().get(index)?;
+        let spacing = paragraph_runs(paragraph)
+            .into_iter()
+            .find_map(|run| run.formatting.as_ref()?.spacing)?;
+        Some(spacing / 20.0)
+    }
+
+    /// Set or clear character spacing (points) on every run of a paragraph.
+    pub fn set_paragraph_character_spacing(
+        &mut self,
+        index: usize,
+        spacing_pt: Option<f64>,
+    ) -> Result<(), WordError> {
+        if let Some(spacing) = spacing_pt {
+            if !spacing.is_finite() || !(-20.0..=100.0).contains(&spacing) {
+                return Err(WordError("字符间距超出范围".to_owned()));
+            }
+        }
+        self.mutate_paragraph(index, move |paragraph| {
+            for run in paragraph_runs_mut(paragraph) {
+                let formatting = run.formatting.get_or_insert_with(Default::default);
+                formatting.spacing = spacing_pt.map(|spacing| (spacing * 20.0).round());
             }
             Ok(())
         })
@@ -1769,6 +1817,9 @@ impl WordDocument {
                 }
                 if let Some(family) = &patch.font_family {
                     formatting.font_family = family.as_deref().map(font_family_value);
+                }
+                if let Some(spacing) = patch.character_spacing {
+                    formatting.spacing = spacing.map(|spacing| (spacing * 20.0).round());
                 }
                 if let Some(value) = patch.underline {
                     let underline = serde_json::from_value(serde_json::json!({
@@ -3461,6 +3512,59 @@ impl WordDocument {
         }
     }
 
+    /// Border preset of one table cell.
+    pub fn table_cell_borders(
+        &self,
+        table_index: usize,
+        row_index: usize,
+        col_index: usize,
+    ) -> WordCellBorder {
+        let mut counter = 0usize;
+        let borders = find_table(&self.text.body().content, table_index, &mut counter)
+            .and_then(|table| table.rows.get(row_index))
+            .and_then(|row| row.cells.get(col_index))
+            .and_then(|cell| cell.formatting.as_ref())
+            .and_then(|formatting| formatting.borders.as_ref());
+        match borders {
+            Some(borders) if borders.top.is_some() || borders.left.is_some() => WordCellBorder::All,
+            Some(borders) if borders.bottom.is_some() => WordCellBorder::Bottom,
+            _ => WordCellBorder::None,
+        }
+    }
+
+    /// Set or clear the border of one table cell.
+    pub fn set_table_cell_borders(
+        &mut self,
+        table_index: usize,
+        row_index: usize,
+        col_index: usize,
+        preset: WordCellBorder,
+    ) -> Result<(), WordError> {
+        self.mutate_table(table_index, move |table| {
+            let cell = table
+                .rows
+                .get_mut(row_index)
+                .and_then(|row| row.cells.get_mut(col_index))
+                .ok_or_else(|| WordError("表格单元格不存在".to_owned()))?;
+            let formatting = cell.formatting.get_or_insert_with(Default::default);
+            formatting.borders = match preset {
+                WordCellBorder::None => None,
+                WordCellBorder::All => Some(docx_parse::Borders {
+                    top: Some(paragraph_border()),
+                    bottom: Some(paragraph_border()),
+                    left: Some(paragraph_border()),
+                    right: Some(paragraph_border()),
+                    ..Default::default()
+                }),
+                WordCellBorder::Bottom => Some(docx_parse::Borders {
+                    bottom: Some(paragraph_border()),
+                    ..Default::default()
+                }),
+            };
+            Ok(())
+        })
+    }
+
     /// Set the text direction of one table cell.
     pub fn set_table_cell_text_direction(
         &mut self,
@@ -4087,6 +4191,9 @@ enum TableStyleOp {
     DirectionHorizontal,
     DirectionClockwise,
     DirectionCounterClockwise,
+    CellBorderAll,
+    CellBorderBottom,
+    CellBorderNone,
 }
 
 /// The paragraph being edited, with the text the editor holds.
@@ -5412,6 +5519,7 @@ impl WordView {
         let mut strike = None;
         let mut font_size = None;
         let mut font_family: Option<Option<String>> = None;
+        let mut character_spacing: Option<Option<f64>> = None;
         let mut text_color = None;
         let mut alignment = None;
         let mut style: Option<&'static str> = None;
@@ -5512,6 +5620,20 @@ impl WordView {
                                         && enabled
                                     {
                                         font_family = Some(family.map(str::to_owned));
+                                    }
+                                }
+                                ui.separator();
+                                for (label, spacing) in [
+                                    ("紧缩字符间距", Some(-0.5)),
+                                    ("加宽 0.5 pt", Some(0.5)),
+                                    ("加宽 1 pt", Some(1.0)),
+                                    ("加宽 2 pt", Some(2.0)),
+                                    ("清除字符间距", None),
+                                ] {
+                                    if menu_item(ui, label, None, None, !enabled).clicked()
+                                        && enabled
+                                    {
+                                        character_spacing = Some(spacing);
                                     }
                                 }
                                 ui.separator();
@@ -5664,6 +5786,13 @@ impl WordView {
                                 if menu_item(ui, "恢复从左到右", None, None, false).clicked()
                                 {
                                     paragraph_bidi = Some(false);
+                                }
+                                ui.separator();
+                                if menu_item(ui, "两端对齐", None, None, false).clicked() {
+                                    alignment = Some("both");
+                                }
+                                if menu_item(ui, "分散对齐", None, None, false).clicked() {
+                                    alignment = Some("distribute");
                                 }
                             });
                         MenuButton::new("行距")
@@ -5944,6 +6073,18 @@ impl WordView {
                                 for (label, op) in [
                                     ("重复表头行", TableStyleOp::HeaderOn),
                                     ("取消重复表头", TableStyleOp::HeaderOff),
+                                ] {
+                                    if menu_item(ui, label, None, None, !enabled).clicked()
+                                        && enabled
+                                    {
+                                        table_style = Some(op);
+                                    }
+                                }
+                                ui.separator();
+                                for (label, op) in [
+                                    ("单元格所有边框", TableStyleOp::CellBorderAll),
+                                    ("单元格下边框", TableStyleOp::CellBorderBottom),
+                                    ("清除单元格边框", TableStyleOp::CellBorderNone),
                                 ] {
                                     if menu_item(ui, label, None, None, !enabled).clicked()
                                         && enabled
@@ -6256,6 +6397,18 @@ impl WordView {
                         WordCellTextDirection::CounterClockwise,
                     )
                 }
+                TableStyleOp::CellBorderAll => {
+                    self.document
+                        .set_table_cell_borders(table, row, col, WordCellBorder::All)
+                }
+                TableStyleOp::CellBorderBottom => {
+                    self.document
+                        .set_table_cell_borders(table, row, col, WordCellBorder::Bottom)
+                }
+                TableStyleOp::CellBorderNone => {
+                    self.document
+                        .set_table_cell_borders(table, row, col, WordCellBorder::None)
+                }
             };
             match result {
                 Ok(()) => {
@@ -6359,6 +6512,26 @@ impl WordView {
                     )
                 } else {
                     self.document.set_paragraph_strike(index, value)
+                };
+                match result {
+                    Ok(()) => changed = true,
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some(spacing) = character_spacing {
+                let result = if let Some((start, end)) = active_range {
+                    self.document.format_range(
+                        index,
+                        start,
+                        end,
+                        WordRunFormat {
+                            character_spacing: Some(spacing),
+                            ..Default::default()
+                        },
+                    )
+                } else {
+                    self.document
+                        .set_paragraph_character_spacing(index, spacing)
                 };
                 match result {
                     Ok(()) => changed = true,
@@ -7380,6 +7553,64 @@ mod tests {
         assert!(reopened
             .set_paragraph_font_family(99, Some("Arial"))
             .is_err());
+    }
+
+    #[test]
+    fn sets_character_spacing_table_cell_borders_and_justify() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let index = document
+            .paragraph_entries()
+            .into_iter()
+            .find(|entry| !entry.text.trim().is_empty())
+            .expect("paragraph")
+            .index;
+        assert_eq!(document.paragraph_character_spacing(index), None);
+        document
+            .set_paragraph_character_spacing(index, Some(1.5))
+            .expect("character spacing");
+        assert_eq!(document.paragraph_character_spacing(index), Some(1.5));
+        let paragraph = &document.text.paragraphs()[index];
+        assert!(paragraph_runs(paragraph).iter().any(|run| {
+            run.formatting
+                .as_ref()
+                .and_then(|formatting| formatting.spacing)
+                == Some(30.0)
+        }));
+        document
+            .format_paragraph(index, None, None, Some("both"))
+            .expect("justify");
+        assert_eq!(document.paragraph_alignment(index).as_deref(), Some("both"));
+        let mut reopened =
+            WordDocument::from_bytes(document.save_bytes().expect("save")).expect("reopen spacing");
+        assert_eq!(reopened.paragraph_character_spacing(index), Some(1.5));
+        assert_eq!(reopened.paragraph_alignment(index).as_deref(), Some("both"));
+        reopened
+            .set_paragraph_character_spacing(index, None)
+            .expect("clear spacing");
+        assert_eq!(reopened.paragraph_character_spacing(index), None);
+        assert!(reopened
+            .set_paragraph_character_spacing(index, Some(200.0))
+            .is_err());
+        assert_eq!(reopened.table_cell_borders(0, 0, 0), WordCellBorder::None);
+        reopened
+            .set_table_cell_borders(0, 0, 0, WordCellBorder::All)
+            .expect("cell border");
+        assert_eq!(reopened.table_cell_borders(0, 0, 0), WordCellBorder::All);
+        let mut reopened = WordDocument::from_bytes(reopened.save_bytes().expect("save"))
+            .expect("reopen cell border");
+        assert_eq!(reopened.table_cell_borders(0, 0, 0), WordCellBorder::All);
+        reopened
+            .set_table_cell_borders(0, 0, 0, WordCellBorder::Bottom)
+            .expect("bottom border");
+        assert_eq!(reopened.table_cell_borders(0, 0, 0), WordCellBorder::Bottom);
+        reopened
+            .set_table_cell_borders(0, 0, 0, WordCellBorder::None)
+            .expect("clear border");
+        assert_eq!(reopened.table_cell_borders(0, 0, 0), WordCellBorder::None);
+        assert!(reopened
+            .set_table_cell_borders(0, 99, 0, WordCellBorder::All)
+            .is_err());
+        assert!(reopened.render_page(0, 0.5).is_ok());
     }
 
     #[test]

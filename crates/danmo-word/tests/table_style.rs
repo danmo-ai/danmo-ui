@@ -1,6 +1,6 @@
 //! Word table styling through the ribbon.
 
-use danmo_word::WordView;
+use danmo_word::{WordCellBorder, WordView};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 
@@ -58,5 +58,27 @@ fn ribbon_applies_table_shading_and_borders() {
     harness.run_steps(2);
     harness.get_by_label("重复表头行").click();
     harness.run_steps(5);
+    harness.get_by_label("表格样式").click();
+    harness.run_steps(2);
+    harness.get_by_label("单元格所有边框").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .table_cell_borders(table, row, col),
+        WordCellBorder::All
+    );
+    harness.get_by_label("表格样式").click();
+    harness.run_steps(2);
+    harness.get_by_label("清除单元格边框").click();
+    harness.run_steps(5);
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .table_cell_borders(table, row, col),
+        WordCellBorder::None
+    );
     assert!(harness.state().document().render_page(0, 0.5).is_ok());
 }
