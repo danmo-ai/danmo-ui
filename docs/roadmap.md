@@ -140,6 +140,7 @@
 - Sheet 清除选区格式（清除样式并恢复自动数字格式）
 - Mermaid 看板图（kanban 列 / 卡片布局与共享外链 / 样式）
 - Mermaid 报文图（packet-beta 位区间字段布局与共享外链 / 样式）
+- Mermaid 架构图（architecture-beta 分组 / 服务 / junction 与端口连线）
 - Word 批注解决 / 重新打开 / 删除与锚点清理
 - Word 批注编辑与回复（嵌套 parent_id 与审阅面板内联编辑）
 - Slides 文本框复制保留文字与样式；PDF 适合页面缩放模式
