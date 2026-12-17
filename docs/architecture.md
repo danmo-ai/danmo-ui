@@ -115,7 +115,7 @@ pulldown-cmark events
 - 语法着色优先使用 tree-sitter（Rust / Go / TypeScript / Python / JSON）；无 grammar 时回退到单行 tokenizer。
 - `Language` 从扩展名推断；未知语言退化为纯文本。
 - 大文件不进行全量行布局，只对可见行创建 `LayoutJob`。
-- 原地编辑：`CodeView` 提供 `begin_edit` / `cancel_edit` / `commit_edit` / `edit_buffer` / `edit_changed` API，编辑直接在当前离线画布内启用（`edit.rs` 处理编辑状态与输入），不切换到独立 `TextEdit`；保留行号栏、tree-sitter 语法着色、搜索高亮、自动换行与主题样式，自绘插入光标 / 选区与 IME 预编辑文本；支持字符 / Enter（按当前缩进与 `{` / `[` / `(` / Python·YAML `:` 自动增加一级缩进）/ Tab（多行选区批量缩进，单选区插入 4 空格）/ Shift+Tab 反缩进与 ⌘/ 行注释切换（Rust 等用 `//`，Python / Shell / TOML / YAML 用 `#`）、Alt+↑/↓ 上移 / 下移选中行、⌘D 向下复制选中行、⌘⇧K 删除选中行（均保持单步撤销并同步选区 / 光标）、输入 `()[]{}` 与引号 / 反引号自动成对居中定位且闭合符可跳过、Backspace 删除空配对，退格删除、方向键 / Home / End / 词首尾移动（含 Shift 扩展）、⌘A / ⌘C / ⌘X / ⌘V 与 ⌘Z / ⇧⌘Z 编辑历史；可访问角色为 `TextInput`（命名「源码编辑」并暴露当前文本值）；编辑期间 `source()` 保持原源码，`cancel_edit` 恢复原视图，`commit_edit` 写回并重新高亮，`set_source` 退出编辑态。
+- 原地编辑：`CodeView` 提供 `begin_edit` / `cancel_edit` / `commit_edit` / `edit_buffer` / `edit_changed` API，编辑直接在当前离线画布内启用（`edit.rs` 处理编辑状态与输入），不切换到独立 `TextEdit`；保留行号栏、tree-sitter 语法着色、搜索高亮、自动换行与主题样式，自绘插入光标 / 选区与 IME 预编辑文本；支持字符 / Enter（按当前缩进与 `{` / `[` / `(` / Python·YAML `:` 自动增加一级缩进）/ Tab（多行选区批量缩进，单选区插入 4 空格）/ Shift+Tab 反缩进与 ⌘/ 行注释切换（Rust 等用 `//`，Python / Shell / TOML / YAML 用 `#`）、Alt+↑/↓ 上移 / 下移选中行、⌘D 向下复制选中行、⌘⇧K 删除选中行（均保持单步撤销并同步选区 / 光标）、⌘G 打开「跳转到行」条（1-based 行号输入 / 校验，滚动定位并选中预览行或把编辑光标放到行首）、输入 `()[]{}` 与引号 / 反引号自动成对居中定位且闭合符可跳过、Backspace 删除空配对，退格删除、方向键 / Home / End / 词首尾移动（含 Shift 扩展）、⌘A / ⌘C / ⌘X / ⌘V 与 ⌘Z / ⇧⌘Z 编辑历史；可访问角色为 `TextInput`（命名「源码编辑」并暴露当前文本值）；编辑期间 `source()` 保持原源码，`cancel_edit` 恢复原视图，`commit_edit` 写回并重新高亮，`set_source` 退出编辑态。
 
 ## 6. Diff
 

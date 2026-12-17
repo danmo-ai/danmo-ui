@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- CodeView 跳转到行：新增 `goto_open` / `open_goto` / `close_goto` / `go_to_line` / `edit_caret` 与 ⌘G 顶部跳转条（行号输入、跳转 / 关闭按钮、Enter / Esc、无效行号范围校验提示），跳转后滚动定位并选中预览行或在编辑模式把光标放到行首；新增编辑 / 预览模式跳转与范围校验 kittest
 - Sheet 清除格式：新增 `Workbook::clear_formatting` 与 `SheetView::clear_selection_format`，经一次 `apply_ops` 的 `PatchRangeStyle`（clear 全部样式属性）与 `SetRangeNumberFormat`（恢复自动数字格式）一步清除选区格式并支持撤销，单元格值与公式保留；顶部「格式刷」菜单新增「清除选区格式」；新增模型保存重开 / 撤销与 kittest
 - Word 批注编辑与回复：新增 `edit_comment`（替换批注正文并保存重载）与 `reply_to_comment`（以 `parent_id` 关联回复批注，保存重开保留）；`WordComment` 增加 `parent_id` 并在审阅侧栏显示回复标识；批注卡片新增「编辑批注」与「回复批注」流程（内联输入框、保存 / 取消、发送 / 取消）以及每卡「标记已解决 / 重新打开」「编辑」「回复」「删除」紧凑图标按钮；新增模型保存重开 / 错误校验与侧栏编辑 / 回复 kittest
 - Word 批注解决与删除：新增 `set_comment_resolved` / `delete_comment`，按 review id 更新批注 done / status 并删除批注、直接回复与其 comment range / reference 锚点（清理空 reference run），保存重开后批注状态 / 列表保留；审阅侧栏批注卡片新增「标记已解决 / 重新打开」与「删除批注」图标按钮并刷新审阅数据；新增模型保存重开 / 最后一条删除与侧栏交互 kittest

@@ -63,7 +63,7 @@ Danmo 桌面产品的 Native 设计系统与文档 Surface。基于 **egui / efr
 尚未进入本仓库的内容：
 
 - Word / Sheet / Slides 更深入的富文本与结构编辑（复杂行列 / 形状操作等）
-- LSP、多光标编辑、完整源码双向编辑（CodeView 提供单缓冲区原文编辑与保存，含多行 Tab / Shift+Tab 缩进、Enter 自动缩进、⌘/ 行注释、Alt+↑/↓ 移动行、⌘D 复制行、⌘⇧K 删除行、括号引号自动配对与撤销）
+- LSP、多光标编辑、完整源码双向编辑（CodeView 提供单缓冲区原文编辑与保存，含多行 Tab / Shift+Tab 缩进、Enter 自动缩进、⌘/ 行注释、Alt+↑/↓ 移动行、⌘D 复制行、⌘⇧K 删除行、⌘G 跳转到行、括号引号自动配对与撤销）
 - Mermaid 其余图类型的指令与主题细节
 - Windows / Linux 中文 IME 真机矩阵
 

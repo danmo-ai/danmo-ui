@@ -96,6 +96,10 @@ pub struct CodeView {
     replace_open: bool,
     replace_with: String,
     replace_status: Option<String>,
+    goto_open: bool,
+    goto_focus: bool,
+    goto_input: String,
+    goto_status: Option<String>,
 }
 
 impl CodeView {
@@ -144,6 +148,10 @@ impl CodeView {
             replace_open: false,
             replace_with: String::new(),
             replace_status: None,
+            goto_open: false,
+            goto_focus: false,
+            goto_input: String::new(),
+            goto_status: None,
         };
         view.refresh();
         view
@@ -390,6 +398,55 @@ impl CodeView {
         self.scroll_to_line = Some(line);
     }
 
+    /// Whether the go-to-line bar is open.
+    pub fn goto_open(&self) -> bool {
+        self.goto_open
+    }
+
+    /// Open the go-to-line bar and focus its field.
+    pub fn open_goto(&mut self) {
+        self.goto_open = true;
+        self.goto_focus = true;
+        self.goto_input.clear();
+        self.goto_status = None;
+    }
+
+    /// Close the go-to-line bar.
+    pub fn close_goto(&mut self) {
+        self.goto_open = false;
+        self.goto_focus = false;
+        self.goto_input.clear();
+        self.goto_status = None;
+    }
+
+    /// Jump to a one-based line number, selecting or placing the caret there.
+    pub fn go_to_line(&mut self, line: usize) -> bool {
+        if self.line_count == 0 || line == 0 || line > self.line_count {
+            return false;
+        }
+        let index = line - 1;
+        if self.editing {
+            self.set_edit_selection((index, 0), (index, 0));
+            self.edit_preedit.clear();
+            self.edit_focus = true;
+        } else {
+            let len = self.line_text(index).chars().count();
+            self.selected = Some((index, index));
+            self.line_anchor = Some(index);
+            self.text_anchor = Some((index, 0));
+            self.text_selection = Some(((index, 0), (index, len)));
+        }
+        self.scroll_to_line(index);
+        true
+    }
+
+    /// The edit caret while editing as (line, character), zero-based.
+    pub fn edit_caret(&self) -> (usize, usize) {
+        self.text_selection
+            .map(|(_, focus)| focus)
+            .unwrap_or((0, 0))
+    }
+
     pub fn selected_range(&self) -> Option<(usize, usize)> {
         self.selected
     }
@@ -498,8 +555,14 @@ impl CodeView {
         if ui.input(|input| input.modifiers.command && input.key_pressed(Key::F)) {
             self.open_search();
         }
+        if ui.input(|input| input.modifiers.command && input.key_pressed(Key::G)) {
+            self.open_goto();
+        }
         if self.search_open {
             self.show_search_bar(ui);
+        }
+        if self.goto_open {
+            self.show_goto_bar(ui);
         }
         let theme = ui.danmo_theme();
         let font = FontId::monospace(self.font_size);
@@ -833,6 +896,86 @@ impl CodeView {
             if let Some(text) = self.selected_text() {
                 ui.ctx().copy_text(text);
             }
+        }
+    }
+
+    fn show_goto_bar(&mut self, ui: &mut Ui) {
+        let theme = ui.danmo_theme();
+        let mut value = std::mem::take(&mut self.goto_input);
+        let mut submit = false;
+        let mut close = false;
+        let status = self.goto_status.clone();
+        let placeholder = format!("行号 1–{}", self.line_count.max(1));
+        egui::Frame::new()
+            .fill(theme.palette.bg_page)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let response = TextInput::new(&mut value)
+                        .placeholder(&placeholder)
+                        .accessible_name("跳转到行")
+                        .width(140.0)
+                        .show(ui);
+                    if self.goto_focus {
+                        response.request_focus();
+                        self.goto_focus = false;
+                    }
+                    if response.changed() {
+                        self.goto_status = None;
+                    }
+                    let (enter, escape) = ui.input(|input| {
+                        (
+                            input.key_pressed(Key::Enter) && response.has_focus(),
+                            input.key_pressed(Key::Escape),
+                        )
+                    });
+                    if enter {
+                        submit = true;
+                    }
+                    if escape {
+                        close = true;
+                    }
+                    if Button::new("跳转")
+                        .size(danmo_ui_egui::ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        submit = true;
+                    }
+                    if IconButton::new(Icon::Close, "关闭跳转")
+                        .size(danmo_ui_egui::ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                    if let Some(status) = &status {
+                        ui.label(
+                            egui::RichText::new(status)
+                                .font(theme.small_font())
+                                .color(theme.palette.danger),
+                        );
+                    }
+                });
+            });
+        self.goto_input = value;
+        if submit {
+            let line = self.goto_input.trim().parse::<usize>().ok();
+            match line {
+                Some(line) if self.go_to_line(line) => {
+                    self.goto_open = false;
+                    self.goto_focus = false;
+                    self.goto_input.clear();
+                    self.goto_status = None;
+                }
+                _ => {
+                    self.goto_status =
+                        Some(format!("请输入 1–{} 之间的行号", self.line_count.max(1)));
+                }
+            }
+        }
+        if close {
+            self.close_goto();
         }
     }
 
