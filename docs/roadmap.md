@@ -69,7 +69,7 @@
 - PDF 弧线 / 路径文字 flow 排序：直线聚类片段按端点局部方向 / 前向间隙 / 横向偏移合并为单条 flow line（闭环断边保持无环），大角度弧线文字按路径顺序输出并支持搜索命中；新增弧线 flow 与搜索单测
 - PDF 链接批注：解析页面 `/Annots` 的 URI Link 与内部 `/Dest` / `GoTo` 批注并按初始变换映射为页面矩形，渲染悬停高亮的可聚焦 Link 区域；外链支持点击 / Enter / Space 新标签页打开（http / https / mailto，拦截 javascript:），内部链接跳转到目标页，当前页取视口重叠面积最大的页面；新增标注提取、外链点击与内部跳页 kittest 用例
 - Slides 演讲者备注：底部备注面板读取 / 编辑 / 保存当前页 notes，切页自动同步，只读文档禁用编辑
-- Slides 批注面板：读取 BetterOffice 快照批注并映射到幻灯片，工具栏「批注」切换右侧面板列出当前页作者 / 正文 / 解决状态，支持标记已解决 / 重新打开 / 删除；提供 `Presentation::add_slide_comment` / `set_comment_resolved` / `remove_comment` 与 `SlideComment` 模型
+- Slides 批注面板：读取 BetterOffice 快照批注并映射到幻灯片，工具栏「批注」切换右侧面板列出当前页作者 / 正文 / 解决状态，支持标记已解决 / 重新打开 / 删除与主批注回复（`reply_to_comment`、`parent_id` 分组与内联回复编辑）；提供 `Presentation::add_slide_comment` / `set_comment_resolved` / `remove_comment` / `reply_to_comment` 与 `SlideComment` 模型
 - Slides 幻灯片背景与形状描边：`Presentation::set_slide_background` 走引擎设置纯色 / 清除背景，功能区「幻灯片背景」菜单提供主题强调色 / 浅强调 / 深色与默认背景；形状「边框颜色 / 边框粗细」菜单支持无边框、主题描边色与 1 / 2 磅并读取当前 `shape_stroke`
 - Slides 形状对齐：新增 `Presentation::align_shape` 与 `ShapeAlignment`，功能区「对齐幻灯片」菜单支持左 / 水平居中 / 右 / 顶 / 垂直居中 / 底对齐；新增对齐往返单测
 - Sheet 单元格样式渲染：重载时缓存每格加粗 / 斜体 / 删除线 / 字号 / 文字色 / 填充 / 对齐，网格按样式绘制；功能区补齐数字格式（文本 / 科学 / 时间 / 小数位）、删除线、字号与文字颜色控件

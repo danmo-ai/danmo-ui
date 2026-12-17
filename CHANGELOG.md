@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides 批注回复：`SlideComment` 新增 `parent_id`，新增 `Presentation::reply_to_comment`（校验作者 / 正文非空、legacy 批注格式自动升级 modern、拒绝嵌套回复）写回引擎并按主题归组展示；批注面板主批注新增「回复批注」按钮、内联回复输入与「发送回复 / 取消回复」，回复按父批注排序并带「回复」标记与缩进，删除主批注同步清理回复；新增引擎往返 / 非法嵌套单测与面板交互 kittest
 - Word 首页不同页眉页脚：新增 `title_page` / `set_title_page`、`first_page_header_text` / `set_first_page_header_text` 与 `first_page_footer_text` / `set_first_page_footer_text`，按 section 的 `headerReference` / `footerReference` 解析 `first` 部件并同步 `titlePg`，保存重开保留默认与首页页眉页脚；「页眉页脚」菜单新增编辑首页页眉 / 编辑首页页脚 / 关闭首页不同；新增模型保存重开与功能区 kittest
 - Word 表格对齐与布局：新增 `WordTableAlignment`（左 / 居中 / 右）与 `WordTableLayout`（自动 / 固定）及 `table_alignment` / `set_table_alignment`、`table_layout` / `set_table_layout`，写回表级 justification / layout 并保存重排；「表格布局」菜单新增表格左 / 居中 / 右对齐与自动 / 固定布局预设（精简行高与边距菜单项以保持可点击）；新增模型往返 / 非法表格与功能区 kittest
 - Word 纸张尺寸：新增 `WordPaperSize`（A3 / A4 / A5 / Letter / Legal）与 `paper_size` / `set_page_size`，按当前纵向 / 横向切换各 section 页面宽高，保存重排并支持撤销；「页面设置」菜单新增纸张尺寸预设；新增模型方向保持 / 重开测试与功能区 kittest

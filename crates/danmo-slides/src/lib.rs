@@ -109,6 +109,7 @@ pub struct SlideComment {
     pub text: String,
     pub resolved: bool,
     pub created: Option<String>,
+    pub parent_id: Option<String>,
 }
 
 /// Bytes and content type of an image the host picks.
@@ -1070,6 +1071,7 @@ impl Presentation {
                     text: comment.text.clone(),
                     resolved: comment.resolved,
                     created: comment.created.clone(),
+                    parent_id: comment.parent_id.clone(),
                 })
             })
             .collect()
@@ -1108,6 +1110,48 @@ impl Presentation {
                 "2026-01-01T00:00:00Z",
                 0,
                 0,
+            )
+            .map_err(|error| SlidesError(error.to_string()))?;
+        self.refresh()?;
+        Ok(receipt.comment_id)
+    }
+
+    /// Reply to a top-level slide comment; replies cannot be nested below replies.
+    pub fn reply_to_comment(
+        &mut self,
+        comment_id: &str,
+        text: &str,
+        author: &str,
+    ) -> Result<String, SlidesError> {
+        let author = author.trim();
+        let text = text.trim();
+        if author.is_empty() {
+            return Err(SlidesError("请输入回复作者".to_owned()));
+        }
+        if text.is_empty() {
+            return Err(SlidesError("回复内容不能为空".to_owned()));
+        }
+        let initials: String = author.chars().take(2).collect();
+        if matches!(
+            self.engine.comment_flavor(),
+            Ok(betteroffice_pptx::CommentFlavor::Legacy)
+        ) {
+            self.engine
+                .set_comment_flavor(
+                    &EditCtx::local("danmo-ui"),
+                    betteroffice_pptx::CommentFlavor::Modern,
+                )
+                .map_err(|error| SlidesError(error.to_string()))?;
+        }
+        let receipt = self
+            .engine
+            .reply_to_comment(
+                &EditCtx::local("danmo-ui"),
+                comment_id,
+                author,
+                &initials,
+                text,
+                "2026-01-01T00:00:00Z",
             )
             .map_err(|error| SlidesError(error.to_string()))?;
         self.refresh()?;
@@ -1714,6 +1758,8 @@ pub struct SlidesView {
     notes_draft: String,
     notes_dirty: bool,
     comments_open: bool,
+    comment_reply_to: Option<String>,
+    comment_reply_draft: String,
     search_open: bool,
     search: String,
     search_hits: Vec<(usize, String)>,
@@ -1768,6 +1814,8 @@ impl SlidesView {
             notes_draft: String::new(),
             notes_dirty: false,
             comments_open: false,
+            comment_reply_to: None,
+            comment_reply_draft: String::new(),
             search_open: false,
             search: String::new(),
             search_hits: Vec::new(),
@@ -2352,14 +2400,34 @@ impl SlidesView {
 
     fn show_comments(&mut self, ui: &mut Ui) {
         let theme = theme(ui.ctx());
-        let comments: Vec<SlideComment> = self
+        let editable = self.editable();
+        let raw: Vec<SlideComment> = self
             .presentation
             .comments()
             .into_iter()
             .filter(|comment| comment.slide == self.current)
             .collect();
+        let mut comments: Vec<SlideComment> = Vec::with_capacity(raw.len());
+        for root in raw.iter().filter(|comment| comment.parent_id.is_none()) {
+            comments.push(root.clone());
+            comments.extend(
+                raw.iter()
+                    .filter(|reply| reply.parent_id.as_deref() == Some(root.id.as_str()))
+                    .cloned(),
+            );
+        }
+        for comment in &raw {
+            if !comments.iter().any(|shown| shown.id == comment.id) {
+                comments.push(comment.clone());
+            }
+        }
+        let mut reply_draft = std::mem::take(&mut self.comment_reply_draft);
+        let replying_to = self.comment_reply_to.clone();
         let mut resolve_action: Option<(String, bool)> = None;
         let mut delete_action: Option<String> = None;
+        let mut start_reply: Option<String> = None;
+        let mut cancel_reply = false;
+        let mut send_reply: Option<String> = None;
         egui::Frame::new()
             .fill(theme.palette.bg_base)
             .stroke(egui::Stroke::new(1.0, theme.palette.border_hairline))
@@ -2384,7 +2452,8 @@ impl SlidesView {
                                     .color(theme.palette.label_quaternary),
                             );
                         }
-                        for (position, comment) in comments.iter().enumerate() {
+                        for comment in &comments {
+                            let is_reply = comment.parent_id.is_some();
                             egui::Frame::new()
                                 .fill(theme.palette.surface_inset)
                                 .stroke(egui::Stroke::new(1.0, theme.palette.border_subtle))
@@ -2395,6 +2464,9 @@ impl SlidesView {
                                     let mut meta = comment.author.clone();
                                     if comment.resolved {
                                         meta.push_str(" · 已解决");
+                                    }
+                                    if is_reply {
+                                        meta.push_str(" · 回复");
                                     }
                                     if !meta.is_empty() {
                                         ui.label(
@@ -2408,42 +2480,84 @@ impl SlidesView {
                                     } else {
                                         comment.text.as_str()
                                     };
+                                    let body = if is_reply {
+                                        format!("↳ {text}")
+                                    } else {
+                                        text.to_owned()
+                                    };
                                     ui.label(
-                                        RichText::new(text)
+                                        RichText::new(body)
                                             .font(theme.font_id(danmo_ui_core::TextRole::Caption))
                                             .color(theme.palette.label_secondary),
                                     );
-                                    if self.editable() {
+                                    if editable {
                                         ui.add_space(4.0);
-                                        ui.horizontal(|ui| {
-                                            let toggle = if comment.resolved {
-                                                "重新打开"
-                                            } else {
-                                                "标记已解决"
-                                            };
-                                            let toggle_label =
-                                                format!("{toggle}：{}", comment.author);
-                                            if Button::new(&toggle_label)
-                                                .size(ControlSize::Small)
-                                                .show(ui)
-                                                .clicked()
-                                            {
-                                                resolve_action =
-                                                    Some((comment.id.clone(), !comment.resolved));
-                                            }
-                                            let delete_label =
-                                                format!("删除批注：{}", comment.author);
-                                            if IconButton::new(Icon::Trash, &delete_label)
-                                                .size(ControlSize::Small)
-                                                .show(ui)
-                                                .clicked()
-                                            {
-                                                delete_action = Some(comment.id.clone());
-                                            }
-                                        });
+                                        if replying_to.as_deref() == Some(comment.id.as_str()) {
+                                            TextInput::new(&mut reply_draft)
+                                                .placeholder("输入回复…")
+                                                .accessible_name("回复内容")
+                                                .show(ui);
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 4.0;
+                                                if Button::new("发送回复")
+                                                    .size(ControlSize::Small)
+                                                    .show(ui)
+                                                    .clicked()
+                                                {
+                                                    send_reply = Some(comment.id.clone());
+                                                }
+                                                if Button::new("取消回复")
+                                                    .size(ControlSize::Small)
+                                                    .show(ui)
+                                                    .clicked()
+                                                {
+                                                    cancel_reply = true;
+                                                }
+                                            });
+                                        } else {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 4.0;
+                                                if !is_reply {
+                                                    let toggle = if comment.resolved {
+                                                        "重新打开"
+                                                    } else {
+                                                        "标记已解决"
+                                                    };
+                                                    let toggle_label =
+                                                        format!("{toggle}：{}", comment.author);
+                                                    if Button::new(&toggle_label)
+                                                        .size(ControlSize::Small)
+                                                        .show(ui)
+                                                        .clicked()
+                                                    {
+                                                        resolve_action = Some((
+                                                            comment.id.clone(),
+                                                            !comment.resolved,
+                                                        ));
+                                                    }
+                                                    let reply_label =
+                                                        format!("回复批注：{}", comment.author);
+                                                    if IconButton::new(Icon::Send, &reply_label)
+                                                        .size(ControlSize::Small)
+                                                        .show(ui)
+                                                        .clicked()
+                                                    {
+                                                        start_reply = Some(comment.id.clone());
+                                                    }
+                                                }
+                                                let delete_label =
+                                                    format!("删除批注：{}", comment.author);
+                                                if IconButton::new(Icon::Trash, &delete_label)
+                                                    .size(ControlSize::Small)
+                                                    .show(ui)
+                                                    .clicked()
+                                                {
+                                                    delete_action = Some(comment.id.clone());
+                                                }
+                                            });
+                                        }
                                     }
                                 });
-                            let _ = position;
                             ui.add_space(6.0);
                         }
                     });
@@ -2459,10 +2573,38 @@ impl SlidesView {
         }
         if let Some(comment_id) = delete_action {
             match self.presentation.remove_comment(&comment_id) {
-                Ok(()) => self.dirty = true,
+                Ok(()) => {
+                    self.dirty = true;
+                    if self.comment_reply_to.as_deref() == Some(comment_id.as_str()) {
+                        self.comment_reply_to = None;
+                        reply_draft.clear();
+                    }
+                }
                 Err(error) => self.error = Some(error.to_string()),
             }
         }
+        if let Some(comment_id) = start_reply {
+            self.comment_reply_to = Some(comment_id);
+            reply_draft.clear();
+        }
+        if cancel_reply {
+            self.comment_reply_to = None;
+            reply_draft.clear();
+        }
+        if let Some(comment_id) = send_reply {
+            match self
+                .presentation
+                .reply_to_comment(&comment_id, reply_draft.trim(), "Danmo")
+            {
+                Ok(_) => {
+                    self.dirty = true;
+                    self.comment_reply_to = None;
+                    reply_draft.clear();
+                }
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        self.comment_reply_draft = reply_draft;
     }
 
     fn thumbnails(&mut self, ui: &mut egui::Ui) {
@@ -4010,6 +4152,24 @@ mod tests {
             .set_comment_resolved(&id, false)
             .expect("reopen");
         assert!(!presentation.comments()[0].resolved);
+        assert!(presentation.reply_to_comment(&id, "   ", "Bob").is_err());
+        assert!(presentation.reply_to_comment(&id, "已补充", "  ").is_err());
+        let reply = presentation
+            .reply_to_comment(&id, "已补充", "Bob")
+            .expect("reply");
+        let comments = presentation.comments();
+        assert_eq!(comments.len(), 2);
+        let reply_comment = comments
+            .iter()
+            .find(|comment| comment.id == reply)
+            .expect("reply comment");
+        assert_eq!(reply_comment.author, "Bob");
+        assert_eq!(reply_comment.text, "已补充");
+        assert_eq!(reply_comment.slide, 0);
+        assert_eq!(reply_comment.parent_id.as_deref(), Some(id.as_str()));
+        assert!(presentation
+            .reply_to_comment(&reply, "嵌套回复", "Bob")
+            .is_err());
         presentation.remove_comment(&id).expect("remove");
         assert!(presentation.comments().is_empty());
     }
