@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mermaid 报文图：新增 `packet-beta` / `packet` 解析与渲染（title、连续位区间 `start-end: "Label"`、单 bit 字段、按位宽比例自动换行字段卡片与位范围 / 标签显示），接入共享 `DiagramDirectives` 的 `click` / `classDef` / `class` / `style` 与 `:::class` 内联样式（带引号字段名 id 可聚焦外链 / 悬停高亮）；不连续 / 越界 / 倒置区间、未知样式或外链目标回退源码卡片；新增解析单测与渲染 / 点击外链 kittest
 - Word 段落从右到左排版：新增 `paragraph_bidi` / `set_paragraph_bidi`，写入 / 清除段落 `bidi` 与全部 run 的 `rtl` 方向，布局支持 RTL 基方向并保存重开保留；「段落操作」菜单新增「从右到左排版」「恢复从左到右」；新增模型保存重开 / run 方向与功能区 kittest
 - Word 表格单元格文字方向：新增 `WordCellTextDirection`（横排 / 顺时针 / 逆时针）与 `table_cell_text_direction` / `set_table_cell_text_direction`，写回单元格 `textDirection`（`tbRl` / `btLr` 或清除），布局按 90° / -90° 旋转排版并保存重开保留；「表格布局」菜单新增「单元格横排文字」「单元格竖排（顺时针）」「单元格竖排（逆时针）」；新增模型像素变化 / 保存重开 / 错误校验与功能区 kittest
 - CodeView 括号匹配高亮：新增 `matching_brackets`，在光标处或前一位识别 `()` / `[]` / `{}` 并跨行 / 嵌套括号向前或向后匹配，编辑 / 预览画布用强调色下边框高亮命中的两个括号；支持光标后优先与未匹配回退；新增跨行 / 嵌套 / 未匹配解析与 kittest

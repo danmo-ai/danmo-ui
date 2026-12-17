@@ -9,7 +9,8 @@
 //! labelled transitions, aliases and `direction`. Requirement diagrams support
 //! requirements / elements with fields and labelled relations. xychart-beta
 //! renders bar and line series over axes. Kanban boards render columns of
-//! cards. Anything else falls back to the source card in `render_mermaid`.
+//! cards. Packet diagrams render bit-field rows. Anything else falls back to
+//! the source card in `render_mermaid`.
 
 mod block;
 mod class;
@@ -20,6 +21,7 @@ mod gitgraph;
 mod journey;
 mod kanban;
 mod mindmap;
+mod packet;
 mod pie;
 mod quadrant;
 mod requirement;
@@ -136,6 +138,9 @@ pub(crate) fn show(ui: &mut Ui, theme: &Theme, source: &str) -> Option<&'static 
     }
     if kanban::is_kanban(source) {
         return kanban::show(ui, theme, source);
+    }
+    if packet::is_packet(source) {
+        return packet::show(ui, theme, source);
     }
     let diagram = parse(source)?;
     if diagram.nodes.is_empty() {
