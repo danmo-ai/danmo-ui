@@ -13,8 +13,8 @@ use egui::{Color32, CornerRadius, RichText, Sense, Stroke, TextFormat, Vec2};
 use betteroffice_xlsx::{
     BorderLineStyle, BorderPatch, BorderPreset, CalculationOptions, CellRange,
     CellRef as EngineCellRef, DifferentialFormat, HorizontalAlignment, Hyperlink,
-    NumberFormatMutation, Op, SheetId, StylePatch, TextWrapping, VerticalAlignment, XlsxAnchor,
-    XlsxExportOptions, XlsxExportValue,
+    NumberFormatMutation, Op, SheetId, StylePatch, StyleProperty, TextWrapping, VerticalAlignment,
+    XlsxAnchor, XlsxExportOptions, XlsxExportValue,
 };
 
 use danmo_document_core::{
@@ -1235,6 +1235,47 @@ impl Workbook {
         self.reload()
     }
 
+    /// Clear cell styles and reset number formats across a rectangle.
+    pub fn clear_formatting(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+    ) -> Result<(), SheetError> {
+        let sheet_id = SheetId(sheet as u32);
+        let range = Self::range(top, left, bottom, right);
+        let patch = StylePatch {
+            clear: vec![
+                StyleProperty::Bold,
+                StyleProperty::Italic,
+                StyleProperty::Strikethrough,
+                StyleProperty::FontFamily,
+                StyleProperty::FontSize,
+                StyleProperty::TextColor,
+                StyleProperty::FillColor,
+                StyleProperty::Borders,
+                StyleProperty::HorizontalAlignment,
+                StyleProperty::VerticalAlignment,
+                StyleProperty::TextWrapping,
+            ],
+            ..Default::default()
+        };
+        self.apply(vec![
+            Op::PatchRangeStyle {
+                sheet: sheet_id,
+                range,
+                patch,
+            },
+            Op::SetRangeNumberFormat {
+                sheet: sheet_id,
+                range,
+                format: NumberFormatMutation::Automatic,
+            },
+        ])
+    }
+
     /// Clear the format painter clipboard.
     pub fn clear_copied_format(&mut self) {
         self.format_clip = None;
@@ -1835,6 +1876,15 @@ impl SheetView {
             .apply_copied_format(sheet, top, left, bottom, right)
     }
 
+    /// Clear cell styles and number formats across the selection.
+    pub fn clear_selection_format(&mut self) -> Result<(), SheetError> {
+        self.commit();
+        let (top, left, bottom, right) = self.selection();
+        let sheet = self.active_sheet;
+        self.workbook
+            .clear_formatting(sheet, top, left, bottom, right)
+    }
+
     /// Clear the format painter clipboard.
     pub fn clear_copied_format(&mut self) {
         self.workbook.clear_copied_format();
@@ -2116,6 +2166,11 @@ impl SheetView {
                                     {
                                         format_action = Some(FormatAction::Clear);
                                     }
+                                    ui.separator();
+                                    if menu_item(ui, "清除选区格式", None, None, false).clicked()
+                                    {
+                                        format_action = Some(FormatAction::ClearFormatting);
+                                    }
                                 });
                         }
                     });
@@ -2130,6 +2185,7 @@ impl SheetView {
                     self.clear_copied_format();
                     Ok(())
                 }
+                FormatAction::ClearFormatting => self.clear_selection_format(),
             };
             match result {
                 Ok(()) => self.error = None,
@@ -3882,6 +3938,7 @@ enum FormatAction {
     Copy,
     Paste,
     Clear,
+    ClearFormatting,
 }
 
 fn parse_hex_color(value: &str) -> Option<Color32> {
@@ -4308,6 +4365,60 @@ mod tests {
         workbook.clear_copied_format();
         assert!(!workbook.has_copied_format());
         assert!(workbook.apply_copied_format(0, 20, 1, 21, 1).is_err());
+    }
+
+    #[test]
+    fn clears_cell_formatting_and_number_formats() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        let baseline = workbook.sheet(0).expect("sheet").cell_style(1, 0);
+        workbook.edit_cell(0, 20, 0, "42").expect("seed value");
+        workbook
+            .patch_style(
+                0,
+                20,
+                0,
+                StylePatch {
+                    bold: Some(true),
+                    italic: Some(true),
+                    font_size: Some(18.0),
+                    fill_color: Some("#ffeeaa".to_owned()),
+                    text_color: Some("#112233".to_owned()),
+                    horizontal_alignment: Some(HorizontalAlignment::Center),
+                    ..Default::default()
+                },
+            )
+            .expect("style cell");
+        workbook
+            .set_number_format(0, 20, 0, NumberFormatMutation::Percent)
+            .expect("percent format");
+        let style = workbook.sheet(0).expect("sheet").cell_style(20, 0);
+        assert!(style.bold && style.italic && style.fill.is_some());
+        workbook
+            .clear_formatting(0, 20, 0, 20, 0)
+            .expect("clear formatting");
+        let sheet = workbook.sheet(0).expect("sheet");
+        let cleared = sheet.cell_style(20, 0);
+        assert!(!cleared.bold && !cleared.italic);
+        assert_eq!(cleared.font_size, baseline.font_size);
+        assert_eq!(cleared.text_color, baseline.text_color);
+        assert_eq!(cleared.fill, baseline.fill);
+        assert_eq!(cleared.align, baseline.align);
+        assert_eq!(cleared.valign, baseline.valign);
+        assert_eq!(sheet.cell_text(20, 0), "42");
+        let formatting = workbook.formatting(0, 20, 0, 20, 0).expect("formatting");
+        assert!(matches!(
+            formatting.number_format,
+            None | Some(betteroffice_xlsx::NumberFormatKind::Automatic)
+        ));
+        workbook.undo().expect("undo clear");
+        assert!(workbook.sheet(0).expect("sheet").cell_style(20, 0).bold);
+        workbook
+            .clear_formatting(0, 20, 0, 20, 0)
+            .expect("clear again");
+        let reopened =
+            Workbook::from_bytes(workbook.save_bytes().expect("save")).expect("reopen cleared");
+        assert!(!reopened.sheet(0).expect("sheet").cell_style(20, 0).bold);
+        assert_eq!(reopened.sheet(0).expect("sheet").cell_text(20, 0), "42");
     }
 
     #[test]

@@ -85,4 +85,32 @@ fn format_painter_copies_source_format_to_selection() {
     harness.get_by_label("清除格式剪贴板").click();
     harness.run_steps(3);
     assert!(!harness.state().has_copied_format());
+    harness.get_by_label("格式刷").click();
+    harness.run_steps(2);
+    harness.get_by_label("清除选区格式").click();
+    harness.run_steps(4);
+    let baseline = harness
+        .state()
+        .workbook()
+        .sheet(0)
+        .expect("sheet")
+        .cell_style(1, 0);
+    let style = harness
+        .state()
+        .workbook()
+        .sheet(0)
+        .expect("sheet")
+        .cell_style(21, 1);
+    assert!(!style.bold && !style.italic);
+    assert_eq!(style.fill, baseline.fill);
+    assert_eq!(style.align, baseline.align);
+    assert!(
+        harness
+            .state()
+            .workbook()
+            .sheet(0)
+            .expect("sheet")
+            .cell_style(20, 0)
+            .bold
+    );
 }
