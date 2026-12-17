@@ -109,6 +109,8 @@
 - Word 页面设置（纵向 / 横向与页边距预设）
 - Word 表格样式（底纹 / 边框 / 垂直对齐 / 重复表头行）
 - Sheet 条件格式（cellIs 规则写回 + 网格样式渲染）
+- Sheet 命名区域（选区绝对引用命名、公式重算、名称编辑条与删除）
+- Sheet 自动筛选范围（写回 SetAutoFilter、筛选首行指示与启用 / 取消）
 - Markdown 数学公式（行内 / 块级 TeX 转 Unicode 渲染）
 - Word 内联图片插入（模型 Drawing + 宿主图片选择器，Word / Slides 接入系统文件对话框）
 - CodeView 画布顶部查找条（⌘F / 计数 / 上下命中 / Esc）

@@ -259,6 +259,16 @@ impl SheetConditionalFormat {
     }
 }
 
+/// A workbook or sheet-scoped defined name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DefinedNameInfo {
+    pub name: String,
+    pub refers_to: String,
+    /// Zero-based sheet index when the name is local to one sheet.
+    pub sheet: Option<usize>,
+    pub hidden: bool,
+}
+
 /// A hyperlink attached to a cell or range on a sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetHyperlink {
@@ -293,6 +303,10 @@ pub struct Sheet {
     /// Rows and columns pinned by the sheet's freeze pane.
     pub frozen_rows: u32,
     pub frozen_cols: u32,
+    /// Auto-filter range as (top row, left column, bottom row, right column).
+    pub auto_filter: Option<(u32, u32, u32, u32)>,
+    /// Defined names loaded from the workbook model.
+    pub defined_names: Vec<DefinedNameInfo>,
     /// Hyperlinks attached to cells on this sheet.
     pub hyperlinks: Vec<SheetHyperlink>,
     /// Conditional formatting rules loaded from the workbook model.
@@ -540,6 +554,18 @@ impl Workbook {
                 sheet.frozen_rows = info.frozen_rows;
                 sheet.frozen_cols = info.frozen_cols;
             }
+            sheet.defined_names = self
+                .engine
+                .model()
+                .defined_names
+                .iter()
+                .map(|defined| DefinedNameInfo {
+                    name: defined.name.clone(),
+                    refers_to: defined.formula.clone(),
+                    sheet: defined.local_sheet.map(|sheet| sheet.0 as usize),
+                    hidden: defined.hidden,
+                })
+                .collect();
             for link in &exported.hyperlinks {
                 let range = match &link.anchor {
                     XlsxAnchor::Cell { a1, .. } => {
@@ -568,6 +594,14 @@ impl Workbook {
                 });
             }
             if let Some(model_sheet) = self.engine.model().sheets.get(index) {
+                sheet.auto_filter = model_sheet.auto_filter.as_ref().map(|filter| {
+                    (
+                        filter.range.start.row,
+                        filter.range.start.col,
+                        filter.range.end.row,
+                        filter.range.end.col,
+                    )
+                });
                 for group in &model_sheet.conditional_formats {
                     let Some((top, left, bottom, right)) = parse_range(&group.sqref) else {
                         continue;
@@ -918,6 +952,103 @@ impl Workbook {
                 EngineCellRef::new(rows, cols),
             )),
         }])
+    }
+
+    /// Enable an auto-filter on a selection, or remove it with None.
+    pub fn set_auto_filter(
+        &mut self,
+        sheet: usize,
+        range: Option<(u32, u32, u32, u32)>,
+    ) -> Result<(), SheetError> {
+        let range = match range {
+            Some((top, left, bottom, right)) => {
+                if top > bottom || left > right {
+                    return Err(SheetError("筛选区域无效".to_owned()));
+                }
+                Some(CellRange::new(
+                    EngineCellRef::new(top, left),
+                    EngineCellRef::new(bottom, right),
+                ))
+            }
+            None => None,
+        };
+        self.apply(vec![Op::SetAutoFilter {
+            sheet: SheetId(sheet as u32),
+            range,
+        }])
+    }
+
+    /// Auto-filter range of a sheet, when one is set.
+    pub fn auto_filter(&self, sheet: usize) -> Option<(u32, u32, u32, u32)> {
+        self.sheets.get(sheet).and_then(|sheet| sheet.auto_filter)
+    }
+
+    /// Query all defined names from the workbook model, including hidden
+    /// built-ins such as filter databases.
+    pub fn defined_names(&self) -> Vec<DefinedNameInfo> {
+        self.engine
+            .model()
+            .defined_names
+            .iter()
+            .map(|defined| DefinedNameInfo {
+                name: defined.name.clone(),
+                refers_to: defined.formula.clone(),
+                sheet: defined.local_sheet.map(|sheet| sheet.0 as usize),
+                hidden: defined.hidden,
+            })
+            .collect()
+    }
+
+    /// Define or replace a workbook- or sheet-scoped name referring to a formula
+    /// or absolute range (for example Sheet1!$A$1:$B$4).
+    pub fn define_name(
+        &mut self,
+        name: &str,
+        refers_to: &str,
+        sheet: Option<usize>,
+    ) -> Result<(), SheetError> {
+        let name = name.trim();
+        let refers_to = refers_to.trim().trim_start_matches('=');
+        if name.is_empty() {
+            return Err(SheetError("名称不能为空".to_owned()));
+        }
+        if refers_to.is_empty() {
+            return Err(SheetError("引用位置不能为空".to_owned()));
+        }
+        self.apply(vec![Op::SetDefinedName {
+            name: name.to_owned(),
+            refers_to: refers_to.to_owned(),
+            scope: sheet.map(|sheet| SheetId(sheet as u32)),
+            hidden: None,
+        }])
+    }
+
+    /// Delete a workbook- or sheet-scoped defined name.
+    pub fn delete_name(&mut self, name: &str, sheet: Option<usize>) -> Result<(), SheetError> {
+        self.apply(vec![Op::DeleteDefinedName {
+            name: name.to_owned(),
+            scope: sheet.map(|sheet| SheetId(sheet as u32)),
+        }])
+    }
+
+    /// Define a workbook-scoped name pointing at an absolute cell range on a sheet.
+    #[allow(clippy::too_many_arguments)]
+    pub fn define_range_name(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+        name: &str,
+    ) -> Result<(), SheetError> {
+        let sheet_name = self
+            .sheets
+            .get(sheet)
+            .map(|data| data.name.clone())
+            .ok_or_else(|| SheetError("工作表不存在".to_owned()))?;
+        let reference = absolute_range_reference(&sheet_name, top, left, bottom, right);
+        self.define_name(name, &reference, None)
     }
 
     /// Remove the sheet's freeze pane.
@@ -1732,6 +1863,9 @@ pub struct SheetView {
     conditional_value2: String,
     conditional_color: u8,
     conditional_status: Option<String>,
+    names_open: bool,
+    name_draft: String,
+    name_status: Option<String>,
 }
 
 impl SheetView {
@@ -1783,6 +1917,9 @@ impl SheetView {
             conditional_value2: String::new(),
             conditional_color: 0,
             conditional_status: None,
+            names_open: false,
+            name_draft: String::new(),
+            name_status: None,
         }
     }
 
@@ -1805,6 +1942,7 @@ impl SheetView {
             self.hyperlink_open = false;
             self.sheet_rename_open = false;
             self.conditional_open = false;
+            self.names_open = false;
         } else {
             self.meta.save_policy = SavePolicy::Editable;
             self.meta.capabilities.edit = true;
@@ -2142,6 +2280,11 @@ impl SheetView {
                                     {
                                         sheet_action = Some(SheetAction::Delete);
                                     }
+                                    ui.separator();
+                                    if menu_item(ui, "命名区域…", None, None, false).clicked()
+                                    {
+                                        sheet_action = Some(SheetAction::Names);
+                                    }
                                 });
                         }
                         if editable {
@@ -2207,6 +2350,9 @@ impl SheetView {
         if self.conditional_open && self.editable() {
             self.show_conditional_bar(ui);
         }
+        if self.names_open && self.editable() {
+            self.show_names_bar(ui);
+        }
 
         if self.editable() {
             self.show_ribbon(ui);
@@ -2255,6 +2401,11 @@ impl SheetView {
                 }
                 self.sheet_rename_open = true;
                 self.sheet_rename_focus = true;
+            }
+            SheetAction::Names => {
+                self.names_open = true;
+                self.name_draft.clear();
+                self.name_status = None;
             }
             SheetAction::MoveLeft if self.active_sheet > 0 => {
                 let from = self.active_sheet;
@@ -2357,6 +2508,111 @@ impl SheetView {
         }
         if close {
             self.sheet_rename_open = false;
+        }
+    }
+
+    fn show_names_bar(&mut self, ui: &mut egui::Ui) {
+        let theme = theme(ui.ctx());
+        let sheet = self.active_sheet;
+        let (top, left, bottom, right) = self.selection();
+        let names: Vec<DefinedNameInfo> = self
+            .workbook
+            .defined_names()
+            .into_iter()
+            .filter(|name| !name.hidden)
+            .collect();
+        let mut draft = std::mem::take(&mut self.name_draft);
+        let status = self.name_status.clone();
+        let mut apply = false;
+        let mut delete_name: Option<(String, Option<usize>)> = None;
+        let mut close = false;
+        egui::Frame::new()
+            .fill(theme.palette.bg_page)
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new("命名区域")
+                            .font(theme.small_font())
+                            .color(theme.palette.label_secondary),
+                    );
+                    TextInput::new(&mut draft)
+                        .placeholder("名称（如 Sales）")
+                        .accessible_name("区域名称")
+                        .width(180.0)
+                        .show(ui);
+                    if Button::new("定义选区名称")
+                        .size(ControlSize::Small)
+                        .enabled(!draft.trim().is_empty())
+                        .show(ui)
+                        .clicked()
+                    {
+                        apply = true;
+                    }
+                    if IconButton::new(Icon::Close, "关闭命名区域")
+                        .size(ControlSize::Small)
+                        .show(ui)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                    if let Some(status) = &status {
+                        ui.label(
+                            RichText::new(status)
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                        );
+                    }
+                });
+                if !names.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        for name in &names {
+                            let scope = name
+                                .sheet
+                                .and_then(|index| self.workbook.sheet(index))
+                                .map(|sheet| format!("（{}）", sheet.name))
+                                .unwrap_or_default();
+                            ui.label(
+                                RichText::new(format!("{}{scope} → {}", name.name, name.refers_to))
+                                    .font(theme.small_font())
+                                    .color(theme.palette.label_tertiary),
+                            );
+                            let delete_label = format!("删除名称：{}", name.name);
+                            if IconButton::new(Icon::Trash, &delete_label)
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                delete_name = Some((name.name.clone(), name.sheet));
+                            }
+                        }
+                    });
+                }
+            });
+        self.name_draft = draft;
+        if let Some((name, scope)) = delete_name {
+            match self.workbook.delete_name(&name, scope) {
+                Ok(()) => self.name_status = Some(format!("已删除名称 {name}")),
+                Err(error) => self.name_status = Some(error.to_string()),
+            }
+        } else if apply {
+            let name = self.name_draft.trim().to_owned();
+            match self
+                .workbook
+                .define_range_name(sheet, top, left, bottom, right, &name)
+            {
+                Ok(()) => {
+                    self.name_draft.clear();
+                    self.name_status = Some(format!("已定义名称 {name}"));
+                }
+                Err(error) => self.name_status = Some(error.to_string()),
+            }
+        }
+        if close {
+            self.names_open = false;
+            self.name_draft.clear();
+            self.name_status = None;
         }
     }
 
@@ -2851,6 +3107,7 @@ impl SheetView {
         let mut sort_order: Option<SortOrder> = None;
         let mut toggle_hyperlink = false;
         let mut toggle_conditional = false;
+        let current_auto_filter = self.workbook.auto_filter(self.active_sheet);
         egui::Frame::new()
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 4))
@@ -3036,6 +3293,19 @@ impl SheetView {
                                     if menu_item(ui, label, None, None, false).clicked() {
                                         row_op = Some(op);
                                     }
+                                }
+                                ui.separator();
+                                let filter_label = if current_auto_filter.is_some() {
+                                    "取消自动筛选"
+                                } else {
+                                    "启用自动筛选"
+                                };
+                                if menu_item(ui, filter_label, None, None, false).clicked() {
+                                    row_op = Some(if current_auto_filter.is_some() {
+                                        RowOp::ClearFilter
+                                    } else {
+                                        RowOp::SetFilter
+                                    });
                                 }
                             });
                         MenuButton::new("行高")
@@ -3258,6 +3528,10 @@ impl SheetView {
                 RowOp::DeleteColumns => self.workbook.delete_columns(sheet, left, cols),
                 RowOp::Freeze => self.workbook.freeze_panes(sheet, top, left),
                 RowOp::Unfreeze => self.workbook.unfreeze_panes(sheet),
+                RowOp::SetFilter => self
+                    .workbook
+                    .set_auto_filter(sheet, Some((top, left, bottom, right))),
+                RowOp::ClearFilter => self.workbook.set_auto_filter(sheet, None),
             };
             if let Err(error) = result {
                 self.error = Some(error.to_string());
@@ -3563,6 +3837,23 @@ impl SheetView {
                                     ],
                                     Stroke::new(1.0, color),
                                 );
+                            }
+                        }
+                        if let Some((filter_top, filter_left, _, filter_right)) = sheet.auto_filter
+                        {
+                            if row == filter_top && col >= filter_left && col <= filter_right {
+                                let cx = draw_rect.right() - 10.0;
+                                let cy = draw_rect.center().y;
+                                let triangle = vec![
+                                    egui::Pos2::new(cx - 4.0, cy - 2.5),
+                                    egui::Pos2::new(cx + 4.0, cy - 2.5),
+                                    egui::Pos2::new(cx, cy + 3.0),
+                                ];
+                                painter.add(egui::Shape::convex_polygon(
+                                    triangle,
+                                    theme.palette.label_tertiary,
+                                    Stroke::NONE,
+                                ));
                             }
                         }
                     }
@@ -3922,6 +4213,8 @@ enum RowOp {
     DeleteColumns,
     Freeze,
     Unfreeze,
+    SetFilter,
+    ClearFilter,
 }
 
 /// Worksheet tab actions offered by the sheet menu.
@@ -3932,6 +4225,7 @@ enum SheetAction {
     Delete,
     MoveLeft,
     MoveRight,
+    Names,
 }
 
 enum FormatAction {
@@ -3939,6 +4233,34 @@ enum FormatAction {
     Paste,
     Clear,
     ClearFormatting,
+}
+
+fn quoted_sheet_name(name: &str) -> String {
+    let simple = !name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.');
+    if simple {
+        name.to_owned()
+    } else {
+        format!("'{}'", name.replace('\'', "''"))
+    }
+}
+
+fn absolute_range_reference(
+    sheet_name: &str,
+    top: u32,
+    left: u32,
+    bottom: u32,
+    right: u32,
+) -> String {
+    let start = ["$", &column_label(left), "$", &(top + 1).to_string()].concat();
+    if (top, left) == (bottom, right) {
+        format!("{}!{start}", quoted_sheet_name(sheet_name))
+    } else {
+        let end = ["$", &column_label(right), "$", &(bottom + 1).to_string()].concat();
+        format!("{}!{start}:{end}", quoted_sheet_name(sheet_name))
+    }
 }
 
 fn parse_hex_color(value: &str) -> Option<Color32> {
@@ -4542,6 +4864,94 @@ mod tests {
         let sheet = view.workbook.sheet(0).expect("sheet");
         assert_eq!(sheet.cell_text(60, 0), "a");
         assert_eq!(sheet.cell_text(61, 0), "b");
+    }
+
+    #[test]
+    fn defines_names_and_uses_them_in_formulas() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        workbook
+            .edit_cells(
+                0,
+                &[
+                    (0, 0, "2".to_owned()),
+                    (1, 0, "3".to_owned()),
+                    (2, 0, "=SUM(Sales)".to_owned()),
+                ],
+            )
+            .expect("seed cells");
+        workbook
+            .define_range_name(0, 0, 0, 1, 0, "Sales")
+            .expect("define range");
+        let sheet_name = workbook.sheet(0).expect("sheet").name.clone();
+        let names = workbook.defined_names();
+        let sales = names
+            .iter()
+            .find(|name| name.name == "Sales")
+            .expect("Sales name");
+        assert!(sales.refers_to.ends_with("!$A$1:$A$2"));
+        assert!(sales.refers_to.contains(&sheet_name));
+        assert_eq!(sales.sheet, None);
+        assert_eq!(workbook.sheet(0).expect("sheet").cell_text(2, 0), "5");
+        let quoted = format!("'{}'!$A$1", sheet_name.replace('\'', "''"));
+        workbook
+            .define_name("LocalRate", &quoted, Some(0))
+            .expect("local name");
+        let names = workbook.defined_names();
+        assert!(names
+            .iter()
+            .any(|name| name.name == "LocalRate" && name.sheet == Some(0)));
+        assert!(workbook.define_name("", "$A$1", None).is_err());
+        assert!(workbook.define_name("Bad Name", "$A$1", None).is_err());
+        assert!(workbook.define_name("A1", "$A$1", None).is_err());
+        assert!(workbook.define_name("Sales2", "", None).is_err());
+        let reopened =
+            Workbook::from_bytes(workbook.save_bytes().expect("save")).expect("reopen names");
+        let names = reopened.defined_names();
+        assert!(names.iter().any(|name| name.name == "Sales"));
+        assert_eq!(reopened.sheet(0).expect("sheet").cell_text(2, 0), "5");
+        workbook
+            .delete_name("LocalRate", Some(0))
+            .expect("delete local name");
+        assert!(!workbook
+            .defined_names()
+            .iter()
+            .any(|name| name.name == "LocalRate"));
+        workbook
+            .delete_name("Missing", None)
+            .expect("missing is no-op");
+        let new_sheet = workbook.add_sheet(Some("Sales Data")).expect("new sheet");
+        assert!(workbook
+            .define_range_name(new_sheet, 0, 0, 0, 1, "Header Pair")
+            .is_err());
+        workbook
+            .define_range_name(new_sheet, 0, 0, 0, 1, "HeaderPair")
+            .expect("define on quoted sheet");
+        assert!(workbook
+            .defined_names()
+            .iter()
+            .any(|name| name.name == "HeaderPair" && name.refers_to == "'Sales Data'!$A$1:$B$1"));
+    }
+
+    #[test]
+    fn sets_and_clears_auto_filter() {
+        let mut workbook = Workbook::from_bytes(SAMPLE.to_vec()).expect("parse xlsx");
+        assert_eq!(workbook.auto_filter(0), None);
+        workbook
+            .set_auto_filter(0, Some((0, 0, 5, 3)))
+            .expect("set filter");
+        assert_eq!(workbook.auto_filter(0), Some((0, 0, 5, 3)));
+        assert_eq!(
+            workbook.sheet(0).expect("sheet").auto_filter,
+            Some((0, 0, 5, 3))
+        );
+        let reopened =
+            Workbook::from_bytes(workbook.save_bytes().expect("save")).expect("reopen filter");
+        assert_eq!(reopened.auto_filter(0), Some((0, 0, 5, 3)));
+        workbook.set_auto_filter(0, None).expect("clear filter");
+        assert_eq!(workbook.auto_filter(0), None);
+        assert!(workbook.set_auto_filter(0, Some((3, 0, 1, 0))).is_err());
+        workbook.undo().expect("undo clear filter");
+        assert_eq!(workbook.auto_filter(0), Some((0, 0, 5, 3)));
     }
 
     #[test]
