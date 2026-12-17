@@ -1514,6 +1514,29 @@ impl Workbook {
         }])
     }
 
+    /// Remove one conditional format rule by engine id.
+    pub fn remove_conditional_format(
+        &mut self,
+        sheet: usize,
+        rule_id: &str,
+    ) -> Result<(), SheetError> {
+        let Some(model_sheet) = self.engine.model().sheets.get(sheet) else {
+            return Err(SheetError("工作表不存在".to_owned()));
+        };
+        if !model_sheet
+            .conditional_formats
+            .iter()
+            .flat_map(|group| group.rules.iter())
+            .any(|rule| rule.id == rule_id)
+        {
+            return Err(SheetError("条件格式规则不存在".to_owned()));
+        }
+        self.apply(vec![Op::RemoveConditionalFormat {
+            sheet: SheetId(sheet as u32),
+            id: rule_id.to_owned(),
+        }])
+    }
+
     /// Remove every conditional format rule from a sheet.
     pub fn clear_conditional_formats(&mut self, sheet: usize) -> Result<(), SheetError> {
         let Some(model_sheet) = self.engine.model().sheets.get(sheet) else {
@@ -2625,8 +2648,10 @@ impl SheetView {
         let status = self.conditional_status.clone();
         let sheet = self.active_sheet;
         let has_rules = self.workbook.conditional_rule_count(sheet) > 0;
+        let rules: Vec<SheetConditionalFormat> = self.workbook.conditional_formats(sheet).to_vec();
         let mut apply = false;
         let mut clear = false;
+        let mut delete_rule: Option<String> = None;
         let mut close = false;
         egui::Frame::new()
             .fill(theme.palette.bg_page)
@@ -2706,6 +2731,49 @@ impl SheetView {
                         );
                     }
                 });
+                if !rules.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        for (index, rule) in rules.iter().enumerate() {
+                            let range = if (rule.top, rule.left) == (rule.bottom, rule.right) {
+                                format_cell_ref(rule.top, rule.left)
+                            } else {
+                                format!(
+                                    "{}:{}",
+                                    format_cell_ref(rule.top, rule.left),
+                                    format_cell_ref(rule.bottom, rule.right)
+                                )
+                            };
+                            let operator = match rule.operator.as_str() {
+                                "greaterThan" => "大于",
+                                "lessThan" => "小于",
+                                "greaterThanOrEqual" => "大于等于",
+                                "lessThanOrEqual" => "小于等于",
+                                "equal" => "等于",
+                                "notEqual" => "不等于",
+                                "between" => "介于",
+                                _ => rule.operator.as_str(),
+                            };
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} {}（{range}）",
+                                    operator,
+                                    rule.formulas.join("、")
+                                ))
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
+                            );
+                            let delete_label = format!("删除条件格式：{}", index + 1);
+                            if IconButton::new(Icon::Trash, &delete_label)
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                delete_rule = Some(rule.id.clone());
+                            }
+                        }
+                    });
+                }
             });
         self.conditional_operator = operator;
         self.conditional_value = value;
@@ -2754,6 +2822,15 @@ impl SheetView {
                 Ok(()) => {
                     self.error = None;
                     self.conditional_status = Some("已应用条件格式".to_owned());
+                }
+                Err(error) => self.conditional_status = Some(error.to_string()),
+            }
+        }
+        if let Some(rule_id) = delete_rule {
+            match self.workbook.remove_conditional_format(sheet, &rule_id) {
+                Ok(()) => {
+                    self.error = None;
+                    self.conditional_status = Some("已删除条件格式".to_owned());
                 }
                 Err(error) => self.conditional_status = Some(error.to_string()),
             }
@@ -5166,6 +5243,24 @@ mod tests {
             reopened.sheet(0).expect("sheet").cell_style(20, 0).fill,
             Some(Color32::from_rgb(0xcc, 0xff, 0xcc))
         );
+        let first_id = reopened.conditional_formats(0)[0].id.clone();
+        reopened
+            .remove_conditional_format(0, &first_id)
+            .expect("remove one rule");
+        assert_eq!(reopened.conditional_formats(0).len(), 1);
+        assert!(reopened
+            .conditional_formats(0)
+            .iter()
+            .all(|rule| rule.operator == "lessThan"));
+        assert_eq!(
+            reopened.sheet(0).expect("sheet").cell_style(20, 0).fill,
+            base_fill
+        );
+        assert_eq!(
+            reopened.sheet(0).expect("sheet").cell_style(21, 0).fill,
+            Some(Color32::from_rgb(0xff, 0xcc, 0xcc))
+        );
+        assert!(reopened.remove_conditional_format(0, "missing").is_err());
         reopened.clear_conditional_formats(0).expect("clear rules");
         assert!(reopened.conditional_formats(0).is_empty());
         assert_eq!(

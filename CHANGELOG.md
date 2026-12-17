@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sheet 条件格式单条删除：新增 `Workbook::remove_conditional_format`（按规则 id 经引擎 `RemoveConditionalFormat` 移除并重新加载缓存），条件格式条列出现有 cellIs 规则（操作符、条件值、区域）并为每条提供「删除条件格式：N」按钮，单条删除保持其余规则与撤销历史；新增单条删除 / 规则不存在 / 样式恢复单测与功能区 kittest
 - Slides 文本编辑保真与段落拆分：`set_story_lines` 按段落复用原 run 样式并以字符前后缀 diff 映射中间编辑字符的样式，新增段落继承末段样式，保留各段项目符号与对齐；新增 `insert_paragraph_break` / `delete_paragraph_break`（UTF-16 偏移拆分段落 / 合并段落后刷新快照）；新增多段样式 / 项目符号 / 段落拆分合并单测
 - Slides 表格复制列宽插入：新增 `Presentation::insert_table_column_copy_width`，支持左右两侧按原列宽复制插入列并保留空单元格；「表格行列」菜单新增「左侧 / 右侧插入同宽列」；新增模型与功能区 kittest
 - Word 奇偶页不同页眉页脚：新增 `even_odd_headers` / `set_even_odd_headers`、`even_page_header_text` / `set_even_page_header_text` 与 `even_page_footer_text` / `set_even_page_footer_text`，按 section 的 `even` 引用解析 / 写入部件并同步 `evenAndOddHeaders`，保存重开保留；「页眉页脚」菜单新增编辑偶数页页眉 / 页脚与关闭奇偶页不同；新增多页渲染 / 保存重开单测与功能区 kittest
