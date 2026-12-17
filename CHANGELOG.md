@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Word 字体选择：新增 `WordRunFormat::font_family`（`Some(Some(name))` 设置 / `Some(None)` 清除）、`paragraph_font_family` / `set_paragraph_font_family`，为 run 写入 ascii / hAnsi / eastAsia / cs 字体族并支持选区级 `format_range` 分流与 64 字符校验；字体组「字号」菜单合并为「字体与字号」（默认字体 / Calibri / Arial / Times New Roman / 微软雅黑 / 宋体 / 等宽 + 10–24 pt 字号），保存重开保留；新增模型往返 / 校验与功能区 kittest
 - Mermaid 报文图：新增 `packet-beta` / `packet` 解析与渲染（title、连续位区间 `start-end: "Label"`、单 bit 字段、按位宽比例自动换行字段卡片与位范围 / 标签显示），接入共享 `DiagramDirectives` 的 `click` / `classDef` / `class` / `style` 与 `:::class` 内联样式（带引号字段名 id 可聚焦外链 / 悬停高亮）；不连续 / 越界 / 倒置区间、未知样式或外链目标回退源码卡片；新增解析单测与渲染 / 点击外链 kittest
 - Word 段落从右到左排版：新增 `paragraph_bidi` / `set_paragraph_bidi`，写入 / 清除段落 `bidi` 与全部 run 的 `rtl` 方向，布局支持 RTL 基方向并保存重开保留；「段落操作」菜单新增「从右到左排版」「恢复从左到右」；新增模型保存重开 / run 方向与功能区 kittest
 - Word 表格单元格文字方向：新增 `WordCellTextDirection`（横排 / 顺时针 / 逆时针）与 `table_cell_text_direction` / `set_table_cell_text_direction`，写回单元格 `textDirection`（`tbRl` / `btLr` 或清除），布局按 90° / -90° 旋转排版并保存重开保留；「表格布局」菜单新增「单元格横排文字」「单元格竖排（顺时针）」「单元格竖排（逆时针）」；新增模型像素变化 / 保存重开 / 错误校验与功能区 kittest

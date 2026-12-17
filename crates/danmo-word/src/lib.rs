@@ -63,6 +63,8 @@ pub struct WordRunFormat {
     pub strike: Option<bool>,
     pub font_size: Option<f64>,
     pub color: Option<String>,
+    /// `Some(Some(family))` sets the Latin / East Asian / complex-script face, `Some(None)` clears it.
+    pub font_family: Option<Option<String>>,
     /// `Some(Some(hex))` applies a shading fill, `Some(None)` clears it.
     pub highlight: Option<Option<String>>,
     /// Applies or clears superscript / subscript baseline.
@@ -547,6 +549,16 @@ fn remove_table(
         index += 1;
     }
     false
+}
+
+fn font_family_value(family: &str) -> docx_parse::FontFamily {
+    docx_parse::FontFamily {
+        ascii: Some(family.to_owned()),
+        h_ansi: Some(family.to_owned()),
+        east_asia: Some(family.to_owned()),
+        cs: Some(family.to_owned()),
+        ..Default::default()
+    }
 }
 
 fn baseline_value(baseline: WordBaseline) -> Option<&'static str> {
@@ -1266,6 +1278,40 @@ impl WordDocument {
         })
     }
 
+    /// The font family of a paragraph's first run, when set.
+    pub fn paragraph_font_family(&self, index: usize) -> Option<String> {
+        let paragraph = *self.text.paragraphs().get(index)?;
+        let family = paragraph_runs(paragraph)
+            .into_iter()
+            .find_map(|run| run.formatting.as_ref()?.font_family.as_ref())?;
+        family
+            .ascii
+            .clone()
+            .or_else(|| family.east_asia.clone())
+            .or_else(|| family.h_ansi.clone())
+            .or_else(|| family.cs.clone())
+    }
+
+    /// Set or clear the font family on every run of a paragraph.
+    pub fn set_paragraph_font_family(
+        &mut self,
+        index: usize,
+        family: Option<&str>,
+    ) -> Result<(), WordError> {
+        let family = family.map(str::trim).filter(|family| !family.is_empty());
+        if family.is_some_and(|family| family.chars().count() > 64) {
+            return Err(WordError("字体名称无效".to_owned()));
+        }
+        let family = family.map(str::to_owned);
+        self.mutate_paragraph(index, move |paragraph| {
+            for run in paragraph_runs_mut(paragraph) {
+                let formatting = run.formatting.get_or_insert_with(Default::default);
+                formatting.font_family = family.as_deref().map(font_family_value);
+            }
+            Ok(())
+        })
+    }
+
     /// Set every run's font size (points) in a paragraph.
     pub fn set_paragraph_font_size(&mut self, index: usize, size: f64) -> Result<(), WordError> {
         if !size.is_finite() || !(4.0..=96.0).contains(&size) {
@@ -1720,6 +1766,9 @@ impl WordDocument {
                 }
                 if let Some(font_size) = patch.font_size {
                     formatting.font_size = Some(font_size);
+                }
+                if let Some(family) = &patch.font_family {
+                    formatting.font_family = family.as_deref().map(font_family_value);
                 }
                 if let Some(value) = patch.underline {
                     let underline = serde_json::from_value(serde_json::json!({
@@ -5362,6 +5411,7 @@ impl WordView {
         let mut underline = None;
         let mut strike = None;
         let mut font_size = None;
+        let mut font_family: Option<Option<String>> = None;
         let mut text_color = None;
         let mut alignment = None;
         let mut style: Option<&'static str> = None;
@@ -5445,10 +5495,26 @@ impl WordView {
                         } else if !enabled {
                             ribbon_toggle(ui, Icon::Minus, "删除线", self.strike);
                         }
-                        MenuButton::new("字号")
+                        MenuButton::new("字体与字号")
                             .icon(Icon::TextBox)
                             .icon_only(true)
                             .show(ui, |ui| {
+                                for (label, family) in [
+                                    ("默认字体", None),
+                                    ("Calibri", Some("Calibri")),
+                                    ("Arial", Some("Arial")),
+                                    ("Times New Roman", Some("Times New Roman")),
+                                    ("微软雅黑", Some("Microsoft YaHei")),
+                                    ("宋体", Some("SimSun")),
+                                    ("等宽", Some("Courier New")),
+                                ] {
+                                    if menu_item(ui, label, None, None, !enabled).clicked()
+                                        && enabled
+                                    {
+                                        font_family = Some(family.map(str::to_owned));
+                                    }
+                                }
+                                ui.separator();
                                 for size in [10.0, 11.0, 12.0, 14.0, 18.0, 24.0] {
                                     if menu_item(ui, &format!("{size:.0} pt"), None, None, !enabled)
                                         .clicked()
@@ -6293,6 +6359,26 @@ impl WordView {
                     )
                 } else {
                     self.document.set_paragraph_strike(index, value)
+                };
+                match result {
+                    Ok(()) => changed = true,
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some(family) = &font_family {
+                let result = if let Some((start, end)) = active_range {
+                    self.document.format_range(
+                        index,
+                        start,
+                        end,
+                        WordRunFormat {
+                            font_family: Some(family.clone()),
+                            ..Default::default()
+                        },
+                    )
+                } else {
+                    self.document
+                        .set_paragraph_font_family(index, family.as_deref())
                 };
                 match result {
                     Ok(()) => changed = true,
@@ -7250,6 +7336,50 @@ mod tests {
             .expect("clear rtl");
         assert!(!reopened.paragraph_bidi(index));
         assert!(reopened.set_paragraph_bidi(99, true).is_err());
+    }
+
+    #[test]
+    fn sets_and_clears_paragraph_font_family() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let index = document
+            .paragraph_entries()
+            .into_iter()
+            .find(|entry| !entry.text.trim().is_empty())
+            .expect("paragraph")
+            .index;
+        assert_eq!(document.paragraph_font_family(index), None);
+        document
+            .set_paragraph_font_family(index, Some("Times New Roman"))
+            .expect("set family");
+        assert_eq!(
+            document.paragraph_font_family(index).as_deref(),
+            Some("Times New Roman")
+        );
+        let paragraph = &document.text.paragraphs()[index];
+        let family = paragraph_runs(paragraph)
+            .into_iter()
+            .find_map(|run| run.formatting.as_ref()?.font_family.as_ref())
+            .expect("font family");
+        assert_eq!(family.ascii.as_deref(), Some("Times New Roman"));
+        assert_eq!(family.east_asia.as_deref(), Some("Times New Roman"));
+        assert_eq!(family.cs.as_deref(), Some("Times New Roman"));
+        let mut reopened =
+            WordDocument::from_bytes(document.save_bytes().expect("save")).expect("reopen family");
+        assert_eq!(
+            reopened.paragraph_font_family(index).as_deref(),
+            Some("Times New Roman")
+        );
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        reopened
+            .set_paragraph_font_family(index, None)
+            .expect("clear family");
+        assert_eq!(reopened.paragraph_font_family(index), None);
+        assert!(reopened
+            .set_paragraph_font_family(index, Some(&"x".repeat(65)))
+            .is_err());
+        assert!(reopened
+            .set_paragraph_font_family(99, Some("Arial"))
+            .is_err());
     }
 
     #[test]
