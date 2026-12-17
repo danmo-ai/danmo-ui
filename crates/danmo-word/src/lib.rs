@@ -1243,6 +1243,29 @@ impl WordDocument {
         self.reload(bytes)
     }
 
+    /// Whether a paragraph is laid out right-to-left.
+    pub fn paragraph_bidi(&self, index: usize) -> bool {
+        self.text
+            .paragraphs()
+            .get(index)
+            .and_then(|paragraph| paragraph.formatting.as_ref())
+            .and_then(|formatting| formatting.bidi)
+            .unwrap_or(false)
+    }
+
+    /// Enable or clear right-to-left paragraph flow and run direction.
+    pub fn set_paragraph_bidi(&mut self, index: usize, enabled: bool) -> Result<(), WordError> {
+        self.mutate_paragraph(index, move |paragraph| {
+            let formatting = paragraph.formatting.get_or_insert_with(Default::default);
+            formatting.bidi = if enabled { Some(true) } else { None };
+            for run in paragraph_runs_mut(paragraph) {
+                let formatting = run.formatting.get_or_insert_with(Default::default);
+                formatting.rtl = if enabled { Some(true) } else { None };
+            }
+            Ok(())
+        })
+    }
+
     /// Set every run's font size (points) in a paragraph.
     pub fn set_paragraph_font_size(&mut self, index: usize, size: f64) -> Result<(), WordError> {
         if !size.is_finite() || !(4.0..=96.0).contains(&size) {
@@ -5356,6 +5379,7 @@ impl WordView {
         let mut move_paragraph: Option<bool> = None;
         let mut page_break_before: Option<bool> = None;
         let mut paragraph_list: Option<Option<WordListKind>> = None;
+        let mut paragraph_bidi: Option<bool> = None;
         let mut toggle_hyperlink = false;
         let mut insert_image = false;
         let mut page_orientation: Option<bool> = None;
@@ -5565,6 +5589,15 @@ impl WordView {
                                 }
                                 if menu_item(ui, "取消列表", None, None, false).clicked() {
                                     paragraph_list = Some(None);
+                                }
+                                ui.separator();
+                                if menu_item(ui, "从右到左排版", None, None, false).clicked()
+                                {
+                                    paragraph_bidi = Some(true);
+                                }
+                                if menu_item(ui, "恢复从左到右", None, None, false).clicked()
+                                {
+                                    paragraph_bidi = Some(false);
                                 }
                             });
                         MenuButton::new("行距")
@@ -6378,6 +6411,18 @@ impl WordView {
                     Err(error) => self.render_error = Some(error.to_string()),
                 }
             }
+            if let Some(enabled) = paragraph_bidi {
+                match self.document.set_paragraph_bidi(index, enabled) {
+                    Ok(()) => {
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                        self.render_error = None;
+                        self.editing = None;
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
             if let Some(up) = move_paragraph {
                 match self.document.move_paragraph(index, up) {
                     Ok(()) => {
@@ -7166,6 +7211,45 @@ mod tests {
         assert!(reopened
             .set_table_cell_text_direction(0, 99, 0, WordCellTextDirection::Horizontal)
             .is_err());
+    }
+
+    #[test]
+    fn toggles_right_to_left_paragraph_flow() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let index = document
+            .paragraph_entries()
+            .into_iter()
+            .find(|entry| !entry.text.trim().is_empty())
+            .expect("paragraph")
+            .index;
+        assert!(!document.paragraph_bidi(index));
+        document
+            .set_paragraph_bidi(index, true)
+            .expect("enable rtl");
+        assert!(document.paragraph_bidi(index));
+        let paragraph = &document.text.paragraphs()[index];
+        assert_eq!(
+            paragraph
+                .formatting
+                .as_ref()
+                .and_then(|formatting| formatting.bidi),
+            Some(true)
+        );
+        assert!(paragraph_runs(paragraph).iter().any(|run| {
+            run.formatting
+                .as_ref()
+                .and_then(|formatting| formatting.rtl)
+                == Some(true)
+        }));
+        let mut reopened =
+            WordDocument::from_bytes(document.save_bytes().expect("save")).expect("reopen rtl");
+        assert!(reopened.paragraph_bidi(index));
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        reopened
+            .set_paragraph_bidi(index, false)
+            .expect("clear rtl");
+        assert!(!reopened.paragraph_bidi(index));
+        assert!(reopened.set_paragraph_bidi(99, true).is_err());
     }
 
     #[test]
