@@ -1631,24 +1631,16 @@ pub(crate) fn find_ranges_with_options(
     if needle.is_empty() || haystack.is_empty() {
         return ranges;
     }
-    let lower_storage;
+    let lower_haystack;
+    let lower_needle;
     let (search_text, search_needle): (&str, &str) =
         if !case_sensitive && haystack.is_ascii() && needle.is_ascii() {
-            lower_storage = haystack.to_ascii_lowercase();
-            (&lower_storage, needle)
+            lower_haystack = haystack.to_ascii_lowercase();
+            lower_needle = needle.to_ascii_lowercase();
+            (&lower_haystack, &lower_needle)
         } else {
             (haystack, needle)
         };
-    let needle_lower;
-    let search_needle = if !case_sensitive && search_text == haystack && haystack.is_ascii() {
-        needle_lower = needle.to_ascii_lowercase();
-        needle_lower.as_str()
-    } else if !case_sensitive && haystack.is_ascii() && needle.is_ascii() {
-        needle_lower = needle.to_ascii_lowercase();
-        needle_lower.as_str()
-    } else {
-        search_needle
-    };
     let mut cursor = 0usize;
     while cursor < search_text.len() {
         let Some(position) = search_text[cursor..].find(search_needle) else {
