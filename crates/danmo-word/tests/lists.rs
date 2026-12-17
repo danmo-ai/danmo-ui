@@ -50,6 +50,30 @@ fn paragraph_menu_applies_and_clears_lists() {
     );
     harness.get_by_label("段落操作").click();
     harness.run_steps(2);
+    harness.get_by_label("增加列表级别").click();
+    harness.run_steps(4);
+    assert_eq!(
+        harness.state().document().paragraph_list_level(index),
+        Some(1)
+    );
+    harness.get_by_label("段落操作").click();
+    harness.run_steps(2);
+    harness.get_by_label("增加列表级别").click();
+    harness.run_steps(4);
+    assert_eq!(
+        harness.state().document().paragraph_list_level(index),
+        Some(2)
+    );
+    harness.get_by_label("段落操作").click();
+    harness.run_steps(2);
+    harness.get_by_label("降低列表级别").click();
+    harness.run_steps(4);
+    assert_eq!(
+        harness.state().document().paragraph_list_level(index),
+        Some(1)
+    );
+    harness.get_by_label("段落操作").click();
+    harness.run_steps(2);
     harness.get_by_label("取消列表").click();
     harness.run_steps(4);
     assert_eq!(harness.state().document().paragraph_list_kind(index), None);

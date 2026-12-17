@@ -1552,28 +1552,48 @@ impl WordDocument {
             .fold(0.0_f64, f64::max)
             .floor()
             + 1.0;
-        let level = docx_parse::ListLevel {
-            ilvl: 0.0,
-            start: Some(1.0),
-            num_fmt: num_fmt.to_owned(),
-            lvl_text: lvl_text.to_owned(),
-            lvl_jc: None,
-            suffix: None,
-            p_pr: None,
-            r_pr: None,
-            lvl_restart: None,
-            is_lgl: None,
-            legacy: None,
-        };
+        let bullet_marks = ["•", "◦", "▪"];
+        let levels: Vec<docx_parse::ListLevel> = (0..9usize)
+            .map(|level_index| {
+                let text = match kind {
+                    WordListKind::Bullet => {
+                        bullet_marks[level_index % bullet_marks.len()].to_owned()
+                    }
+                    WordListKind::Numbered => format!("%{}.", level_index + 1),
+                };
+                docx_parse::ListLevel {
+                    ilvl: level_index as f64,
+                    start: Some(1.0),
+                    num_fmt: num_fmt.to_owned(),
+                    lvl_text: if level_index == 0 {
+                        lvl_text.to_owned()
+                    } else {
+                        text
+                    },
+                    lvl_jc: None,
+                    suffix: None,
+                    p_pr: (level_index > 0).then(|| docx_parse::ParagraphFormatting {
+                        indent_left: Some(720.0 * (level_index as f64 + 1.0)),
+                        indent_first_line: Some(-360.0),
+                        hanging_indent: Some(true),
+                        ..Default::default()
+                    }),
+                    r_pr: None,
+                    lvl_restart: None,
+                    is_lgl: None,
+                    legacy: None,
+                }
+            })
+            .collect();
         model
             .numbering
             .abstract_nums
             .push(docx_parse::AbstractNumbering {
                 abstract_num_id: next_abstract,
-                multi_level_type: Some("singleLevel".to_owned()),
+                multi_level_type: Some("multilevel".to_owned()),
                 num_style_link: None,
                 style_link: None,
-                levels: vec![level],
+                levels,
                 name: Some(name.to_owned()),
             });
         model.numbering.nums.push(docx_parse::NumberingInstance {
@@ -1582,6 +1602,35 @@ impl WordDocument {
             level_overrides: None,
         });
         next_num
+    }
+
+    /// Current list nesting level (0–8) of a paragraph.
+    pub fn paragraph_list_level(&self, index: usize) -> Option<u8> {
+        let paragraph = self.text.paragraphs().get(index).copied()?;
+        let ilvl = paragraph
+            .formatting
+            .as_ref()?
+            .num_pr
+            .as_ref()?
+            .ilvl
+            .unwrap_or(0.0);
+        Some(ilvl.round().clamp(0.0, 8.0) as u8)
+    }
+
+    /// Set the list nesting level (0–8) of a paragraph that already has a list.
+    pub fn set_paragraph_list_level(&mut self, index: usize, level: u8) -> Result<(), WordError> {
+        if level > 8 {
+            return Err(WordError("列表级别超出范围".to_owned()));
+        }
+        self.mutate_paragraph(index, move |paragraph| {
+            let num_pr = paragraph
+                .formatting
+                .as_mut()
+                .and_then(|formatting| formatting.num_pr.as_mut())
+                .ok_or_else(|| WordError("段落没有列表".to_owned()))?;
+            num_pr.ilvl = Some(level as f64);
+            Ok(())
+        })
     }
 
     /// Apply or clear a built-in bullet / numbered list style on a paragraph.
@@ -1610,9 +1659,15 @@ impl WordDocument {
             };
             let paragraph = std::sync::Arc::make_mut(paragraph);
             let formatting = paragraph.formatting.get_or_insert_with(Default::default);
+            let existing_level = formatting
+                .num_pr
+                .as_ref()
+                .and_then(|properties| properties.ilvl)
+                .unwrap_or(0.0)
+                .clamp(0.0, 8.0);
             formatting.num_pr = num_id.map(|num_id| docx_parse::NumberingProperties {
                 num_id: Some(num_id),
-                ilvl: Some(0.0),
+                ilvl: Some(existing_level),
             });
             formatting.num_pr_from_style = None;
         }
@@ -5538,6 +5593,7 @@ impl WordView {
         let mut page_break_before: Option<bool> = None;
         let mut paragraph_list: Option<Option<WordListKind>> = None;
         let mut paragraph_bidi: Option<bool> = None;
+        let mut list_level: Option<bool> = None;
         let mut toggle_hyperlink = false;
         let mut insert_image = false;
         let mut page_orientation: Option<bool> = None;
@@ -5777,6 +5833,14 @@ impl WordView {
                                 }
                                 if menu_item(ui, "取消列表", None, None, false).clicked() {
                                     paragraph_list = Some(None);
+                                }
+                                if menu_item(ui, "增加列表级别", None, None, false).clicked()
+                                {
+                                    list_level = Some(true);
+                                }
+                                if menu_item(ui, "降低列表级别", None, None, false).clicked()
+                                {
+                                    list_level = Some(false);
                                 }
                                 ui.separator();
                                 if menu_item(ui, "从右到左排版", None, None, false).clicked()
@@ -6666,6 +6730,20 @@ impl WordView {
                         self.pages.clear();
                         self.order.clear();
                         self.render_error = None;
+                    }
+                    Err(error) => self.render_error = Some(error.to_string()),
+                }
+            }
+            if let Some(increase) = list_level {
+                let current = self.document.paragraph_list_level(index).unwrap_or(0) as i32;
+                let target = (current + if increase { 1 } else { -1 }).clamp(0, 8) as u8;
+                match self.document.set_paragraph_list_level(index, target) {
+                    Ok(()) => {
+                        self.dirty = true;
+                        self.pages.clear();
+                        self.order.clear();
+                        self.render_error = None;
+                        self.editing = None;
                     }
                     Err(error) => self.render_error = Some(error.to_string()),
                 }
@@ -7610,6 +7688,48 @@ mod tests {
         assert!(reopened
             .set_table_cell_borders(0, 99, 0, WordCellBorder::All)
             .is_err());
+        assert!(reopened.render_page(0, 0.5).is_ok());
+    }
+
+    #[test]
+    fn tracks_multilevel_list_nesting() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let index = document
+            .paragraph_entries()
+            .into_iter()
+            .find(|entry| !entry.text.trim().is_empty())
+            .expect("paragraph")
+            .index;
+        assert_eq!(document.paragraph_list_level(index), None);
+        assert!(document.set_paragraph_list_level(index, 1).is_err());
+        document
+            .set_paragraph_list(index, Some(WordListKind::Numbered))
+            .expect("numbered list");
+        assert_eq!(
+            document.paragraph_list_kind(index),
+            Some(WordListKind::Numbered)
+        );
+        assert_eq!(document.paragraph_list_level(index), Some(0));
+        document
+            .set_paragraph_list_level(index, 2)
+            .expect("level 2");
+        assert_eq!(document.paragraph_list_level(index), Some(2));
+        let mut reopened =
+            WordDocument::from_bytes(document.save_bytes().expect("save")).expect("reopen levels");
+        assert_eq!(reopened.paragraph_list_level(index), Some(2));
+        assert_eq!(
+            reopened.paragraph_list_kind(index),
+            Some(WordListKind::Numbered)
+        );
+        reopened
+            .set_paragraph_list(index, Some(WordListKind::Bullet))
+            .expect("switch to bullets at level 2");
+        assert_eq!(reopened.paragraph_list_level(index), Some(2));
+        assert_eq!(
+            reopened.paragraph_list_kind(index),
+            Some(WordListKind::Bullet)
+        );
+        assert!(reopened.set_paragraph_list_level(index, 9).is_err());
         assert!(reopened.render_page(0, 0.5).is_ok());
     }
 
