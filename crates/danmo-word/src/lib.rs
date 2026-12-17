@@ -730,13 +730,15 @@ fn build_paragraphs(text: &str) -> Result<Vec<betteroffice_docx::BlockContent>, 
     Ok(blocks)
 }
 
-fn default_header_footer_text(
+fn header_footer_text_of_kind(
     entries: &[(String, betteroffice_docx::HeaderFooter)],
+    kind: &str,
+    reference_id: Option<&str>,
 ) -> Option<String> {
-    let (_, story) = entries
-        .iter()
-        .find(|(_, story)| story.hdr_ftr_type == "default")
-        .or_else(|| entries.first())?;
+    let (_, story) = reference_id
+        .and_then(|id| entries.iter().find(|(entry_id, _)| entry_id == id))
+        .or_else(|| entries.iter().find(|(_, story)| story.hdr_ftr_type == kind))
+        .or_else(|| (kind == "default").then(|| entries.first()).flatten())?;
     let text = story
         .content
         .iter()
@@ -2916,12 +2918,70 @@ impl WordDocument {
 
     /// Plain text of the default header, when the document has one.
     pub fn header_text(&self) -> Option<String> {
-        default_header_footer_text(&self.text.model().headers)
+        let reference = self.header_footer_reference_id(false, "default");
+        header_footer_text_of_kind(&self.text.model().headers, "default", reference.as_deref())
     }
 
     /// Plain text of the default footer, when the document has one.
     pub fn footer_text(&self) -> Option<String> {
-        default_header_footer_text(&self.text.model().footers)
+        let reference = self.header_footer_reference_id(true, "default");
+        header_footer_text_of_kind(&self.text.model().footers, "default", reference.as_deref())
+    }
+
+    /// Whether every section uses a different first-page header / footer.
+    pub fn title_page(&self) -> bool {
+        self.text
+            .body()
+            .final_section_properties
+            .as_ref()
+            .and_then(|props| props.title_pg)
+            .unwrap_or(false)
+    }
+
+    fn header_footer_reference_id(&self, footer: bool, kind: &str) -> Option<String> {
+        let props = self.text.body().final_section_properties.as_ref()?;
+        let references = if footer {
+            props.footer_references.as_ref()
+        } else {
+            props.header_references.as_ref()
+        }?;
+        references
+            .iter()
+            .find(|reference| reference.reference_type == kind)
+            .map(|reference| reference.relationship_id.clone())
+    }
+
+    /// Plain text of the first-page header, when one exists.
+    pub fn first_page_header_text(&self) -> Option<String> {
+        let reference = self.header_footer_reference_id(false, "first");
+        header_footer_text_of_kind(&self.text.model().headers, "first", reference.as_deref())
+    }
+
+    /// Plain text of the first-page footer, when one exists.
+    pub fn first_page_footer_text(&self) -> Option<String> {
+        let reference = self.header_footer_reference_id(true, "first");
+        header_footer_text_of_kind(&self.text.model().footers, "first", reference.as_deref())
+    }
+
+    /// Set the first-page header text and enable title-page headers on every section.
+    pub fn set_first_page_header_text(&mut self, text: &str) -> Result<(), WordError> {
+        self.set_header_footer_text_kind(false, "first", text)
+    }
+
+    /// Set the first-page footer text and enable title-page footers on every section.
+    pub fn set_first_page_footer_text(&mut self, text: &str) -> Result<(), WordError> {
+        self.set_header_footer_text_kind(true, "first", text)
+    }
+
+    /// Enable or disable different first-page header / footer on every section.
+    pub fn set_title_page(&mut self, enabled: bool) -> Result<(), WordError> {
+        if self.title_page() == enabled {
+            return Ok(());
+        }
+        self.update_section_properties(|props| {
+            props.title_pg = if enabled { Some(true) } else { None };
+        });
+        self.save_and_reload()
     }
 
     /// Set the default header text on every section, creating a header part
@@ -2972,7 +3032,7 @@ impl WordDocument {
     /// Replace the default footer with a centered automatic page number.
     pub fn set_footer_page_number(&mut self, style: WordPageNumber) -> Result<(), WordError> {
         let footer = build_page_number_footer(style)?;
-        self.ensure_header_footer_part(true, Some(footer));
+        self.ensure_header_footer_part(true, "default", Some(footer));
         self.save_and_reload()
     }
 
@@ -3013,7 +3073,7 @@ impl WordDocument {
         } else {
             Some(build_paragraphs("\u{200B}")?)
         };
-        let relationship_id = self.ensure_header_footer_part(false, content);
+        let relationship_id = self.ensure_header_footer_part(false, "default", content);
         let model = self.text.model_mut();
         let index = model
             .headers
@@ -3083,16 +3143,32 @@ impl WordDocument {
     }
 
     fn set_header_footer_text(&mut self, footer: bool, text: &str) -> Result<(), WordError> {
+        self.set_header_footer_text_kind(footer, "default", text)
+    }
+
+    fn set_header_footer_text_kind(
+        &mut self,
+        footer: bool,
+        kind: &str,
+        text: &str,
+    ) -> Result<(), WordError> {
         let paragraphs = build_paragraphs(text)?;
-        self.ensure_header_footer_part(footer, Some(paragraphs));
+        self.ensure_header_footer_part(footer, kind, Some(paragraphs));
+        if kind == "first" {
+            self.update_section_properties(|props| {
+                props.title_pg = Some(true);
+            });
+        }
         self.save_and_reload()
     }
 
     fn ensure_header_footer_part(
         &mut self,
         footer: bool,
+        kind: &str,
         content: Option<Vec<betteroffice_docx::BlockContent>>,
     ) -> String {
+        let reference_id = self.header_footer_reference_id(footer, kind);
         let relationship_id = {
             let model = self.text.model_mut();
             let entries = if footer {
@@ -3100,13 +3176,22 @@ impl WordDocument {
             } else {
                 &mut model.headers
             };
-            let existing = entries
-                .iter()
-                .position(|(_, story)| story.hdr_ftr_type == "default")
-                .or_else(|| (!entries.is_empty()).then_some(0));
+            let existing = reference_id
+                .as_deref()
+                .and_then(|id| entries.iter().position(|(entry_id, _)| entry_id == id))
+                .or_else(|| {
+                    (kind == "default")
+                        .then(|| {
+                            entries
+                                .iter()
+                                .position(|(_, story)| story.hdr_ftr_type == kind)
+                        })
+                        .flatten()
+                })
+                .or_else(|| (kind == "default" && !entries.is_empty()).then_some(0));
             if let Some(index) = existing {
                 let (id, story) = &mut entries[index];
-                story.hdr_ftr_type = "default".to_owned();
+                story.hdr_ftr_type = kind.to_owned();
                 if let Some(content) = content {
                     story.content = content;
                 }
@@ -3152,7 +3237,7 @@ impl WordDocument {
                 ));
                 let story = betteroffice_docx::HeaderFooter {
                     story_type: if footer { "footer" } else { "header" }.to_owned(),
-                    hdr_ftr_type: "default".to_owned(),
+                    hdr_ftr_type: kind.to_owned(),
                     content,
                     custom_root_bindings: Vec::new(),
                     watermark: None,
@@ -3170,12 +3255,12 @@ impl WordDocument {
             };
             if let Some(existing) = references
                 .iter_mut()
-                .find(|reference| reference.reference_type == "default")
+                .find(|reference| reference.reference_type == kind)
             {
                 existing.relationship_id = relationship_id.clone();
             } else {
                 references.push(docx_parse::StoryReference {
-                    reference_type: "default".to_owned(),
+                    reference_type: kind.to_owned(),
                     relationship_id: relationship_id.clone(),
                 });
             }
@@ -4451,6 +4536,7 @@ pub struct WordView {
     image_picker: Option<ImagePicker>,
     header_footer_open: bool,
     header_footer_footer: bool,
+    header_footer_first: bool,
     header_footer_text: String,
     header_footer_status: Option<String>,
 }
@@ -4511,6 +4597,7 @@ impl WordView {
             image_picker: None,
             header_footer_open: false,
             header_footer_footer: false,
+            header_footer_first: false,
             header_footer_text: String::new(),
             header_footer_status: None,
         }
@@ -5049,6 +5136,13 @@ impl WordView {
     fn show_header_footer_bar(&mut self, ui: &mut Ui) {
         let theme = theme(ui.ctx());
         let footer = self.header_footer_footer;
+        let first = self.header_footer_first;
+        let target = match (first, footer) {
+            (true, true) => "首页页脚",
+            (true, false) => "首页页眉",
+            (false, true) => "页脚",
+            (false, false) => "页眉",
+        };
         let mut text = std::mem::take(&mut self.header_footer_text);
         let status = self.header_footer_status.clone();
         let mut apply = false;
@@ -5059,17 +5153,13 @@ impl WordView {
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(if footer { "页脚" } else { "页眉" })
+                        RichText::new(target)
                             .font(theme.small_font())
                             .color(theme.palette.label_secondary),
                     );
                     TextInput::new(&mut text)
-                        .placeholder(if footer {
-                            "输入页脚内容…"
-                        } else {
-                            "输入页眉内容…"
-                        })
-                        .accessible_name(if footer { "页脚" } else { "页眉" })
+                        .placeholder(&format!("输入{target}内容…"))
+                        .accessible_name(target)
                         .width(340.0)
                         .show(ui);
                     if Button::new("应用")
@@ -5097,12 +5187,19 @@ impl WordView {
             });
         self.header_footer_text = text;
         if apply {
-            let result = if footer {
-                self.document
-                    .set_footer_text(self.header_footer_text.as_str())
-            } else {
-                self.document
-                    .set_header_text(self.header_footer_text.as_str())
+            let result = match (first, footer) {
+                (true, true) => self
+                    .document
+                    .set_first_page_footer_text(self.header_footer_text.as_str()),
+                (true, false) => self
+                    .document
+                    .set_first_page_header_text(self.header_footer_text.as_str()),
+                (false, true) => self
+                    .document
+                    .set_footer_text(self.header_footer_text.as_str()),
+                (false, false) => self
+                    .document
+                    .set_header_text(self.header_footer_text.as_str()),
             };
             match result {
                 Ok(()) => {
@@ -5111,11 +5208,7 @@ impl WordView {
                     self.order.clear();
                     self.render_error = None;
                     self.editing = None;
-                    self.header_footer_status = Some(if footer {
-                        "已更新页脚".to_owned()
-                    } else {
-                        "已更新页眉".to_owned()
-                    });
+                    self.header_footer_status = Some(format!("已更新{target}"));
                 }
                 Err(error) => self.header_footer_status = Some(error.to_string()),
             }
@@ -5755,7 +5848,8 @@ impl WordView {
         let mut page_orientation: Option<bool> = None;
         let mut page_margin: Option<f64> = None;
         let mut page_size: Option<WordPaperSize> = None;
-        let mut header_footer_choice: Option<bool> = None;
+        let mut header_footer_choice: Option<(bool, bool)> = None;
+        let mut disable_title_page = false;
         let mut watermark_choice: Option<String> = None;
         let mut column_choice: Option<u8> = None;
         let mut highlight: Option<Option<String>> = None;
@@ -6162,10 +6256,23 @@ impl WordView {
                             .icon_only(true)
                             .show(ui, |ui| {
                                 if menu_item(ui, "编辑页眉", None, None, false).clicked() {
-                                    header_footer_choice = Some(false);
+                                    header_footer_choice = Some((false, false));
                                 }
                                 if menu_item(ui, "编辑页脚", None, None, false).clicked() {
-                                    header_footer_choice = Some(true);
+                                    header_footer_choice = Some((true, false));
+                                }
+                                ui.separator();
+                                if menu_item(ui, "编辑首页页眉", None, None, false).clicked()
+                                {
+                                    header_footer_choice = Some((false, true));
+                                }
+                                if menu_item(ui, "编辑首页页脚", None, None, false).clicked()
+                                {
+                                    header_footer_choice = Some((true, true));
+                                }
+                                if menu_item(ui, "关闭首页不同", None, None, false).clicked()
+                                {
+                                    disable_title_page = true;
                                 }
                             });
                         MenuButton::new("分栏")
@@ -6482,15 +6589,28 @@ impl WordView {
                 Err(error) => self.render_error = Some(error.to_string()),
             }
         }
-        if let Some(footer) = header_footer_choice {
+        if let Some((footer, first)) = header_footer_choice {
             self.header_footer_open = true;
             self.header_footer_footer = footer;
-            self.header_footer_text = if footer {
-                self.document.footer_text().unwrap_or_default()
-            } else {
-                self.document.header_text().unwrap_or_default()
+            self.header_footer_first = first;
+            self.header_footer_text = match (first, footer) {
+                (true, true) => self.document.first_page_footer_text().unwrap_or_default(),
+                (true, false) => self.document.first_page_header_text().unwrap_or_default(),
+                (false, true) => self.document.footer_text().unwrap_or_default(),
+                (false, false) => self.document.header_text().unwrap_or_default(),
             };
             self.header_footer_status = None;
+        }
+        if disable_title_page {
+            match self.document.set_title_page(false) {
+                Ok(()) => {
+                    self.dirty = true;
+                    self.pages.clear();
+                    self.order.clear();
+                    self.render_error = None;
+                }
+                Err(error) => self.render_error = Some(error.to_string()),
+            }
         }
         if page_orientation.is_some() || page_margin.is_some() {
             let result = if let Some(landscape) = page_orientation {
@@ -7965,6 +8085,47 @@ mod tests {
         assert!(document
             .set_table_layout(99, WordTableLayout::Fixed)
             .is_err());
+    }
+
+    #[test]
+    fn sets_and_clears_first_page_header_and_footer() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        assert!(!document.title_page());
+        document.set_header_text("Default Header").expect("header");
+        document
+            .set_first_page_header_text("First Header")
+            .expect("first header");
+        document
+            .set_first_page_footer_text("First Footer")
+            .expect("first footer");
+        assert!(document.title_page());
+        assert_eq!(document.header_text().as_deref(), Some("Default Header"));
+        assert_eq!(
+            document.first_page_header_text().as_deref(),
+            Some("First Header")
+        );
+        assert_eq!(
+            document.first_page_footer_text().as_deref(),
+            Some("First Footer")
+        );
+        let mut reopened = WordDocument::from_bytes(document.save_bytes().expect("save"))
+            .expect("reopen first page header");
+        assert!(reopened.title_page());
+        assert_eq!(reopened.header_text().as_deref(), Some("Default Header"));
+        assert_eq!(
+            reopened.first_page_header_text().as_deref(),
+            Some("First Header")
+        );
+        assert_eq!(
+            reopened.first_page_footer_text().as_deref(),
+            Some("First Footer")
+        );
+        assert!(reopened.render_page(0, 0.5).is_ok());
+        reopened.set_title_page(false).expect("disable title page");
+        assert!(!reopened.title_page());
+        let reopened = WordDocument::from_bytes(reopened.save_bytes().expect("save"))
+            .expect("reopen disabled title page");
+        assert!(!reopened.title_page());
     }
 
     #[test]

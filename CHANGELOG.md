@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Word 首页不同页眉页脚：新增 `title_page` / `set_title_page`、`first_page_header_text` / `set_first_page_header_text` 与 `first_page_footer_text` / `set_first_page_footer_text`，按 section 的 `headerReference` / `footerReference` 解析 `first` 部件并同步 `titlePg`，保存重开保留默认与首页页眉页脚；「页眉页脚」菜单新增编辑首页页眉 / 编辑首页页脚 / 关闭首页不同；新增模型保存重开与功能区 kittest
 - Word 表格对齐与布局：新增 `WordTableAlignment`（左 / 居中 / 右）与 `WordTableLayout`（自动 / 固定）及 `table_alignment` / `set_table_alignment`、`table_layout` / `set_table_layout`，写回表级 justification / layout 并保存重排；「表格布局」菜单新增表格左 / 居中 / 右对齐与自动 / 固定布局预设（精简行高与边距菜单项以保持可点击）；新增模型往返 / 非法表格与功能区 kittest
 - Word 纸张尺寸：新增 `WordPaperSize`（A3 / A4 / A5 / Letter / Legal）与 `paper_size` / `set_page_size`，按当前纵向 / 横向切换各 section 页面宽高，保存重排并支持撤销；「页面设置」菜单新增纸张尺寸预设；新增模型方向保持 / 重开测试与功能区 kittest
 - Word 多级列表：内置 bullet / decimal 编号定义扩展为 9 级（序号 %1–%9 / 交替项目符号与逐级缩进），新增 `paragraph_list_level` / `set_paragraph_list_level`（0–8 校验、切换列表类型保留当前级别），「段落操作」菜单新增「增加列表级别 / 降低列表级别」；保存重开保留；新增多级往返 / 非法级别测试与功能区 kittest
