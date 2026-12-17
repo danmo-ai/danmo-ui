@@ -447,6 +447,91 @@ impl CodeView {
             .unwrap_or((0, 0))
     }
 
+    /// Positions of the bracket pair at or immediately before the caret.
+    pub fn matching_brackets(&self) -> Option<((usize, usize), (usize, usize))> {
+        if self.line_count == 0 {
+            return None;
+        }
+        let focus = self
+            .text_selection
+            .map(|(_, focus)| focus)
+            .unwrap_or((0, 0));
+        if focus.0 >= self.line_count {
+            return None;
+        }
+        let chars: Vec<char> = self.line_text(focus.0).chars().collect();
+        let before = focus
+            .1
+            .checked_sub(1)
+            .and_then(|col| chars.get(col).map(|ch| (col, *ch)));
+        let at = chars.get(focus.1).map(|ch| (focus.1, *ch));
+        for (col, ch) in [before, at].into_iter().flatten() {
+            if let Some(other) = self.find_matching_bracket(focus.0, col, ch) {
+                return Some(((focus.0, col), other));
+            }
+        }
+        None
+    }
+
+    fn find_matching_bracket(&self, line: usize, col: usize, ch: char) -> Option<(usize, usize)> {
+        let open_pair = |c: char| match c {
+            '(' => Some(')'),
+            '[' => Some(']'),
+            '{' => Some('}'),
+            _ => None,
+        };
+        let close_pair = |c: char| match c {
+            ')' => Some('('),
+            ']' => Some('['),
+            '}' => Some('{'),
+            _ => None,
+        };
+        if open_pair(ch).is_some() {
+            let mut stack = vec![ch];
+            for (index, text) in (line..self.line_count).map(|index| (index, self.line_text(index)))
+            {
+                let start = if index == line { col + 1 } else { 0 };
+                for (char_index, candidate) in text.chars().enumerate().skip(start) {
+                    if open_pair(candidate).is_some() {
+                        stack.push(candidate);
+                    } else if close_pair(candidate).is_some() {
+                        if let Some(top) = stack.pop() {
+                            if open_pair(top) != Some(candidate) {
+                                return None;
+                            }
+                            if stack.is_empty() {
+                                return Some((index, char_index));
+                            }
+                        }
+                    }
+                }
+            }
+        } else if close_pair(ch).is_some() {
+            let mut stack = vec![ch];
+            for index in (0..=line).rev() {
+                let text = self.line_text(index);
+                let chars: Vec<char> = text.chars().collect();
+                let end = if index == line { col } else { chars.len() };
+                for char_index in (0..end).rev() {
+                    let candidate = chars[char_index];
+                    if close_pair(candidate).is_some() {
+                        stack.push(candidate);
+                    } else if open_pair(candidate).is_some() {
+                        if let Some(top) = stack.pop() {
+                            if close_pair(top) != Some(candidate) {
+                                return None;
+                            }
+                            if stack.is_empty() {
+                                return Some((index, char_index));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
     pub fn selected_range(&self) -> Option<(usize, usize)> {
         self.selected
     }
@@ -735,6 +820,7 @@ impl CodeView {
                     );
                 }
 
+                let bracket_pair = self.matching_brackets();
                 let hover_line = ui
                     .input(|input| input.pointer.hover_pos())
                     .filter(|pos| rect.contains(*pos))
@@ -828,6 +914,32 @@ impl CodeView {
                     } else {
                         top + (row_h - galley.size().y) / 2.0
                     };
+                    if let Some((first, second)) = bracket_pair {
+                        for (match_line, match_col) in [first, second] {
+                            if match_line != index {
+                                continue;
+                            }
+                            let from = galley.pos_from_cursor(egui::text::CCursor::new(match_col));
+                            let to =
+                                galley.pos_from_cursor(egui::text::CCursor::new(match_col + 1));
+                            let highlight = egui::Rect::from_min_max(
+                                egui::Pos2::new(text_x + from.min.x, text_top + from.min.y),
+                                egui::Pos2::new(text_x + to.max.x, text_top + to.max.y),
+                            )
+                            .expand2(Vec2::new(1.0, 0.5));
+                            painter.rect_filled(
+                                highlight,
+                                egui::CornerRadius::same(2),
+                                theme.palette.accent_tint,
+                            );
+                            painter.rect_stroke(
+                                highlight,
+                                egui::CornerRadius::same(2),
+                                Stroke::new(1.0, theme.palette.accent),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                    }
                     if let Some((focus_line, focus_char)) =
                         self.text_selection.map(|(_, focus)| focus)
                     {

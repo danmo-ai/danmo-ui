@@ -63,7 +63,7 @@ This repository owns the **UI layer only**: design tokens, general-purpose compo
 Not in this repository yet:
 
 - Deeper rich-text and structural editing for Word / Sheet / Slides (complex row / column / shape operations)
-- LSP, multi-cursor editing, and full two-way source editing (CodeView offers single-buffer raw editing and save, including multi-line Tab / Shift+Tab indentation, Enter auto-indent, ⌘/ line comments, Alt+↑/↓ line moves, ⌘D duplicate line, ⌘⇧K delete line, ⌘G go-to-line, bracket / quote auto-pairing and undo)
+- LSP, multi-cursor editing, and full two-way source editing (CodeView offers single-buffer raw editing and save, including multi-line Tab / Shift+Tab indentation, Enter auto-indent, ⌘/ line comments, Alt+↑/↓ line moves, ⌘D duplicate line, ⌘⇧K delete line, ⌘G go-to-line, bracket / quote auto-pairing, matching-bracket highlighting and undo)
 - Remaining Mermaid diagram directive and theme details
 - A real-device Chinese IME matrix on Windows / Linux
 
