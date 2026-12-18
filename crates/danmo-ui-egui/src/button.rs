@@ -53,6 +53,23 @@ impl ControlSize {
     }
 }
 
+/// Width taken by a leading spinner or icon, including its gap to the label.
+/// Without one, the label keeps symmetric horizontal padding.
+fn leading_width(has_leading: bool, has_label: bool, icon_size: f32) -> f32 {
+    if has_leading {
+        icon_size + if has_label { spec::control::GAP } else { 0.0 }
+    } else {
+        0.0
+    }
+}
+
+/// Left edge of the button content group. A natural-width button starts at
+/// the horizontal padding; `full_width` / `min_width` buttons center the
+/// content instead of leaving the extra width on the right.
+fn content_origin_x(left: f32, width: f32, natural_w: f32, pad_x: f32) -> f32 {
+    left + pad_x + (width - natural_w).max(0.0) / 2.0
+}
+
 /// A themed text/icon button.
 #[derive(Clone, Debug)]
 pub struct Button<'a> {
@@ -198,24 +215,18 @@ impl<'a> Button<'a> {
                 },
             )
         });
-        let shortcut_w = shortcut_galley
+        let shortcut_chip = shortcut_galley
             .as_ref()
-            .map(|g| g.size().x + 10.0)
+            .map(|g| Vec2::new(g.size().x + 9.0, 17.0));
+        let shortcut_slot_w = shortcut_chip
+            .as_ref()
+            .map(|chip| chip.x + 8.0)
             .unwrap_or(0.0);
 
         let text_w = galley.as_ref().map(|g| g.size().x).unwrap_or(0.0);
-        let content_w = icon_size
-            + if self.label.is_empty() {
-                0.0
-            } else {
-                spec::control::GAP
-            }
-            + text_w
-            + if shortcut_galley.is_some() {
-                8.0 + shortcut_w
-            } else {
-                0.0
-            };
+        let has_leading = self.loading || self.icon.is_some();
+        let leading_w = leading_width(has_leading, !self.label.is_empty(), icon_size);
+        let content_w = leading_w + text_w + shortcut_slot_w;
         let natural_w = content_w + pad_x * 2.0;
         let width = if self.full_width {
             ui.available_width()
@@ -286,21 +297,16 @@ impl<'a> Button<'a> {
             );
         }
 
-        let mut x = rect.left() + pad_x;
+        let mut x = content_origin_x(rect.left(), rect.width(), natural_w, pad_x);
         if self.loading {
             crate::feedback::spinner_at(
                 ui,
-                rect.left() + pad_x + icon_size / 2.0,
+                x + icon_size / 2.0,
                 rect.center().y,
                 icon_size * 0.8,
                 text_color,
             );
-            x += icon_size
-                + if self.label.is_empty() {
-                    0.0
-                } else {
-                    spec::control::GAP
-                };
+            x += leading_w;
         } else if let Some(icon) = self.icon {
             icon.paint(
                 painter,
@@ -310,12 +316,7 @@ impl<'a> Button<'a> {
                 ),
                 text_color,
             );
-            x += icon_size
-                + if self.label.is_empty() {
-                    0.0
-                } else {
-                    spec::control::GAP
-                };
+            x += leading_w;
         }
 
         if let Some(galley) = galley {
@@ -323,15 +324,13 @@ impl<'a> Button<'a> {
             painter.galley(pos, galley, text_color);
         }
 
-        if let Some(galley) = shortcut_galley {
-            let chip_w = galley.size().x + 9.0;
-            let chip_h = 17.0;
+        if let (Some(galley), Some(chip_size)) = (shortcut_galley, shortcut_chip) {
             let chip_rect = egui::Rect::from_min_size(
                 egui::Pos2::new(
-                    rect.right() - pad_x - chip_w,
-                    rect.center().y - chip_h / 2.0,
+                    rect.right() - pad_x - chip_size.x,
+                    rect.center().y - chip_size.y / 2.0,
                 ),
-                Vec2::new(chip_w, chip_h),
+                chip_size,
             );
             let on_accent = self.variant == ButtonVariant::Primary && enabled;
             let chip_fill = if on_accent {
@@ -689,5 +688,39 @@ fn paint_surface(
     }
     if base.lit_top && enabled {
         paint::lit_top(painter, rect, radius, palette.elevation_lit);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn label_only_buttons_use_symmetric_padding() {
+        let pad = spec::control::PAD;
+        let text_w = 40.0;
+        let leading = leading_width(false, true, spec::control::ICON);
+        assert_eq!(leading, 0.0);
+        let natural_w = leading + text_w + pad * 2.0;
+        let x = content_origin_x(100.0, natural_w, natural_w, pad);
+        assert_eq!(x, 100.0 + pad);
+        assert_eq!(natural_w - (x - 100.0) - text_w, pad);
+    }
+
+    #[test]
+    fn wider_buttons_center_their_content() {
+        let pad = spec::control::PAD;
+        let natural_w = 60.0;
+        let width = 120.0;
+        let x = content_origin_x(0.0, width, natural_w, pad);
+        let content_w = natural_w - pad * 2.0;
+        assert_eq!(x, width - x - content_w, "left and right padding match");
+    }
+
+    #[test]
+    fn leading_icon_reserves_its_box_and_gap() {
+        let icon = spec::control::ICON;
+        assert_eq!(leading_width(true, true, icon), icon + spec::control::GAP);
+        assert_eq!(leading_width(true, false, icon), icon);
     }
 }
