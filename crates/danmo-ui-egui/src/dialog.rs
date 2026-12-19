@@ -179,6 +179,7 @@ impl<'a> Dialog<'a> {
 }
 
 /// A themed confirmation dialog. Returns `true` on the confirm frame.
+#[allow(clippy::too_many_arguments)]
 pub fn confirm(
     ctx: &Context,
     id_salt: &str,
@@ -186,6 +187,7 @@ pub fn confirm(
     title: &str,
     message: &str,
     confirm_label: &str,
+    cancel_label: &str,
     danger: bool,
 ) -> bool {
     let theme = theme(ctx);
@@ -215,7 +217,7 @@ pub fn confirm(
                     confirmed = true;
                 }
                 ui.add_space(8.0);
-                if crate::Button::new("取消").show(ui).clicked() {
+                if crate::Button::new(cancel_label).show(ui).clicked() {
                     close_requested = true;
                 }
             });

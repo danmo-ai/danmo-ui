@@ -18,6 +18,8 @@ pub struct TextInput<'a> {
     mono: bool,
     width: Option<f32>,
     multiline: bool,
+    password: bool,
+    quiet: bool,
     rows: usize,
     enabled: bool,
     clearable: bool,
@@ -40,6 +42,8 @@ impl<'a> TextInput<'a> {
             mono: false,
             width: None,
             multiline: false,
+            password: false,
+            quiet: false,
             rows: 3,
             enabled: true,
             clearable: true,
@@ -83,6 +87,19 @@ impl<'a> TextInput<'a> {
 
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    /// Mask a single-line secret such as an API key or channel token.
+    pub fn password(mut self, password: bool) -> Self {
+        self.password = password;
+        self
+    }
+
+    /// Quiet search/filter chrome: an inset fill and hairline instead of the
+    /// elevated form-field shell. Focus feedback remains unchanged.
+    pub fn quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
         self
     }
 
@@ -213,6 +230,9 @@ impl<'a> TextInput<'a> {
                 .desired_width(f32::INFINITY)
         };
         edit = edit.font(font).text_color(text_color);
+        if self.password && !self.multiline {
+            edit = edit.password(true);
+        }
         if let Some(id_salt) = self.id_salt {
             edit = edit.id_salt(id_salt);
         }
@@ -231,10 +251,14 @@ impl<'a> TextInput<'a> {
             0.0
         };
         let painter = ui.painter();
-        if enabled {
+        if enabled && !self.quiet {
             paint::near_shadow(painter, rect, radius, theme);
         }
-        let fill = theme.palette.bg_base;
+        let fill = if self.quiet {
+            theme.palette.surface_inset
+        } else {
+            theme.palette.bg_base
+        };
         painter.rect_filled(rect, radius, fill);
         if hover_t > 0.0 {
             painter.rect_filled(
@@ -243,7 +267,9 @@ impl<'a> TextInput<'a> {
                 paint::fade(theme.palette.surface_inset, hover_t),
             );
         }
-        paint::lit_top(painter, rect, radius, theme.palette.elevation_lit);
+        if !self.quiet {
+            paint::lit_top(painter, rect, radius, theme.palette.elevation_lit);
+        }
 
         // Add the text after the shell so its glyphs are not covered by the
         // fill (painting order is call order in egui). Multi-line values wrap
@@ -339,6 +365,8 @@ impl<'a> TextInput<'a> {
                 theme.palette.focus_ring,
                 focus_t,
             )
+        } else if self.quiet {
+            theme.palette.border_hairline
         } else {
             theme.palette.elevation_ring
         };

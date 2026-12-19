@@ -17,6 +17,7 @@ pub struct ListRow<'a> {
     trailing: Option<&'a str>,
     badge: Option<(&'a str, Tone)>,
     selected: bool,
+    neutral_selected: bool,
     enabled: bool,
     indent: f32,
     live: bool,
@@ -33,6 +34,7 @@ impl<'a> ListRow<'a> {
             trailing: None,
             badge: None,
             selected: false,
+            neutral_selected: false,
             enabled: true,
             indent: 0.0,
             live: false,
@@ -76,6 +78,12 @@ impl<'a> ListRow<'a> {
         self
     }
 
+    /// Use a neutral pressed-row wash instead of an accent fill and rail.
+    pub fn neutral_selected(mut self, neutral: bool) -> Self {
+        self.neutral_selected = neutral;
+        self
+    }
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -99,14 +107,25 @@ impl<'a> ListRow<'a> {
         let width = ui.available_width();
         let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         let hovered = enabled && response.hovered();
-        crate::layout::row_background(
-            ui,
-            response.id,
-            rect,
-            self.selected && enabled,
-            hovered,
-            &theme,
-        );
+        if self.neutral_selected {
+            crate::layout::neutral_row_background(
+                ui,
+                response.id,
+                rect,
+                self.selected && enabled,
+                hovered,
+                &theme,
+            );
+        } else {
+            crate::layout::row_background(
+                ui,
+                response.id,
+                rect,
+                self.selected && enabled,
+                hovered,
+                &theme,
+            );
+        }
         let mut x = rect.left() + 8.0 + self.indent;
         if let Some(name) = self.avatar {
             let tile = egui::Rect::from_center_size(
@@ -145,7 +164,11 @@ impl<'a> ListRow<'a> {
                 ),
                 if enabled {
                     if self.selected {
-                        theme.palette.accent
+                        if self.neutral_selected {
+                            theme.palette.label_primary
+                        } else {
+                            theme.palette.accent
+                        }
                     } else {
                         theme.palette.label_tertiary
                     }

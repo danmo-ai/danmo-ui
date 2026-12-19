@@ -125,9 +125,22 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - contrast 才有 lit top 与对比阴影；neutral/danger 用 `bg_base` + ring + 近阴影（0 1 2）；ghost/link 无阴影。
 - 禁止用品牌蓝做大面积主按钮；蓝色用于选中/强调。
 
+### 4.2.1 产品页动作规范（宿主）
+
+宿主产品页（如 danmo-work Native）组合通用 Button / IconButton 时遵守以下规则；产品语义留在宿主，规范以本节为准。
+
+- **层级**：每个可见区域最多一个 primary（表单提交、弹窗确认、空态首操作、Composer 发送）。页面/面板标题右侧的实用动作（返回、刷新、折叠、复制）用 ghost；行内/卡片动作用 ghost 或 neutral small；破坏性动作用 danger 或 danger 图标 + 确认。禁止用一排同权重 neutral 按钮承载空态主操作。
+- **文字与图标**：纯图标只用于通用无歧义的 chrome 与行内动作（侧栏/面板开关、关闭、刷新、复制、更多、面板内下钻返回、行内编辑/删除），必须有 tooltip 与可访问名称，tooltip 写清对象与快捷键。页面级新建/导入/保存/提交/运行/停止/安装/删除等有后果或需要判断的动作必须带文字（可带图标）；弹窗、表单、空态、破坏性操作不得只有图标。
+- **图标语义**：同一动作全站同一图标（如返回统一 `Icon::ChevronLeft`，禁止用 `‹` 等字符代替图标）；图标不得与通用语义冲突（如 Skills 不用 `Star`）。
+- **尺寸按场景固定**：页面级 header 动作、表单、弹窗 footer、底栏所有动作、面板内主要文字动作用 28（Medium）；仅紧凑列表/面板/卡片行内动作与工具条图标用 24（Small）；Composer 附件/技能/专家/发送/停止主槽位用 32（Large）。同一操作栏内不得混用 24 与 28。
+- **位置与顺序**：页面 header 固定「返回 → 刷新」且模块页与设置页一致；弹窗 footer 统一右对齐（取消在左、primary 在右；破坏性确认用 danger）；底栏左侧为快捷键 chip、右侧从右到左为 primary → 次要 → danger 分组；面板 header 左侧上下文、右侧图标工具条，主要文字动作固定最右。快捷键提示用 `Keybinding` 的平台相关文本，不写死 `⌘`。
+- **文案与本地化**：所有按钮 label 必须经过宿主的 i18n 层，不得硬编码中文；术语统一：新建 X（持久对象）/ 添加 X（附属项或账号）/ 删除 X（持久数据）/ 移除（chip、附件、绑定）/ 刷新（页面级）/ 刷新 X（对象级）/ 停止（运行中任务）。打开弹窗或文件选择器的动作可用省略号。
+- **Composer 与 Agent 模式**：运行中只在 Composer 主槽位提供一个发送/停止切换控件（空闲发送、运行中停止，图标 + tooltip），不在会话 header 重复停止按钮；可恢复态用 primary「继续运行」。
+- **自绘控件**：任何自绘按钮式控件必须具备按钮同等的悬停、按下、焦点（2px 外环或清单明确豁免）、键盘激活、可访问名称与 tooltip；优先改用 Button / IconButton / ListRow。
+
 ### 4.3 输入类
 
-- `TextInput`：28 / 32 高，13/440，`bg_base` + top light + ring；focus 1px `focus_ring`；错误 1px danger；清除按钮 20×20。
+- `TextInput`：28 / 32 高，13/440，`bg_base` + top light + ring；focus 1px `focus_ring`；错误 1px danger；清除按钮 20×20；`password(true)` 用于单行密钥掩码，不改变控件几何。搜索/筛选可用 `quiet(true)`：`surface_inset` + hairline、无常驻阴影，焦点反馈不变。
 - `TextArea`：最小 80 高，13/440、行高 1.35、8 内边距，随内容增高最多 12 行。
 - `Field`：label 13/530；hint/error 11/440；label 与控件 8；控件与 hint/error 8。
 - `InlineInput`：28 高，可选前缀块 + 0.5 分隔线，值 13/440。
@@ -149,7 +162,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 - 高度 32；左右内边距 8；文字 13/440；选中 13/530。
 - 下划线 1px（选中指示 2px，底部 2px 内缩 10）；图标 16；计数徽标 11/530。
-- 下划线、PillTabs / SectionTabs 选中块与 Segmented 滑块使用 `motion::SNAPPY` 弹簧滑动；悬停块 100ms 淡入。
+- 下划线、PillTabs / SectionTabs 选中块与 Segmented 滑块使用 `motion::SNAPPY` 弹簧滑动；悬停块 100ms 淡入。视图切换器的 `Segmented::quiet(true)` 使用 inset track、平坦 thumb 与 subtle ring，不叠加表单式 elevation。
 - 键盘：Tabs / PillTabs / SectionTabs 与 Segmented 采用 roving focus（只有当前选中项可 Tab 聚焦），方向键循环切换、Home / End 跳到首尾，并把焦点带到新选中项。
 - PillTabs 使用同一类型与高度，不单独发明字号。
 
@@ -186,12 +199,12 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **Spinner / Loader**：900ms 一圈、1/3 弧、20% 轨道、圆头端点，30fps；Reduce Motion 停在起始姿态。
 - **Skeleton**：2s 周期 1.0→0.5→1.0 呼吸，30fps；Reduce Motion 保持 1.0。
 - **Collapse**：表头 30 高、左右 12、13/440、右侧 14px chevron；内容 12 内边距。
-- **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中 `row_active` 或 accent tint；不画重边框。Tree / Table 行支持键盘：方向键移动行焦点并同步选中、Tree 的 Left / Right 折叠 / 展开、Enter / Space 激活，聚焦行画 2px 内焦点环；Table 可排序表头聚焦后 Enter / Space 切换排序方向，并通过 `selected` + `value` 暴露当前排序状态。
+- **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中 `row_active` 或 accent tint；不画重边框。会话/文件等导航用 `ListRow::neutral_selected(true)`：仅 `row_active` 浅底，不画 accent 竖条，彩色只表达运行/等待状态。Tree / Table 行支持键盘：方向键移动行焦点并同步选中、Tree 的 Left / Right 折叠 / 展开、Enter / Space 激活，聚焦行画 2px 内焦点环；Table 可排序表头聚焦后 Enter / Space 切换排序方向，并通过 `selected` + `value` 暴露当前排序状态。
 - **Scrollbar**：4px thumb / 8px gutter；Native egui 静止 4、悬停 6（`bar_width` 同时是命中区）；悬停只换 thumb 色为 `scrollbar_thumb_hover`，不画轨道背景。
 
 ## 5. 文档 Surface
 
-- Markdown：正文 14/22.4；标题使用 600 字重；代码块 Mono 14/21。图片失败 / 离线占位使用 `surface_inset` + `border_subtle` 卡片（图标随失败类型变化），远程图片失败提供 small「重试加载图片」按钮。
+- Markdown：正文 14/22.4；标题使用 600 字重；代码块 Mono 14/21。窄侧面板可用 `compact(true)`：正文 13/20、标题降一级并收紧段前距；首个标题不额外增加上间距。图片失败 / 离线占位使用 `surface_inset` + `border_subtle` 卡片（图标随失败类型变化），远程图片失败提供 small「重试加载图片」按钮。
 - Code / Diff：行高与 UI 一致（默认 21）；语法色只从 `SyntaxPalette`；diff 增删用 `diff_add/diff_del`。
 - Image：默认适应窗口；支持 10%–800% 缩放、拖拽平移、双击切换适应/原始；聚焦后可用 `+/-/=` 缩放、`0` 原始尺寸、`F` 适应与方向键平移；元信息使用 Caption，stage 使用 `surface_inset`。
 - PDF / Word / Sheet / Slides：只读优先；页面 chrome、缩放、工具栏沿用同一套控件尺寸与字体。

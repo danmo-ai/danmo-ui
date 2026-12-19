@@ -12,6 +12,7 @@ pub struct Segmented<'a, T> {
     value: &'a mut T,
     options: &'a [(T, &'a str)],
     full_width: bool,
+    quiet: bool,
 }
 
 impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
@@ -21,11 +22,18 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             value,
             options,
             full_width: false,
+            quiet: false,
         }
     }
 
     pub fn full_width(mut self, full_width: bool) -> Self {
         self.full_width = full_width;
+        self
+    }
+
+    /// Use a quiet inset track and a flat selected thumb for view switchers.
+    pub fn quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
         self
     }
 
@@ -64,12 +72,26 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
         let (rect, mut response) =
             ui.allocate_exact_size(Vec2::new(total_w, height), Sense::hover());
         let radius = CornerRadius::same(spec::control::RADIUS);
-        ui.painter()
-            .rect_filled(rect, radius, theme.palette.bg_base);
+        ui.painter().rect_filled(
+            rect,
+            radius,
+            if self.quiet {
+                theme.palette.surface_inset
+            } else {
+                theme.palette.bg_base
+            },
+        );
         ui.painter().rect_stroke(
             rect,
             radius,
-            Stroke::new(1.0, theme.palette.elevation_ring),
+            Stroke::new(
+                1.0,
+                if self.quiet {
+                    theme.palette.border_hairline
+                } else {
+                    theme.palette.elevation_ring
+                },
+            ),
             StrokeKind::Inside,
         );
 
@@ -104,21 +126,34 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
                 Vec2::new(thumb_w.max(0.0), inner.height()),
             )
             .shrink(1.0);
-            paint::near_shadow(
-                ui.painter(),
-                thumb,
-                CornerRadius::same(theme.radius.button),
-                &theme,
-            );
+            if !self.quiet {
+                paint::near_shadow(
+                    ui.painter(),
+                    thumb,
+                    CornerRadius::same(theme.radius.button),
+                    &theme,
+                );
+            }
             ui.painter().rect_filled(
                 thumb,
                 CornerRadius::same(spec::control::RADIUS),
-                theme.palette.bg_elevated,
+                if self.quiet {
+                    theme.palette.bg_base
+                } else {
+                    theme.palette.bg_elevated
+                },
             );
             ui.painter().rect_stroke(
                 thumb,
                 CornerRadius::same(theme.radius.button),
-                Stroke::new(1.0, theme.palette.border_strong),
+                Stroke::new(
+                    1.0,
+                    if self.quiet {
+                        theme.palette.border_subtle
+                    } else {
+                        theme.palette.border_strong
+                    },
+                ),
                 StrokeKind::Inside,
             );
         }
