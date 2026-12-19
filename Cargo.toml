@@ -40,7 +40,7 @@ betteroffice-docx-parse = "0.6"
 betteroffice-docx-raster = "0.6"
 betteroffice-ooxml-text = { version = "0.6", features = ["base-latin"] }
 betteroffice-opc = "0.6"
-betteroffice-fonts = { version = "0.6", features = ["manager", "fonts-latin", "fonts-intl", "fonts-cjk"] }
+betteroffice-fonts = { version = "0.6", features = ["manager"] }
 betteroffice-xlsx = "0.6"
 betteroffice-pptx = "0.6"
 serde_json = "1"
