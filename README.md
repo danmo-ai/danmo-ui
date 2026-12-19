@@ -35,21 +35,6 @@ Danmo 桌面产品的 **Native 设计系统与文档 Surface**。基于 **egui /
 
 ![Mermaid 与 Diff fence](docs/screenshots/markdown-fences.png)
 
-## 当前状态
-
-**UI / Surface 层已收口**（含 PDF、图像、Office 只读 / 编辑 Surface、无头 Office 封装与嵌入式 WebView），可独立构建、运行与测试：
-
-- **设计系统**：以 Rust 参考实现的设计系统为基准（MIT，见 `THIRD_PARTY_NOTICES.md`）；组件类型、尺寸与迁移状态见 [docs/design-system.md](docs/design-system.md)，其中 §4.2.1 规定宿主产品页按钮层级、尺寸、图标语义与本地化术语。颜色、字体、间距、圆角、动效复用桌面端 JSON 主题系统（`theme.json` 默认，`themes.json` 提供 47 套内置主题，light / dark 双模式，按配色命名）。
-- **质感与动效**：悬停 / 按下 100ms / 80ms cubic-out 交叉淡入；开关、单选、复选、输入框焦点与清除按钮平滑过渡；Tabs 下划线、PillTabs / SectionTabs 选中块与 Segmented 滑块弹簧滑动；Select 箭头旋转，弹层 / 提示 / 对话框 / 通知缓动入场；Loader、Skeleton、TextShimmer 按 30fps 采样；全部尊重 Reduce Motion（瞬时落到目标态且不再请求重绘）。
-- **基础控件**：按钮、图标按钮、Field / TextInput（支持 `password` 密钥掩码与 `quiet` 无阴影搜索态）/ TextArea / InlineInput、数字输入、勾选、勾选组、单选组、开关、下拉、分段（含 `quiet` 视图切换）、页签、滑块、RangeSlider、ColorPicker、DateTimeField、Keycap、Avatar、DiffChanges、ProgressCircle、TextShimmer、StatusChip、图表（BarChart / LineChart / Sparkline / StackedBarChart，基于 `egui_plot`）。
-- **结构组件**：Card、Section、Toolbar、Divider、EmptyState、Collapse、ActionCard、WorkspacePane、虚拟列表、虚拟化树、虚拟表格（可点击排序表头、横向滚动）、可拖拽分栏、Stack 与 Row / Col 响应式栅格；ListRow 支持 `neutral_selected` 导航选中样式（不画强调色竖条）。
-- **Shell 组件**：Inspector（kv / list / callout / empty / stack 组合件）、PrefForm / PrefPane（脏状态跟踪）、CommandPalette（模态焦点陷阱与关闭后焦点恢复）、MenuButton / MenuItem / 右键 `context_menu`。
-- **应用外壳**：AppBar、Tooltip（支持朝上弹出，避开原生 WebView 遮挡）、Drawer（遮罩、滑入动画、Esc / 遮罩 / 关闭按钮、模态焦点陷阱与焦点恢复）、Dialog / Confirm（模态焦点陷阱与焦点恢复）、ToastHost。
-- **反馈组件**：Badge、CountBadge、StatusDot、StatusChip（可悬停的进程状态胶囊，支持 tone / pulse / meta / chevron）、Notice、Progress、Spinner、Skeleton。
-- **导航页签**：Tabs、PillTabs（图标 / 计数）、SectionTabs（全宽下划线）、Segmented，统一 roving focus 与方向键 / Home / End 导航。
-- **可访问性**：交互组件提供可访问名称；Select 键盘打开 / 选择 / Esc 归还焦点；SplitPane 分割条方向键调整；Tree / Table 键盘行导航与排序；ImageView 键盘缩放平移；图表提供可访问摘要；覆盖组件级 kittest、键盘测试与 a11y golden。
-- **预览与视觉回归**：kittest 渲染 PNG（手动执行）与 kit-diff 像素快照。
-
 ## 文档 Surface
 
 - **Image**：`ImageView` 默认适应窗口，支持 10%–800% 缩放、拖拽平移、双击切换适应 / 原始、键盘缩放平移；`FrameView` 复用单个纹理承载连续直播帧，解码出错时保留上一帧。

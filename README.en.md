@@ -35,21 +35,6 @@ This repository owns the **UI layer only**: design tokens, general-purpose compo
 
 ![Mermaid and diff fences](docs/screenshots/markdown-fences.png)
 
-## Status
-
-**The UI / Surface layer is closed out** (including PDF, image, Office read-only / editing surfaces, the headless Office layer, and embedded WebView), and can be built, run, and tested independently:
-
-- **Design system**: based on the Rust reference implementation's design system (MIT; see `THIRD_PARTY_NOTICES.md`). Component type, geometry, and migration status live in [docs/design-system.md](docs/design-system.md); §4.2.1 defines host product-page button hierarchy, sizes, icon semantics, and localized terminology. Colours, typography, spacing, radii, and motion share the desktop JSON theme system (`theme.json` default; `themes.json` provides 47 built-in themes in light / dark modes, named by palette).
-- **Feel and motion**: hover / press overlays cross-fade over 100 ms / 80 ms cubic-out; switches, radio buttons, checkboxes, input focus rings, and clear buttons ease smoothly; Tabs underline, PillTabs / SectionTabs selected pill, and Segmented thumb slide on springs; Select chevrons rotate and popups / tooltips / dialogs / toasts ease in; Loader, Skeleton, and TextShimmer sample at 30 fps. Everything respects Reduce Motion (snaps to target state and stops requesting repaints).
-- **Core controls**: Button, IconButton, Field / TextInput (supports `password` masking and `quiet` shadowless search state) / TextArea / InlineInput, InputNumber, Checkbox, CheckboxGroup, RadioGroup, Switch, Select, Segmented (with `quiet` view switcher), Tabs, Slider, RangeSlider, ColorPicker, DateTimeField, Keycap, Avatar, DiffChanges, ProgressCircle, TextShimmer, StatusChip, and charts (BarChart / LineChart / Sparkline / StackedBarChart on `egui_plot`).
-- **Layout components**: Card, Section, Toolbar, Divider, EmptyState, Collapse, ActionCard, WorkspacePane, virtual list, virtualized tree, virtualized table (clickable sortable headers, horizontal scrolling), resizable split panes, Stack, and responsive Row / Col grid; ListRow supports `neutral_selected` navigation selection (no accent rail).
-- **Shell components**: Inspector (kv / list / callout / empty / stack helpers), PrefForm / PrefPane (dirty-state tracking), CommandPalette (modal focus trap and focus restoration), MenuButton / MenuItem, and right-click `context_menu`.
-- **Application chrome**: AppBar, Tooltip (supports opening upward to avoid native WebView occlusion), Drawer (scrim, slide animation, Esc / scrim / close, modal focus trap and restoration), Dialog / Confirm (modal focus trap and restoration), ToastHost.
-- **Feedback**: Badge, CountBadge, StatusDot, StatusChip (actionable status capsule with tone / pulse / meta / chevron), Notice, Progress, Spinner, Skeleton.
-- **Navigation tabs**: Tabs, PillTabs (icon / count), SectionTabs (full-width underline), Segmented — shared roving focus with arrow / Home / End navigation.
-- **Accessibility**: interactive components expose accessible names; Select opens / chooses from the keyboard and returns focus on Escape; SplitPane dividers resize with arrows; Tree / Table support keyboard row navigation and sorting; ImageView supports keyboard zoom / pan; charts expose accessible summaries; covered by kittest interaction tests, keyboard tests, and a11y goldens.
-- **Previews and visual regression**: manual kittest PNG renders and kit-diff pixel snapshots.
-
 ## Document surfaces
 
 - **Image**: `ImageView` fits the window by default and supports 10%–800% zoom, drag panning, double-click fit / actual size, and keyboard zoom / pan. `FrameView` reuses one texture for a live frame stream and keeps the last frame on decode errors.
