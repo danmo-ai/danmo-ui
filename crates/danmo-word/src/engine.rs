@@ -8,13 +8,8 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
-use std::sync::Arc;
 
-use betteroffice_fonts::{
-    BundledFontOptions, BundledFonts, FontLoading, FontManager, FontPack, FontSource,
-    LastResortOffice,
-};
+use betteroffice_fonts::{FontLoading, FontManager, FontSource, LastResortOffice};
 use docx_edit::{seed_from_docx, EngineSession};
 use docx_layout::display_list::DisplayList;
 use docx_layout::MeasureFonts;
@@ -223,53 +218,9 @@ struct RegisteredFonts {
     chain_ids: BTreeMap<String, Vec<u32>>,
 }
 
-/// Locate the shared BetterOffice font packs shipped as app resources.
-///
-/// The packs are no longer embedded in the binaries: the desktop shell and
-/// backend both read the same copy (Latin + Simplified Chinese subsets) from
-/// disk. Resolution order:
-/// 1. `DANMO_OFFICE_FONT_DIR` / `WORK_OFFICE_FONT_DIR` env override;
-/// 2. next to the executable (`fonts/`), macOS `../Resources/fonts`;
-/// 3. the checked-in assets in this crate (dev builds and tests).
-fn office_font_dir() -> Option<PathBuf> {
-    fn has_packs(dir: &std::path::Path) -> bool {
-        let cjk = dir.join("cjk").join("0.4.2");
-        dir.join("latin").join("0.4.2").is_dir()
-            && (cjk.join("NotoSansSC-Regular.otf.zst").is_file()
-                || cjk.join("NotoSerifSC-Regular.otf.zst").is_file())
-    }
-    for var in ["DANMO_OFFICE_FONT_DIR", "WORK_OFFICE_FONT_DIR"] {
-        if let Some(value) = std::env::var_os(var) {
-            let dir = PathBuf::from(value);
-            if has_packs(&dir) {
-                return Some(dir);
-            }
-        }
-    }
-    let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            candidates.push(exe_dir.join("fonts"));
-            candidates.push(exe_dir.join("resources").join("fonts"));
-            if let Some(parent) = exe_dir.parent() {
-                candidates.push(parent.join("Resources").join("fonts"));
-            }
-        }
-    }
-    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/fonts"));
-    candidates.into_iter().find(|dir| has_packs(dir))
-}
-
 fn register_fonts(requirements: &Value) -> Result<RegisteredFonts, String> {
-    let font_dir = office_font_dir().ok_or_else(|| {
-        "Office 字体包未找到：请随应用部署 fonts 资源目录，或设置 DANMO_OFFICE_FONT_DIR".to_owned()
-    })?;
-    let packs = BundledFonts::new(BundledFontOptions {
-        packs: vec![FontPack::Latin, FontPack::Cjk],
-        base_url: Some(font_dir),
-    })
-    .map_err(|error| error.to_string())?;
-    let source = FontSource::Provider(Arc::new(packs));
+    danmo_document_core::office_fonts::ensure_default_font_source()?;
+    let source = FontSource::default();
     let manager =
         FontManager::new(&source, FontLoading::OnDemand).map_err(|error| error.to_string())?;
     let mut store = FontStore::new();

@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use danmo_ui_core::Icon;
 
+pub mod office_fonts;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DocumentId(pub String);
 

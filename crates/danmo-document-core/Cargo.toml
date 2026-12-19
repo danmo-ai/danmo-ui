@@ -9,4 +9,5 @@ repository.workspace = true
 
 [dependencies]
 danmo-ui-core.workspace = true
+betteroffice-fonts.workspace = true
 egui.workspace = true
