@@ -98,7 +98,7 @@ impl WorkspacePane {
                 if self.floating {
                     theme.palette.elevation_ring
                 } else {
-                    theme.palette.border_subtle
+                    theme.palette.border_hairline
                 },
             ));
         }
@@ -476,6 +476,32 @@ pub(crate) fn row_background(
     hovered: bool,
     theme: &Theme,
 ) {
+    row_background_impl(ui, id, rect, selected, hovered, false, theme);
+}
+
+/// Neutral navigation selection: the reference uses a pressed row wash and
+/// reserves accent colour for actual activity, not merely the current row.
+pub(crate) fn neutral_row_background(
+    ui: &Ui,
+    id: egui::Id,
+    rect: egui::Rect,
+    selected: bool,
+    hovered: bool,
+    theme: &Theme,
+) {
+    row_background_impl(ui, id, rect, selected, hovered, true, theme);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn row_background_impl(
+    ui: &Ui,
+    id: egui::Id,
+    rect: egui::Rect,
+    selected: bool,
+    hovered: bool,
+    neutral: bool,
+    theme: &Theme,
+) {
     let radius = CornerRadius::same(theme.radius.button);
     let hover_t = crate::motion::hover(
         ui.ctx(),
@@ -501,8 +527,18 @@ pub(crate) fn row_background(
         painter.rect_filled(
             rect,
             radius,
-            crate::paint::fade(theme.palette.accent_tint, select_t),
+            crate::paint::fade(
+                if neutral {
+                    theme.palette.row_active
+                } else {
+                    theme.palette.accent_tint
+                },
+                select_t,
+            ),
         );
+        if neutral {
+            return;
+        }
         let bar = egui::Rect::from_min_size(
             egui::Pos2::new(rect.left(), rect.top() + 4.0),
             Vec2::new(2.0, rect.height() - 8.0),

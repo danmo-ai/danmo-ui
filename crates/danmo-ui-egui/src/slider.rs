@@ -65,30 +65,37 @@ impl<'a> Slider<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let enabled = self.enabled && ui.is_enabled();
+        let available_width = ui.available_width().max(1.0);
         let width = self
             .width
-            .unwrap_or_else(|| ui.available_width().min(360.0));
+            .unwrap_or(available_width)
+            .clamp(1.0, available_width);
         let value_text = format_number(*self.value, self.step);
         if self.label.is_some() || self.show_value {
-            ui.horizontal(|ui| {
-                if let Some(label) = self.label {
-                    ui.label(rich_text(
-                        &theme,
-                        TextRole::Caption,
-                        theme.palette.label_secondary,
-                        label,
-                    ));
-                }
-                if self.show_value {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Keep the label/value row on the same width as the track so the
+            // value sits at the slider's end instead of the parent's far edge.
+            ui.scope(|ui| {
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    if let Some(label) = self.label {
                         ui.label(rich_text(
                             &theme,
-                            TextRole::MonoSmall,
-                            theme.palette.label_tertiary,
-                            value_text.clone(),
+                            TextRole::Caption,
+                            theme.palette.label_secondary,
+                            label,
                         ));
-                    });
-                }
+                    }
+                    if self.show_value {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(rich_text(
+                                &theme,
+                                TextRole::MonoSmall,
+                                theme.palette.label_tertiary,
+                                value_text.clone(),
+                            ));
+                        });
+                    }
+                });
             });
             ui.add_space(2.0);
         }

@@ -79,25 +79,29 @@ fn pill_and_section_tabs_support_arrow_keys() {
 
 #[test]
 fn segmented_supports_arrow_keys() {
-    let selected = Rc::new(RefCell::new(0usize));
-    let state = selected.clone();
-    let mut harness = Harness::builder()
-        .with_step_dt(1.0 / 60.0)
-        .build_ui(move |ui| {
-            install(ui.ctx());
-            let options = [(0usize, "日"), (1, "周"), (2, "月")];
-            let mut current = state.borrow_mut();
-            Segmented::new("kbd-segmented", &mut *current, &options).show(ui);
-        });
-    harness.run_steps(2);
-    harness.get_by_label("日").click();
-    harness.step();
-    harness.key_press(Key::ArrowRight);
-    harness.run_steps(2);
-    assert_eq!(*selected.borrow(), 1);
-    harness.key_press(Key::End);
-    harness.run_steps(2);
-    assert_eq!(*selected.borrow(), 2);
+    for quiet in [false, true] {
+        let selected = Rc::new(RefCell::new(0usize));
+        let state = selected.clone();
+        let mut harness = Harness::builder()
+            .with_step_dt(1.0 / 60.0)
+            .build_ui(move |ui| {
+                install(ui.ctx());
+                let options = [(0usize, "日"), (1, "周"), (2, "月")];
+                let mut current = state.borrow_mut();
+                Segmented::new("kbd-segmented", &mut *current, &options)
+                    .quiet(quiet)
+                    .show(ui);
+            });
+        harness.run_steps(2);
+        harness.get_by_label("日").click();
+        harness.step();
+        harness.key_press(Key::ArrowRight);
+        harness.run_steps(2);
+        assert_eq!(*selected.borrow(), 1);
+        harness.key_press(Key::End);
+        harness.run_steps(2);
+        assert_eq!(*selected.borrow(), 2);
+    }
 }
 
 #[test]

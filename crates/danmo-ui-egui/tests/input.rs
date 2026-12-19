@@ -39,6 +39,29 @@ fn clear_button_empties_the_field_and_keeps_focus() {
 }
 
 #[test]
+fn quiet_search_input_keeps_clear_behavior_and_accessible_name() {
+    let value = Rc::new(RefCell::new("weather".to_owned()));
+    let handle = value.clone();
+    let mut installed = false;
+    let mut harness = Harness::builder().build_ui(move |ui| {
+        if !installed {
+            danmo_ui_egui::install(ui.ctx());
+            installed = true;
+        }
+        TextInput::new(&mut handle.borrow_mut())
+            .accessible_name("搜索会话")
+            .quiet(true)
+            .show(ui);
+    });
+    harness.run();
+
+    assert!(harness.query_by_label("搜索会话").is_some());
+    harness.get_by_label("清除").click();
+    harness.run();
+    assert_eq!(*value.borrow(), "");
+}
+
+#[test]
 fn clear_button_is_hidden_for_empty_values() {
     let (mut harness, _value) = input_harness("");
     harness.run();

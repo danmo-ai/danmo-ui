@@ -56,6 +56,8 @@ pub struct MarkdownOptions {
     pub streaming: bool,
     /// Let labels participate in egui's cross-label text selection.
     pub selectable: bool,
+    /// Narrow-panel typography: 13/20 prose and one step smaller headings.
+    pub compact: bool,
 }
 
 impl Default for MarkdownOptions {
@@ -65,6 +67,7 @@ impl Default for MarkdownOptions {
             line_height: None,
             streaming: false,
             selectable: true,
+            compact: false,
         }
     }
 }
@@ -215,6 +218,12 @@ impl MarkdownView {
     /// Enable cross-label text selection (default on).
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.options.selectable = selectable;
+        self
+    }
+
+    /// Use denser prose and heading metrics in narrow side panels.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.options.compact = compact;
         self
     }
 
@@ -1147,18 +1156,31 @@ impl RenderState {
     }
 
     fn render_heading(&mut self, ui: &mut Ui, level: HeadingLevel, spans: Vec<Span>) {
-        let size = match level {
-            HeadingLevel::H1 => 24.0,
-            HeadingLevel::H2 => 20.0,
-            HeadingLevel::H3 => 17.0,
-            HeadingLevel::H4 => 15.0,
-            HeadingLevel::H5 | HeadingLevel::H6 => 14.0,
+        let size = match (self.options.compact, level) {
+            (true, HeadingLevel::H1) => 20.0,
+            (true, HeadingLevel::H2) => 17.0,
+            (true, HeadingLevel::H3) => 15.0,
+            (true, HeadingLevel::H4) => 14.0,
+            (true, HeadingLevel::H5 | HeadingLevel::H6) => 13.0,
+            (false, HeadingLevel::H1) => 24.0,
+            (false, HeadingLevel::H2) => 20.0,
+            (false, HeadingLevel::H3) => 17.0,
+            (false, HeadingLevel::H4) => 15.0,
+            (false, HeadingLevel::H5 | HeadingLevel::H6) => 14.0,
         };
-        let top = match level {
-            HeadingLevel::H1 => 26.0,
-            HeadingLevel::H2 => 22.0,
-            HeadingLevel::H3 => 18.0,
-            _ => 14.0,
+        let top = if self.heading_index == 0 {
+            0.0
+        } else {
+            match (self.options.compact, level) {
+                (true, HeadingLevel::H1) => 18.0,
+                (true, HeadingLevel::H2) => 16.0,
+                (true, HeadingLevel::H3) => 12.0,
+                (true, _) => 10.0,
+                (false, HeadingLevel::H1) => 26.0,
+                (false, HeadingLevel::H2) => 22.0,
+                (false, HeadingLevel::H3) => 18.0,
+                (false, _) => 14.0,
+            }
         };
         ui.add_space(top);
         let (job, links, hits, current) = self.layout_job(
@@ -1172,9 +1194,6 @@ impl RenderState {
         if current && self.scroll_to_match {
             ui.scroll_to_rect(response.rect, Some(Align::Center));
             self.scroll_to_match = false;
-        }
-        if self.heading_index == 0 {
-            // first heading needs no extra top margin
         }
         if self.scroll_to == Some(self.heading_index) {
             ui.scroll_to_rect(response.rect, Some(Align::TOP));
@@ -1674,12 +1693,20 @@ impl RenderState {
         let mut contains_current = false;
         let mut links = Vec::new();
         let mut char_offset = 0usize;
-        let block_size = size_override.unwrap_or(theme.text_style(role).size);
+        let block_size = size_override.unwrap_or_else(|| {
+            let size = theme.text_style(role).size;
+            if self.options.compact && matches!(role, TextRole::Prose) {
+                (size - 1.0).max(12.0)
+            } else {
+                size
+            }
+        });
         let line_height = self.options.line_height.unwrap_or_else(|| {
             if matches!(role, TextRole::Title) {
-                // Headings keep a 1.3 ratio so a 24 px H1 does not collide with
-                // the paragraph below it.
+                // Headings keep their line box clear of the paragraph below.
                 (block_size * 1.3).max(theme.typography.prose.line_height)
+            } else if self.options.compact && matches!(role, TextRole::Prose) {
+                20.0
             } else {
                 theme.typography.prose.line_height
             }
@@ -1696,7 +1723,7 @@ impl RenderState {
                 }
             }
             char_offset += span_chars;
-            let base_size = size_override.unwrap_or(theme.text_style(role).size);
+            let base_size = block_size;
             let font = if span.style.code {
                 FontId::monospace(base_size * 0.92)
             } else if span.style.bold {
