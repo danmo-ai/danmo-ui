@@ -1201,7 +1201,7 @@ const MARKDOWN_SOURCE: &str = r##"# danmo-work UI 层重构
 
 ## 背景与边界
 
-- 保留 Go 控制面、Turn Log、工具系统与渠道
+- 保留现有控制面、Turn Log、工具系统与渠道
 - 新建 Native UI 层，复用同一套 Token
 - 文档组件分别实现，不构建万能文档模型
 - 同时迁移 UI 与 Agent Loop 会显著增加定位成本
