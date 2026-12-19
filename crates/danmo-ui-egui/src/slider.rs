@@ -66,16 +66,34 @@ impl<'a> Slider<'a> {
         let theme = theme(ui.ctx());
         let enabled = self.enabled && ui.is_enabled();
         let available_width = ui.available_width().max(1.0);
-        let width = self
+        let requested_width = self
             .width
             .unwrap_or(available_width)
             .clamp(1.0, available_width);
         let value_text = format_number(*self.value, self.step);
-        if self.label.is_some() || self.show_value {
-            // Keep the label/value row on the same width as the track so the
-            // value sits at the slider's end instead of the parent's far edge.
+        // Without a caption the value is an inline suffix on the track row, as
+        // on the Web form, so a slider lines up with adjacent inputs instead of
+        // pushing its track down by an extra value row.
+        let inline_value = self.show_value && self.label.is_none();
+        let value_font = theme.font_id(TextRole::MonoSmall);
+        let value_width = if inline_value {
+            ui.painter()
+                .layout_no_wrap(
+                    value_text.clone(),
+                    value_font.clone(),
+                    theme.palette.label_tertiary,
+                )
+                .size()
+                .x
+                .max(36.0)
+        } else {
+            0.0
+        };
+        let value_gap = if inline_value { 10.0 } else { 0.0 };
+        let width = (requested_width - value_width - value_gap).max(1.0);
+        if !inline_value && (self.label.is_some() || self.show_value) {
             ui.scope(|ui| {
-                ui.set_width(width);
+                ui.set_width(requested_width);
                 ui.horizontal(|ui| {
                     if let Some(label) = self.label {
                         ui.label(rich_text(
@@ -100,8 +118,25 @@ impl<'a> Slider<'a> {
             ui.add_space(2.0);
         }
 
-        let (rect, mut response) =
-            ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click_and_drag());
+        let row_height = 28.0;
+        let (rect, mut response, value_rect) = if inline_value {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = value_gap;
+                let (rect, response) =
+                    ui.allocate_exact_size(Vec2::new(width, row_height), Sense::click_and_drag());
+                let value_rect = ui
+                    .allocate_exact_size(Vec2::new(value_width, row_height), Sense::hover())
+                    .0;
+                (rect, response, Some(value_rect))
+            })
+            .inner
+        } else {
+            let (rect, response) = ui.allocate_exact_size(
+                Vec2::new(requested_width, row_height),
+                Sense::click_and_drag(),
+            );
+            (rect, response, None)
+        };
         let knob_radius = 7.0;
         let track = egui::Rect::from_center_size(
             rect.center(),
@@ -118,6 +153,15 @@ impl<'a> Slider<'a> {
                 theme.palette.fill_secondary
             },
         );
+        if let Some(value_rect) = value_rect {
+            painter.text(
+                egui::Pos2::new(value_rect.right(), value_rect.center().y),
+                egui::Align2::RIGHT_CENTER,
+                &value_text,
+                value_font,
+                theme.palette.label_tertiary,
+            );
+        }
 
         let mut value = *self.value;
         let mut changed = false;
