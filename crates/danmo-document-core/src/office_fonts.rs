@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use betteroffice_fonts::{
-    BundledFontOptions, BundledFonts, FontPack, FontSource, set_default_font_source,
+    set_default_font_source, BundledFontOptions, BundledFonts, FontPack, FontSource,
 };
 
 /// Environment overrides for the shared font-pack directory.

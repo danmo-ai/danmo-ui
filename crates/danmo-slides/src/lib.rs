@@ -226,8 +226,7 @@ fn build_slides(snapshot: &betteroffice_pptx::DeckSnapshot) -> Vec<Slide> {
 
 impl Presentation {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, SlidesError> {
-        danmo_document_core::office_fonts::ensure_default_font_source()
-            .map_err(SlidesError)?;
+        danmo_document_core::office_fonts::ensure_default_font_source().map_err(SlidesError)?;
         let engine = Deck::open(&bytes).map_err(|error| SlidesError(error.to_string()))?;
         let snapshot = engine
             .snapshot()

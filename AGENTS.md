@@ -58,6 +58,12 @@ cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
 - Public widgets need accessible names and kittest coverage.
 - CJK text is first-class: keep the system font fallback and 2-column width
   handling intact.
+- `vendor/egui-0.38.0` is a patched copy of crates.io egui 0.38.0 (word-selection
+  CharIndex underflow fix), wired via `[patch.crates-io]` here and in
+  danmo-work/native/Cargo.toml. Before bumping egui read
+  `vendor/egui-0.38.0/PATCH.md`: replay the 4 `DANMO-PATCH` spots on the new
+  version, or drop vendor + patch sections once upstream ships the fix. Do not
+  reformat or otherwise edit the vendored crate.
 
 ## Conventions
 

@@ -470,8 +470,7 @@ pub struct Workbook {
 
 impl Workbook {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, SheetError> {
-        danmo_document_core::office_fonts::ensure_default_font_source()
-            .map_err(SheetError)?;
+        danmo_document_core::office_fonts::ensure_default_font_source().map_err(SheetError)?;
         let engine =
             betteroffice_xlsx::Workbook::open_recalculated(&bytes, CalculationOptions::default())
                 .map_err(|error| SheetError(error.to_string()))?;

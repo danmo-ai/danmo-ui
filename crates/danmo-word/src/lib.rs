@@ -1398,46 +1398,29 @@ impl WordDocument {
         italic: Option<bool>,
         alignment: Option<&'static str>,
     ) -> Result<(), WordError> {
-        {
-            let model = self.text.model_mut();
-            let mut seen = 0usize;
-            for block in &mut model.body.content {
-                let betteroffice_docx::BlockContent::Paragraph(paragraph) = block else {
-                    continue;
-                };
-                if seen < index {
-                    seen += 1;
-                    continue;
-                }
-                let paragraph = std::sync::Arc::make_mut(paragraph);
-                if let Some(alignment) = alignment {
-                    paragraph
-                        .formatting
-                        .get_or_insert_with(Default::default)
-                        .alignment = Some(alignment.to_owned());
-                }
-                for content in &mut paragraph.content {
-                    if let betteroffice_docx::ParagraphContent::Inline(node) = content {
-                        let betteroffice_docx::InlineNode::Run(run) = node else {
-                            continue;
-                        };
-                        let formatting = run.formatting.get_or_insert_with(Default::default);
-                        if let Some(bold) = bold {
-                            formatting.bold = Some(bold);
-                        }
-                        if let Some(italic) = italic {
-                            formatting.italic = Some(italic);
-                        }
+        self.mutate_paragraph(index, move |paragraph| {
+            if let Some(alignment) = alignment {
+                paragraph
+                    .formatting
+                    .get_or_insert_with(Default::default)
+                    .alignment = Some(alignment.to_owned());
+            }
+            for content in &mut paragraph.content {
+                if let betteroffice_docx::ParagraphContent::Inline(node) = content {
+                    let betteroffice_docx::InlineNode::Run(run) = node else {
+                        continue;
+                    };
+                    let formatting = run.formatting.get_or_insert_with(Default::default);
+                    if let Some(bold) = bold {
+                        formatting.bold = Some(bold);
+                    }
+                    if let Some(italic) = italic {
+                        formatting.italic = Some(italic);
                     }
                 }
-                break;
             }
-        }
-        let bytes = self
-            .text
-            .save()
-            .map_err(|error| WordError(error.to_string()))?;
-        self.reload(bytes)
+            Ok(())
+        })
     }
 
     fn mutate_paragraph(
@@ -1447,22 +1430,9 @@ impl WordDocument {
     ) -> Result<(), WordError> {
         {
             let model = self.text.model_mut();
-            let mut seen = 0usize;
-            let mut found = None;
-            for block in &mut model.body.content {
-                let betteroffice_docx::BlockContent::Paragraph(paragraph) = block else {
-                    continue;
-                };
-                if seen == index {
-                    found = Some(paragraph);
-                    break;
-                }
-                seen += 1;
-            }
-            let Some(paragraph) = found else {
+            let Some(paragraph) = paragraph_mut_at(&mut model.body.content, index) else {
                 return Err(WordError("段落不存在".to_owned()));
             };
-            let paragraph = std::sync::Arc::make_mut(paragraph);
             mutate(paragraph)?;
         }
         let bytes = self
@@ -3560,34 +3530,14 @@ impl WordDocument {
 
     /// Set a paragraph's style (`Normal`, `Title`, `Heading1` …).
     pub fn set_paragraph_style(&mut self, index: usize, style: &str) -> Result<(), WordError> {
-        {
-            let model = self.text.model_mut();
-            let mut seen = 0usize;
-            let mut found = None;
-            for block in &mut model.body.content {
-                let betteroffice_docx::BlockContent::Paragraph(paragraph) = block else {
-                    continue;
-                };
-                if seen == index {
-                    found = Some(paragraph);
-                    break;
-                }
-                seen += 1;
-            }
-            let Some(paragraph) = found else {
-                return Err(WordError("段落不存在".to_owned()));
-            };
-            let paragraph = std::sync::Arc::make_mut(paragraph);
+        let style = style.to_owned();
+        self.mutate_paragraph(index, move |paragraph| {
             paragraph
                 .formatting
                 .get_or_insert_with(Default::default)
-                .style_id = Some(style.to_owned());
-        }
-        let bytes = self
-            .text
-            .save()
-            .map_err(|error| WordError(error.to_string()))?;
-        self.reload(bytes)
+                .style_id = Some(style);
+            Ok(())
+        })
     }
 
     /// Insert a paragraph before or after `index`.
@@ -3597,41 +3547,74 @@ impl WordDocument {
         before: bool,
         text: &str,
     ) -> Result<(), WordError> {
-        {
+        self.insert_paragraph_with_style(index, before, text, None)
+            .map(|_| ())
+    }
+
+    /// Insert a paragraph before or after `index` and return the new
+    /// paragraph's index in `paragraph_entries` order. `index` uses the
+    /// same space as `paragraph_entries` / `set_paragraph_text` (table-cell
+    /// and content-control paragraphs included); the new block-level paragraph
+    /// lands before/after the top-level block containing `index`.
+    /// `index == paragraph count` with `before == false` appends at the end.
+    pub fn insert_paragraph_with_style(
+        &mut self,
+        index: usize,
+        before: bool,
+        text: &str,
+        style: Option<&str>,
+    ) -> Result<usize, WordError> {
+        let new_index = {
             let model = self.text.model_mut();
-            let mut seen = 0usize;
-            let mut at = None;
-            for (position, block) in model.body.content.iter().enumerate() {
-                if matches!(block, betteroffice_docx::BlockContent::Paragraph(_)) {
-                    if seen == index {
-                        at = Some(position);
+            let total = collected_paragraph_count(&model.body.content);
+            if index > total || (index == total && before) {
+                return Err(WordError("段落不存在".to_owned()));
+            }
+            let (position, new_index) = if index == total {
+                (model.body.content.len(), total)
+            } else {
+                let mut seen = 0usize;
+                let mut found = None;
+                for (position, block) in model.body.content.iter().enumerate() {
+                    let count = collected_paragraph_count(std::slice::from_ref(block));
+                    if index < seen + count {
+                        found = Some((position, seen, count));
                         break;
                     }
-                    seen += 1;
+                    seen += count;
                 }
-            }
-            let Some(position) = at else {
-                return Err(WordError("段落不存在".to_owned()));
+                let (position, seen, count) =
+                    found.ok_or_else(|| WordError("段落不存在".to_owned()))?;
+                if before {
+                    (position, seen)
+                } else {
+                    (position + 1, seen + count)
+                }
             };
-            let paragraph: betteroffice_docx::Paragraph =
-                serde_json::from_value(serde_json::json!({
-                    "type": "paragraph",
-                    "content": [{
-                        "type": "run",
-                        "content": [{ "type": "text", "text": text }]
-                    }]
-                }))
+            let mut paragraph_json = serde_json::json!({
+                "type": "paragraph",
+                "content": [{
+                    "type": "run",
+                    "content": [{ "type": "text", "text": text }]
+                }]
+            });
+            if let Some(style) = style.map(str::trim).filter(|style| !style.is_empty()) {
+                paragraph_json["formatting"] = serde_json::json!({ "styleId": style });
+            }
+            let paragraph: betteroffice_docx::Paragraph = serde_json::from_value(paragraph_json)
                 .map_err(|error| WordError(error.to_string()))?;
             model.body.content.insert(
-                if before { position } else { position + 1 },
+                position,
                 betteroffice_docx::BlockContent::Paragraph(std::sync::Arc::new(paragraph)),
             );
-        }
+            new_index
+        };
         let bytes = self
             .text
             .save()
             .map_err(|error| WordError(error.to_string()))?;
-        self.reload(bytes)
+        self.reload(bytes)?;
+        Ok(new_index)
     }
 
     /// Insert a paragraph containing a single hyperlink before or after `index`.
@@ -5295,25 +5278,12 @@ impl WordDocument {
     pub fn delete_paragraph(&mut self, index: usize) -> Result<(), WordError> {
         {
             let model = self.text.model_mut();
-            let mut seen = 0usize;
-            let mut at = None;
-            let mut paragraphs = 0usize;
-            for (position, block) in model.body.content.iter().enumerate() {
-                if matches!(block, betteroffice_docx::BlockContent::Paragraph(_)) {
-                    paragraphs += 1;
-                    if seen == index {
-                        at = Some(position);
-                    }
-                    seen += 1;
-                }
-            }
-            if paragraphs <= 1 {
+            if collected_paragraph_count(&model.body.content) <= 1 {
                 return Err(WordError("至少保留一个段落".to_owned()));
             }
-            let Some(position) = at else {
+            if !remove_paragraph_at(&mut model.body.content, index) {
                 return Err(WordError("段落不存在".to_owned()));
-            };
-            model.body.content.remove(position);
+            }
         }
         let bytes = self
             .text
@@ -5486,6 +5456,111 @@ impl WordDocument {
     pub fn render_page(&self, page: usize, scale: f32) -> Result<(Vec<u8>, u32, u32), WordError> {
         self.engine.render(page, scale).map_err(WordError)
     }
+}
+
+/// Number of paragraphs `Document::paragraphs` collects from `blocks`:
+/// top-level paragraphs plus those nested in table cells and content controls.
+/// Word edit indexes must match this order so they address the same paragraphs
+/// the read view (`paragraph_entries`) reports.
+fn collected_paragraph_count(blocks: &[betteroffice_docx::BlockContent]) -> usize {
+    let mut count = 0;
+    for block in blocks {
+        match block {
+            betteroffice_docx::BlockContent::Paragraph(_) => count += 1,
+            betteroffice_docx::BlockContent::Table(table) => {
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        count += collected_paragraph_count(&cell.content);
+                    }
+                }
+            }
+            betteroffice_docx::BlockContent::BlockSdt(sdt) => {
+                count += collected_paragraph_count(&sdt.content);
+            }
+            betteroffice_docx::BlockContent::RawXml(_) => {}
+        }
+    }
+    count
+}
+
+/// Mutable reference to the `index`-th paragraph in `Document::paragraphs` order.
+fn paragraph_mut_at(
+    blocks: &mut [betteroffice_docx::BlockContent],
+    mut index: usize,
+) -> Option<&mut Paragraph> {
+    for block in blocks {
+        match block {
+            betteroffice_docx::BlockContent::Paragraph(paragraph) => {
+                if index == 0 {
+                    return Some(std::sync::Arc::make_mut(paragraph));
+                }
+                index -= 1;
+            }
+            betteroffice_docx::BlockContent::Table(table) => {
+                let table = std::sync::Arc::make_mut(table);
+                for row in &mut table.rows {
+                    for cell in &mut row.cells {
+                        let count = collected_paragraph_count(&cell.content);
+                        if index < count {
+                            return paragraph_mut_at(&mut cell.content, index);
+                        }
+                        index -= count;
+                    }
+                }
+            }
+            betteroffice_docx::BlockContent::BlockSdt(sdt) => {
+                let sdt = std::sync::Arc::make_mut(sdt);
+                let count = collected_paragraph_count(&sdt.content);
+                if index < count {
+                    return paragraph_mut_at(&mut sdt.content, index);
+                }
+                index -= count;
+            }
+            betteroffice_docx::BlockContent::RawXml(_) => {}
+        }
+    }
+    None
+}
+
+/// Remove the `index`-th paragraph in `Document::paragraphs` order,
+/// including paragraphs nested in table cells and content controls.
+fn remove_paragraph_at(
+    blocks: &mut Vec<betteroffice_docx::BlockContent>,
+    mut index: usize,
+) -> bool {
+    let mut position = 0;
+    while position < blocks.len() {
+        let count = collected_paragraph_count(std::slice::from_ref(&blocks[position]));
+        if index < count {
+            match &mut blocks[position] {
+                betteroffice_docx::BlockContent::Paragraph(_) => {
+                    blocks.remove(position);
+                    return true;
+                }
+                betteroffice_docx::BlockContent::Table(table) => {
+                    let table = std::sync::Arc::make_mut(table);
+                    for row in &mut table.rows {
+                        for cell in &mut row.cells {
+                            let cell_count = collected_paragraph_count(&cell.content);
+                            if index < cell_count {
+                                return remove_paragraph_at(&mut cell.content, index);
+                            }
+                            index -= cell_count;
+                        }
+                    }
+                    return false;
+                }
+                betteroffice_docx::BlockContent::BlockSdt(sdt) => {
+                    let sdt = std::sync::Arc::make_mut(sdt);
+                    return remove_paragraph_at(&mut sdt.content, index);
+                }
+                betteroffice_docx::BlockContent::RawXml(_) => return false,
+            }
+        }
+        index -= count;
+        position += 1;
+    }
+    false
 }
 
 fn build_blocks(document: &Document) -> Vec<WordBlock> {
@@ -9260,6 +9335,58 @@ mod tests {
         document.delete_paragraph(1).expect("delete");
         assert_eq!(document.text.paragraphs().len(), before);
         document.render_page(0, 0.5).expect("render after edits");
+    }
+
+    #[test]
+    fn insert_paragraph_applies_style_and_appends_at_end() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        let total = document.paragraph_entries().len();
+        let new_index = document
+            .insert_paragraph_with_style(total, false, "文末新增段落", Some("Heading2"))
+            .expect("append at end");
+        assert_eq!(new_index, total);
+        let entries = document.paragraph_entries();
+        assert_eq!(entries.len(), total + 1);
+        assert_eq!(entries[new_index].text, "文末新增段落");
+        assert_eq!(entries[new_index].style.as_deref(), Some("Heading2"));
+        assert!(document
+            .insert_paragraph_with_style(total + 2, false, "越界", None)
+            .is_err());
+        assert!(document
+            .insert_paragraph_with_style(total + 1, true, "越界", None)
+            .is_err());
+    }
+
+    #[test]
+    fn word_edit_indexes_match_paragraph_entries_across_tables() {
+        let mut document = WordDocument::from_bytes(SAMPLE.to_vec()).expect("parse docx");
+        document.insert_table(0, false, 1, 2).expect("insert table");
+        let entries = document.paragraph_entries();
+        let cell_index = (0..entries.len())
+            .find(|&index| document.table_cell_of_paragraph(index).is_some())
+            .expect("table cell paragraph");
+        document
+            .set_paragraph_style(cell_index, "QuoteBlock")
+            .expect("style cell paragraph");
+        assert_eq!(
+            document.paragraph_entries()[cell_index].style.as_deref(),
+            Some("QuoteBlock")
+        );
+        let new_index = document
+            .insert_paragraph_with_style(cell_index, false, "表后新段", None)
+            .expect("insert after table paragraph");
+        let entries = document.paragraph_entries();
+        assert_eq!(entries[new_index].text, "表后新段");
+        assert!(document.table_cell_of_paragraph(new_index).is_none());
+        document
+            .delete_paragraph(new_index)
+            .expect("delete inserted");
+        assert_eq!(document.paragraph_entries().len(), entries.len() - 1);
+        let tables_before = document.table_count();
+        document
+            .delete_paragraph(cell_index)
+            .expect("delete cell paragraph");
+        assert_eq!(document.table_count(), tables_before);
     }
 
     #[test]
