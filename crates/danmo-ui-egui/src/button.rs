@@ -4,7 +4,7 @@ use egui::{
     Color32, CornerRadius, CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
 
-use danmo_ui_core::{spec, Icon, Keybinding, TestId, Theme};
+use danmo_ui_core::{Icon, Keybinding, TestId, Theme, spec};
 
 use crate::{motion, paint, theme};
 
@@ -272,7 +272,7 @@ impl<'a> Button<'a> {
                 theme.motion.control,
             )
         } else {
-            1.0
+            f32::from(self.selected)
         };
         let radius = CornerRadius::same(radius);
         paint_surface(
@@ -493,7 +493,7 @@ impl<'a> IconButton<'a> {
                 theme.motion.control,
             )
         } else {
-            1.0
+            f32::from(self.selected)
         };
         let radius = CornerRadius::same(radius);
         paint_surface(
@@ -648,7 +648,9 @@ fn paint_surface(
     let palette = &theme.palette;
     let dim_fill = |color: Color32| if enabled { color } else { paint::dim(color) };
     if base.shadow && enabled {
-        paint::near_shadow(painter, rect, radius, theme);
+        // Keep the hit box fixed while the surface settles under pressure.
+        let depth = (0.8 + 0.2 * hover_t) * (1.0 - press_t);
+        paint::near_shadow_color(painter, rect, radius, paint::fade(palette.shadow, depth));
     }
     painter.rect_filled(rect, radius, dim_fill(base.fill));
     if selected_t > 0.0 && matches!(variant, ButtonVariant::Secondary | ButtonVariant::Ghost) {
@@ -687,7 +689,12 @@ fn paint_surface(
         );
     }
     if base.lit_top && enabled {
-        paint::lit_top(painter, rect, radius, palette.elevation_lit);
+        paint::lit_top(
+            painter,
+            rect,
+            radius,
+            paint::fade(palette.elevation_lit, 1.0 - press_t),
+        );
     }
 }
 

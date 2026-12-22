@@ -17,12 +17,21 @@ pub(crate) fn fade(color: Color32, t: f32) -> Color32 {
 
 /// Paint a near drop shadow (`--v2-elevation-*| near`) beneath a control.
 pub(crate) fn near_shadow(painter: &Painter, rect: Rect, radius: CornerRadius, theme: &Theme) {
+    near_shadow_color(painter, rect, radius, theme.palette.shadow);
+}
+
+pub(crate) fn near_shadow_color(
+    painter: &Painter,
+    rect: Rect,
+    radius: CornerRadius,
+    color: Color32,
+) {
     painter.add(
         Shadow {
             offset: [0, 1],
             blur: 2,
             spread: 0,
-            color: theme.palette.shadow,
+            color,
         }
         .as_shape(rect, radius),
     );
@@ -37,7 +46,14 @@ pub(crate) fn lit_top(painter: &Painter, rect: Rect, radius: CornerRadius, color
         egui::pos2(rect.left(), rect.top()),
         egui::pos2(rect.right(), rect.top() + 0.5),
     );
-    painter.rect_filled(lit, radius, color);
+    painter
+        .with_clip_rect(lit.expand2(egui::vec2(0.0, 1.0)))
+        .rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(0.5, color),
+            egui::StrokeKind::Inside,
+        );
 }
 
 /// Paint a subtle inner top highlight band from `top` fading out over `extent`,
