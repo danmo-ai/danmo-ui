@@ -49,6 +49,8 @@ pub struct Workbench {
     inspector_drawer: bool,
     inspector_docked: bool,
     search_open: bool,
+    /// Width of the toolbar's trailing actions from the previous frame.
+    toolbar_trailing_w: f32,
     toc_open: bool,
     source_mode: bool,
     search: String,
@@ -184,6 +186,7 @@ impl Workbench {
             inspector_drawer: false,
             inspector_docked: true,
             search_open: false,
+            toolbar_trailing_w: 360.0,
             toc_open: true,
             source_mode: false,
             search: String::new(),
@@ -528,7 +531,9 @@ impl Workbench {
                             item
                         })
                         .collect();
-                    let tabs_width = (ui.available_width() - 470.0).max(240.0);
+                    let reserve = self.toolbar_trailing_w.max(96.0);
+                    let tabs_width =
+                        (ui.available_width() - reserve - 8.0).clamp(96.0, ui.available_width());
                     let strip = ScrollArea::horizontal()
                         .id_salt("wb-tabs-scroll")
                         .max_width(tabs_width)
@@ -547,7 +552,7 @@ impl Workbench {
                         fade_right_edge(ui, strip.inner_rect, palette.bg_page);
                     }
 
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let trailing = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if matches!(self.doc().surface, SurfaceKind::Markdown) {
                             let label = if self.source_mode { "预览" } else { "源码" };
                             if Button::new(label)
@@ -755,6 +760,11 @@ impl Workbench {
                             self.toc_open = !self.toc_open;
                         }
                     });
+                    let measured = trailing.response.rect.width();
+                    if (measured - self.toolbar_trailing_w).abs() > 1.0 {
+                        ctx.request_repaint();
+                    }
+                    self.toolbar_trailing_w = measured;
                 });
             });
 

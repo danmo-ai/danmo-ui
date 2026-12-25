@@ -35,6 +35,18 @@ fn harness_for(section: usize) -> Harness<'static, ()> {
         })
 }
 
+/// Shortcut glyphs differ by OS. Goldens store one platform-neutral form.
+fn normalize_shortcuts(text: &str) -> String {
+    text.replace("Ctrl+Shift+", "Mod+Shift+")
+        .replace("Ctrl+Alt+", "Mod+Alt+")
+        .replace("Ctrl+", "Mod+")
+        .replace("⌘⇧", "Mod+Shift+")
+        .replace("⌘⌥", "Mod+Alt+")
+        .replace('⌘', "Mod+")
+        .replace('⌥', "Alt+")
+        .replace('⇧', "Shift+")
+}
+
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
@@ -53,8 +65,8 @@ fn escape(text: &str) -> String {
 
 fn walk(node: &egui_kittest::Node<'_>, out: &mut String) {
     let node_ref = node.accesskit_node();
-    let label = node_ref.label().unwrap_or_default();
-    let value = node_ref.value().unwrap_or_default();
+    let label = normalize_shortcuts(&node_ref.label().unwrap_or_default());
+    let value = normalize_shortcuts(&node_ref.value().unwrap_or_default());
     if !label.is_empty() || !value.is_empty() {
         out.push_str(&format!(
             "{{\"role\":\"{:?}\",\"label\":\"{}\",\"value\":\"{}\",\"selected\":{}}}\n",

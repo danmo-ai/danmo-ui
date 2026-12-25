@@ -88,3 +88,25 @@ fn clicking_outline_item_jumps_to_page() {
     assert_eq!(harness.state().current_page(), 1);
     assert_eq!(harness.state().sidebar_tab(), PdfSidebarTab::Outline);
 }
+
+#[test]
+fn compact_pane_opens_search_from_the_icon() {
+    let mut installed = false;
+    let view = PdfView::from_bytes(include_bytes!("../../../assets/samples/sample.pdf").to_vec())
+        .expect("pdf");
+    let mut harness = Harness::builder().with_size([640.0, 700.0]).build_ui_state(
+        move |ui, view: &mut PdfView| {
+            if !installed {
+                danmo_ui_egui::install(ui.ctx());
+                installed = true;
+            }
+            view.show(ui);
+        },
+        view,
+    );
+    harness.run_steps(4);
+    assert!(harness.query_by_label("搜索 PDF 文本").is_none());
+    harness.get_by_label("搜索 PDF").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("搜索 PDF 文本").is_some());
+}
