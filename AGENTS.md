@@ -67,6 +67,9 @@ cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
 
 ## Conventions
 
+- Layout composition (hierarchy, grouping, pane width, narrow-window
+  fallback) follows `.cursor/skills/apple-hig-layout/SKILL.md`. Metrics still
+  come from `docs/design-system.md` and `danmo_ui_core::spec`.
 - Keep files under ~800 lines where practical; split widget modules.
 - Porting a component: update its row in `docs/design-system.md`, use `spec`
   metrics, and check `THIRD_PARTY_NOTICES.md` for attribution.
