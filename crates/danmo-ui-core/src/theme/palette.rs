@@ -316,6 +316,20 @@ mod tests {
     }
 
     #[test]
+    fn system_blue_uses_apple_surfaces() {
+        let light = Theme::named("system-blue", ThemeMode::Light).palette;
+        let dark = Theme::named("system-blue", ThemeMode::Dark).palette;
+        assert_eq!(light.bg_page, Color32::from_rgb(0xff, 0xff, 0xff));
+        assert_eq!(light.bg_base, Color32::from_rgb(0xf2, 0xf2, 0xf7));
+        assert_eq!(light.bg_elevated, Color32::from_rgb(0xe5, 0xe5, 0xea));
+        assert_eq!(light.accent, Color32::from_rgb(0x00, 0x7a, 0xff));
+        assert_eq!(dark.bg_page, Color32::from_rgb(0x1c, 0x1c, 0x1e));
+        assert_eq!(dark.bg_base, Color32::from_rgb(0x2c, 0x2c, 0x2e));
+        assert_eq!(dark.bg_elevated, Color32::from_rgb(0x3a, 0x3a, 0x3c));
+        assert_eq!(dark.accent, Color32::from_rgb(0x0a, 0x84, 0xff));
+    }
+
+    #[test]
     fn default_theme_matches_rune() {
         let dark = Theme::named(tokens::DEFAULT_THEME_ID, ThemeMode::Dark).palette;
         let light = Theme::named(tokens::DEFAULT_THEME_ID, ThemeMode::Light).palette;

@@ -77,6 +77,7 @@ const RENAMES: &[(&str, &str, &str)] = &[
     ("vscode", "neutral-blue", "中性蓝"),
     ("witchhazel", "lilac-mist", "紫雾"),
     ("zenburn", "warm-grey-teal", "暖灰青"),
+    ("system-blue", "system-blue", "系统蓝"),
 ];
 
 fn renamed(source_id: &str) -> Option<(&'static str, &'static str)> {
@@ -287,7 +288,8 @@ mod tests {
         assert_eq!(list.first().map(|info| info.id), Some(DEFAULT_THEME_ID));
         assert_eq!(list.first().map(|info| info.name), Some("石墨蓝"));
         assert_eq!(list.first().map(|info| info.source_id), Some("oc-2"));
-        assert_eq!(list.len(), 47);
+        assert_eq!(list.len(), 48);
+        assert!(find("system-blue").is_some());
     }
 
     #[test]
