@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 布局设计技能：从 Apple HIG Layout 蒸馏桌面构图规则，写入 `.cursor/skills/apple-hig-layout/SKILL.md`，并在设计规范与 `AGENTS.md` 中指向该技能；令牌与控件度量仍以现有设计规范为准
 - UI / Office 视觉与交互精修：统一 Word / Sheet / Slides Ribbon 的分组尺寸、可读组名、语义图标、禁用 / 选中态与横向滚动，窄窗口不再裁掉末尾操作；画廊改用对齐的响应式卡片栅格并补齐主题预览键盘操作，工作台搜索复用共享 TextInput、检查器能力状态改为紧凑换行布局；按钮选中态、Dialog 退场与 Toast 堆叠过渡统一遵循 Reduce Motion，并新增交互回归测试与深色 / 浅色 / 窄窗口预览
 - 收口：完成 UI / Surface 层高价值能力清点与文档收口；剩余事项均为 BetterOffice 引擎后续能力或 PDF / IME / WebView 真实环境回归，不再作为继续扩展 UI 功能的前置条件
 - Sheet 区分大小写查找替换：新增 `Workbook::search_text_case`、`replace_in_cell_case`、`replace_all_case` 与 `SheetView::search_case_sensitive` / `set_search_case_sensitive`，查找条新增「区分大小写」开关（选中态高亮），切换后刷新命中并定位，当前 / 全部替换同步按大小写设置执行；新增模型与视图单测及功能区 kittest
