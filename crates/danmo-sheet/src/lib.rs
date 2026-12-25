@@ -2288,7 +2288,7 @@ impl SheetView {
         let sheet_count = self.workbook.sheet_count();
         self.meta.dirty = self.workbook.is_dirty();
         egui::Frame::new()
-            .fill(theme.palette.bg_base)
+            .fill(egui::Color32::TRANSPARENT)
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {

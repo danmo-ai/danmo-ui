@@ -23,9 +23,8 @@ const DIVIDER_GAP: f32 = 6.0;
 /// instead of clipping trailing groups, the ribbon scrolls horizontally and
 /// shows the standard floating scrollbar when needed.
 pub fn ribbon_bar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let theme = theme(ui.ctx());
     egui::Frame::new()
-        .fill(theme.palette.bg_base)
+        .fill(egui::Color32::TRANSPARENT)
         .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
             egui::ScrollArea::horizontal()

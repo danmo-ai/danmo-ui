@@ -95,6 +95,8 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 浮动表面（菜单/选择器）：`bg_base` + 1px `elevation_ring` + `shadow_far`（0 8 16）。
 - 模态（Dialog）：`bg_base` + 12 圆角 + `shadow_far`（0 16 32）。
 - 卡片/面板：`bg_base` 或 `bg_elevated` + `border_subtle`；只有浮起时才加 elevation。
+- 主工作区外壳用通栏：侧栏 `bg_elevated`，内容 `bg_page`，列之间一条 `border_hairline`。不要给每列再套圆角卡片。
+- 文档工具栏和 Ribbon 不另铺底色，图标直接放在所在面板上；栏下用 `border_hairline` 分开内容。Ghost 选中只改图标和文字颜色，不铺 `accent_tint` 色块。
 - 暗色模式在表面顶部画 0.5px `elevation_lit`，不额外加描边。
 
 ### 3.6 动效

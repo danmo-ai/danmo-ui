@@ -653,7 +653,9 @@ fn paint_surface(
         paint::near_shadow_color(painter, rect, radius, paint::fade(palette.shadow, depth));
     }
     painter.rect_filled(rect, radius, dim_fill(base.fill));
-    if selected_t > 0.0 && matches!(variant, ButtonVariant::Secondary | ButtonVariant::Ghost) {
+    // Ghost selection is the accent ink. A tinted block on a toolbar reads as
+    // a separate chip; secondary buttons keep the accent wash.
+    if selected_t > 0.0 && matches!(variant, ButtonVariant::Secondary) {
         painter.rect_filled(
             rect,
             radius,
