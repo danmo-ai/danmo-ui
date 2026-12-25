@@ -20,7 +20,7 @@ use danmo_document_core::{
     DocumentCapabilities, DocumentKind, DocumentMeta, DocumentView, EngineSnapshot, SavePolicy,
 };
 use danmo_ui_core::{Icon, TextRole};
-use danmo_ui_egui::{theme, ControlSize, IconButton, Segmented, TextInput};
+use danmo_ui_egui::{theme, ControlSize, Drawer, IconButton, Segmented, TextInput};
 
 mod links;
 mod outline;
@@ -268,11 +268,14 @@ pub struct PdfView {
     textures: HashMap<(usize, u32, u8), TextureHandle>,
     thumbnails: HashMap<usize, TextureHandle>,
     search: String,
+    search_open: bool,
+    search_focus: bool,
     page_hits: Vec<usize>,
     hit_pages: Vec<usize>,
     page_matches: Vec<Vec<std::ops::Range<usize>>>,
     hit_index: usize,
     show_thumbnails: bool,
+    sidebar_drawer: bool,
     sidebar_tab: PdfSidebarTab,
     scroll_to_page: Option<usize>,
     selection: Option<PdfSelection>,
@@ -312,11 +315,14 @@ impl PdfView {
             textures: HashMap::new(),
             thumbnails: HashMap::new(),
             search: String::new(),
+            search_open: false,
+            search_focus: false,
             page_hits: vec![0; page_count],
             hit_pages: Vec::new(),
             page_matches: vec![Vec::new(); page_count],
             hit_index: 0,
             show_thumbnails: true,
+            sidebar_drawer: false,
             sidebar_tab: PdfSidebarTab::Thumbnails,
             scroll_to_page: None,
             selection: None,
@@ -678,6 +684,12 @@ impl PdfView {
         }
         let mut page_input = std::mem::take(&mut self.page_input);
         let mut jump_to: Option<usize> = None;
+        let compact = ui.available_width() < danmo_ui_core::spec::layout::COMPACT;
+        let sidebar_open = if compact {
+            self.sidebar_drawer
+        } else {
+            self.show_thumbnails
+        };
         ui.horizontal_wrapped(|ui| {
             if IconButton::new(Icon::ChevronLeft, "上一页")
                 .enabled(self.current_page > 0)
@@ -711,27 +723,31 @@ impl PdfView {
                 self.scroll_to_page(self.current_page + 1);
             }
             if IconButton::new(Icon::PanelRight, "缩略图")
-                .selected(self.show_thumbnails && self.sidebar_tab == PdfSidebarTab::Thumbnails)
+                .selected(sidebar_open && self.sidebar_tab == PdfSidebarTab::Thumbnails)
                 .show(ui)
                 .clicked()
             {
-                if self.show_thumbnails && self.sidebar_tab == PdfSidebarTab::Thumbnails {
+                if sidebar_open && self.sidebar_tab == PdfSidebarTab::Thumbnails {
                     self.show_thumbnails = false;
+                    self.sidebar_drawer = false;
                 } else {
                     self.show_thumbnails = true;
+                    self.sidebar_drawer = compact;
                     self.sidebar_tab = PdfSidebarTab::Thumbnails;
                 }
             }
             if !self.document.outline().is_empty()
                 && IconButton::new(Icon::List, "文档大纲")
-                    .selected(self.show_thumbnails && self.sidebar_tab == PdfSidebarTab::Outline)
+                    .selected(sidebar_open && self.sidebar_tab == PdfSidebarTab::Outline)
                     .show(ui)
                     .clicked()
             {
-                if self.show_thumbnails && self.sidebar_tab == PdfSidebarTab::Outline {
+                if sidebar_open && self.sidebar_tab == PdfSidebarTab::Outline {
                     self.show_thumbnails = false;
+                    self.sidebar_drawer = false;
                 } else {
                     self.show_thumbnails = true;
+                    self.sidebar_drawer = compact;
                     self.sidebar_tab = PdfSidebarTab::Outline;
                 }
             }
@@ -815,15 +831,41 @@ impl PdfView {
                         self.prev_hit();
                     }
                 }
-                let mut query = self.search.clone();
-                let response = TextInput::new(&mut query)
-                    .placeholder("搜索 PDF 文本…")
-                    .accessible_name("搜索 PDF 文本")
-                    .icon(Icon::Search)
-                    .width(150.0)
-                    .show(ui);
-                if response.changed() {
-                    self.set_search(query);
+                let search_visible = !compact || self.search_open || !self.search.is_empty();
+                if compact
+                    && IconButton::new(Icon::Search, "搜索 PDF")
+                        .selected(search_visible)
+                        .show(ui)
+                        .clicked()
+                {
+                    if search_visible {
+                        self.search_open = false;
+                        self.search_focus = false;
+                        self.set_search("");
+                    } else {
+                        self.search_open = true;
+                        self.search_focus = true;
+                    }
+                }
+                if search_visible {
+                    let mut query = self.search.clone();
+                    let response = TextInput::new(&mut query)
+                        .placeholder("搜索 PDF 文本…")
+                        .accessible_name("搜索 PDF 文本")
+                        .icon(Icon::Search)
+                        .width(if compact {
+                            188.0_f32.min(ui.available_width().max(160.0))
+                        } else {
+                            150.0_f32.min(ui.available_width().max(96.0))
+                        })
+                        .show(ui);
+                    if self.search_focus {
+                        response.request_focus();
+                        self.search_focus = false;
+                    }
+                    if response.changed() {
+                        self.set_search(query);
+                    }
                 }
             });
         });
@@ -854,8 +896,9 @@ impl PdfView {
         );
 
         let available = ui.available_size();
+        let compact = available.x < danmo_ui_core::spec::layout::COMPACT;
         ui.horizontal_top(|ui| {
-            if self.show_thumbnails {
+            if self.show_thumbnails && !compact {
                 ui.allocate_ui_with_layout(
                     egui::Vec2::new(126.0, available.y),
                     egui::Layout::top_down(egui::Align::Min),
@@ -869,6 +912,20 @@ impl PdfView {
                 |ui| self.pages(ui),
             );
         });
+        if compact {
+            let mut open = self.sidebar_drawer;
+            let title = match self.sidebar_tab {
+                PdfSidebarTab::Thumbnails => "缩略图",
+                PdfSidebarTab::Outline => "大纲",
+            };
+            Drawer::left("danmo-pdf-sidebar", &mut open)
+                .title(title)
+                .width(240.0)
+                .show(ui.ctx(), |ui| self.thumbnails(ui));
+            self.sidebar_drawer = open;
+        } else {
+            self.sidebar_drawer = false;
+        }
     }
 
     fn outline_list(&mut self, ui: &mut egui::Ui) {

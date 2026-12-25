@@ -42,7 +42,15 @@ pub struct Workbench {
     palette: CommandPaletteState,
     commands: CommandRegistry,
     toasts: ToastHost,
+    files_open: bool,
+    files_drawer: bool,
+    files_docked: bool,
     inspector_open: bool,
+    inspector_drawer: bool,
+    inspector_docked: bool,
+    search_open: bool,
+    /// Width of the toolbar's trailing actions from the previous frame.
+    toolbar_trailing_w: f32,
     toc_open: bool,
     source_mode: bool,
     search: String,
@@ -171,7 +179,14 @@ impl Workbench {
             palette: CommandPaletteState::new(),
             commands: CommandRegistry::new(),
             toasts: ToastHost::new(),
+            files_open: true,
+            files_drawer: false,
+            files_docked: true,
             inspector_open: true,
+            inspector_drawer: false,
+            inspector_docked: true,
+            search_open: false,
+            toolbar_trailing_w: 360.0,
             toc_open: true,
             source_mode: false,
             search: String::new(),
@@ -217,6 +232,7 @@ impl Workbench {
             )
             .register(Command::new("view.source", "切换 Markdown 源码 / 预览").category("视图"))
             .register(Command::new("view.inspector", "切换检查器").category("视图"))
+            .register(Command::new("view.files", "切换文件栏").category("视图"))
             .register(Command::new("theme.toggle", "切换深色 / 浅色主题").category("外观"))
             .register(Command::new("doc.export", "另存副本").category("文件"))
             .register(Command::new("search.focus", "在文档中搜索").category("查找"));
@@ -258,11 +274,32 @@ impl Workbench {
         self.theme_id
     }
 
-    fn toggle_inspector(&mut self) {
-        self.inspector_open = !self.inspector_open;
+    fn toggle_inspector(&mut self, docked: bool) {
+        if docked {
+            self.inspector_open = !self.inspector_open;
+            self.inspector_drawer = false;
+        } else if self.inspector_drawer {
+            self.inspector_drawer = false;
+        } else {
+            self.inspector_drawer = true;
+            self.inspector_open = true;
+        }
+    }
+
+    fn toggle_files(&mut self, docked: bool) {
+        if docked {
+            self.files_open = !self.files_open;
+            self.files_drawer = false;
+        } else if self.files_drawer {
+            self.files_drawer = false;
+        } else {
+            self.files_drawer = true;
+            self.files_open = true;
+        }
     }
 
     pub fn open_doc(&mut self, index: usize) {
+        self.files_drawer = false;
         self.active = index.min(self.docs.len() - 1);
         self.search.clear();
         self.markdown.set_search("");
@@ -284,7 +321,14 @@ impl Workbench {
             "doc.legacy" => self.open_doc(7),
             "view.toc" => self.toc_open = !self.toc_open,
             "view.source" => self.source_mode = !self.source_mode,
-            "view.inspector" => self.toggle_inspector(),
+            "view.inspector" => {
+                let docked = self.inspector_docked;
+                self.toggle_inspector(docked);
+            }
+            "view.files" => {
+                let docked = self.files_docked;
+                self.toggle_files(docked);
+            }
             "theme.toggle" => self.set_mode(ctx, self.mode.toggled()),
             id if id.starts_with("theme.") => self.set_theme(ctx, &id["theme.".len()..]),
             "search.focus" => self.search_focus = true,
@@ -362,6 +406,15 @@ impl Workbench {
 
         let theme = Theme::named(self.theme_id, self.mode);
         let palette = theme.palette;
+        let window_w = root.available_rect_before_wrap().width();
+        let compact = danmo_ui::core::spec::layout::COMPACT;
+        let can_dock_files = window_w >= 250.0 + compact;
+        let dock_files = self.files_open && can_dock_files;
+        let files_used = if dock_files { 250.0 } else { 0.0 };
+        let can_dock_inspector = window_w - files_used >= 300.0 + compact;
+        let dock_inspector = self.inspector_open && can_dock_inspector;
+        self.files_docked = can_dock_files;
+        self.inspector_docked = can_dock_inspector;
 
         egui::Panel::top("wb-top")
             .exact_size(52.0)
@@ -428,11 +481,19 @@ impl Workbench {
                             });
                         ui.add_space(4.0);
                         if IconButton::new(Icon::PanelRight, "切换检查器")
-                            .selected(self.inspector_open)
+                            .selected(dock_inspector || self.inspector_drawer)
                             .show(ui)
                             .clicked()
                         {
-                            self.toggle_inspector();
+                            self.toggle_inspector(can_dock_inspector);
+                        }
+                        ui.add_space(4.0);
+                        if IconButton::new(Icon::Sidebar, "切换文件栏")
+                            .selected(dock_files || self.files_drawer)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.toggle_files(can_dock_files);
                         }
                     });
                 });
@@ -446,6 +507,7 @@ impl Workbench {
                     .inner_margin(Margin::symmetric(10, 0)),
             )
             .show(root, |ui| {
+                let toolbar_w = ui.available_width();
                 ui.horizontal_centered(|ui| {
                     let items: Vec<TabItem> = self
                         .docs
@@ -468,7 +530,9 @@ impl Workbench {
                             item
                         })
                         .collect();
-                    let tabs_width = (ui.available_width() - 470.0).max(240.0);
+                    let reserve = self.toolbar_trailing_w.max(96.0);
+                    let tabs_width =
+                        (ui.available_width() - reserve - 8.0).clamp(96.0, ui.available_width());
                     let strip = ScrollArea::horizontal()
                         .id_salt("wb-tabs-scroll")
                         .max_width(tabs_width)
@@ -484,10 +548,11 @@ impl Workbench {
                     // A tab that does not fit is cut at the search field; fade
                     // its edge into the bar instead of leaving a hard slice.
                     if strip.content_size.x > strip.inner_rect.width() + 0.5 {
-                        fade_right_edge(ui, strip.inner_rect, palette.bg_page);
+                        let visible = strip.inner_rect.intersect(ui.clip_rect());
+                        fade_right_edge(ui, visible, palette.bg_page);
                     }
 
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let trailing = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if matches!(self.doc().surface, SurfaceKind::Markdown) {
                             let label = if self.source_mode { "预览" } else { "源码" };
                             if Button::new(label)
@@ -519,13 +584,27 @@ impl Workbench {
                             self.doc().surface,
                             SurfaceKind::Markdown | SurfaceKind::Code | SurfaceKind::Diff
                         );
-                        if searchable {
+                        let compact_search = toolbar_w < danmo_ui::core::spec::layout::COMPACT;
+                        if searchable
+                            && compact_search
+                            && !self.search_open
+                            && self.search.is_empty()
+                        {
+                            if IconButton::new(Icon::Search, "搜索文档")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.search_open = true;
+                                self.search_focus = true;
+                            }
+                        } else if searchable {
                             let response = TextInput::new(&mut self.search)
                                 .icon(Icon::Search)
                                 .placeholder("搜索文档…")
                                 .accessible_name("搜索文档")
                                 .id_salt("wb-search")
-                                .width(196.0)
+                                .width(196.0_f32.min(ui.available_width().max(120.0)))
                                 .show(ui);
                             if response.changed() {
                                 self.sync_search();
@@ -681,64 +760,27 @@ impl Workbench {
                             self.toc_open = !self.toc_open;
                         }
                     });
+                    let measured = trailing.response.rect.width();
+                    if (measured - self.toolbar_trailing_w).abs() > 1.0 {
+                        ctx.request_repaint();
+                    }
+                    self.toolbar_trailing_w = measured;
                 });
             });
 
-        egui::Panel::left("wb-files")
-            .exact_size(250.0)
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(palette.bg_base)
-                    .inner_margin(Margin::symmetric(10, 12)),
-            )
-            .show(root, |ui| {
-                ui.label(
-                    RichText::new("工作区")
-                        .font(theme.font_id(TextRole::Caption))
-                        .color(palette.label_tertiary),
-                );
-                ui.add_space(6.0);
-                let items = tree_items();
-                let mut selected = Some(self.doc().id.to_owned());
-                if let Some(clicked) = self.tree.show(ui, &items, &mut selected) {
-                    if let Some(index) = self.docs.iter().position(|doc| doc.id == clicked) {
-                        self.open_doc(index);
-                    }
-                }
-                ui.add_space(12.0);
-                Divider::tight().show(ui);
-                ui.label(
-                    RichText::new("最近")
-                        .font(theme.font_id(TextRole::Caption))
-                        .color(palette.label_tertiary),
-                );
-                ui.add_space(4.0);
-                for index in 0..self.docs.len() {
-                    let (title, kind, icon) = {
-                        let doc = &self.docs[index];
-                        (doc.title, doc.kind, doc.icon)
-                    };
-                    if ListRow::new(title)
-                        .icon(icon)
-                        .trailing(kind)
-                        .selected(index == self.active)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.open_doc(index);
-                    }
-                }
+        if dock_files {
+            egui::Panel::left("wb-files")
+                .exact_size(250.0)
+                .resizable(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(palette.bg_base)
+                        .inner_margin(Margin::symmetric(10, 12)),
+                )
+                .show(root, |ui| self.files_pane(ui));
+        }
 
-                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                    ui.add_space(8.0);
-                    Notice::info("编辑需显式保存")
-                        .body("Office 编辑走引擎会话，不自动覆盖原文件；由宿主写回。")
-                        .show(ui);
-                });
-            });
-
-        if self.inspector_open {
+        if dock_inspector {
             egui::Panel::right("wb-inspector")
                 .exact_size(300.0)
                 .resizable(false)
@@ -774,7 +816,8 @@ impl Workbench {
                             ui.horizontal_top(|ui| {
                                 ui.add_space(30.0);
                                 ui.vertical(|ui| {
-                                    ui.set_max_width(760.0_f32.min(ui.available_width() - 30.0));
+                                    let reading = theme.spacing.reading_width;
+                                    ui.set_max_width(reading.min(ui.available_width() - 30.0));
                                     if self.source_mode {
                                         self.markdown.show_source(ui);
                                     } else {
@@ -859,7 +902,75 @@ impl Workbench {
                 });
             });
 
+        if !dock_files {
+            // Keep calling the drawer after it closes so its exit animation
+            // finishes and the next toggle can open it again.
+            let mut open = self.files_drawer;
+            Drawer::left("wb-files-drawer", &mut open)
+                .title("文件")
+                .show(ctx, |ui| self.files_pane(ui));
+            self.files_drawer = open;
+        } else {
+            self.files_drawer = false;
+        }
+        if !dock_inspector {
+            let mut open = self.inspector_drawer;
+            Drawer::right("wb-inspector-drawer", &mut open)
+                .title("检查器")
+                .show(ctx, |ui| self.inspector(ui));
+            self.inspector_drawer = open;
+        } else {
+            self.inspector_drawer = false;
+        }
+
         self.toasts.show(ctx);
+    }
+
+    fn files_pane(&mut self, ui: &mut egui::Ui) {
+        let theme = Theme::named(self.theme_id, self.mode);
+        ui.label(
+            RichText::new("工作区")
+                .font(theme.font_id(TextRole::Caption))
+                .color(theme.palette.label_tertiary),
+        );
+        ui.add_space(6.0);
+        let items = tree_items();
+        let mut selected = Some(self.doc().id.to_owned());
+        if let Some(clicked) = self.tree.show(ui, &items, &mut selected) {
+            if let Some(index) = self.docs.iter().position(|doc| doc.id == clicked) {
+                self.open_doc(index);
+            }
+        }
+        ui.add_space(12.0);
+        Divider::tight().show(ui);
+        ui.label(
+            RichText::new("最近")
+                .font(theme.font_id(TextRole::Caption))
+                .color(theme.palette.label_tertiary),
+        );
+        ui.add_space(4.0);
+        for index in 0..self.docs.len() {
+            let (title, kind, icon) = {
+                let doc = &self.docs[index];
+                (doc.title, doc.kind, doc.icon)
+            };
+            if ListRow::new(title)
+                .icon(icon)
+                .trailing(kind)
+                .selected(index == self.active)
+                .show(ui)
+                .clicked()
+            {
+                self.open_doc(index);
+            }
+        }
+
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            ui.add_space(8.0);
+            Notice::info("编辑需显式保存")
+                .body("Office 编辑走引擎会话，不自动覆盖原文件；由宿主写回。")
+                .show(ui);
+        });
     }
 }
 
@@ -1124,7 +1235,8 @@ impl Workbench {
         ui.horizontal_top(|ui| {
             ui.add_space(28.0);
             ui.vertical(|ui| {
-                ui.set_max_width(760.0_f32.min(ui.available_width() - 28.0));
+                let reading = theme.spacing.reading_width;
+                ui.set_max_width(reading.min(ui.available_width() - 28.0));
                 Notice::danger("无法安全读取旧 Univer IR")
                     .body("该文件不在本阶段迁移范围内。原文件保持不变，并生成明确报告；不会为读取遗留格式重新引入 Univer 运行时。")
                     .show(ui);

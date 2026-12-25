@@ -119,7 +119,9 @@ impl<'a> Dialog<'a> {
             if !*open {
                 ui.disable();
             }
-            ui.set_width(self.width.unwrap_or_else(|| self.size.width()));
+            let requested = self.width.unwrap_or_else(|| self.size.width());
+            let max_width = (ctx.content_rect().width() - 32.0).max(240.0);
+            ui.set_width(requested.min(max_width));
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(self.title)

@@ -334,8 +334,16 @@ impl MarkdownView {
             .process_input(ui.ctx(), self.options.selectable);
         let selection_view = self.selection.view();
         let theme = ui.danmo_theme();
-        let width = self.options.max_width.unwrap_or(ui.available_width());
-        let width = width.min(ui.available_width());
+        let reading = theme.spacing.reading_width;
+        let width = self
+            .options
+            .max_width
+            .unwrap_or(reading)
+            .min(ui.available_width());
+        let mut render_options = self.options;
+        if !render_options.compact && ui.available_width() < danmo_ui_core::spec::layout::COMPACT {
+            render_options.compact = true;
+        }
 
         let source = if self.options.streaming {
             prepare_streaming(&self.source)
@@ -347,7 +355,7 @@ impl MarkdownView {
         let mut state = RenderState::new(
             theme,
             self.search.clone(),
-            self.options,
+            render_options,
             self.toc.clone(),
             self.scroll_to_heading.take(),
             width,

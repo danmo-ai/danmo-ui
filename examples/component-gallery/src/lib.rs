@@ -11,6 +11,8 @@ pub struct Gallery {
     theme_id: &'static str,
     mode: ThemeMode,
     section: usize,
+    nav_open: bool,
+    nav_drawer: bool,
     palette: CommandPaletteState,
     commands: CommandRegistry,
     toasts: ToastHost,
@@ -62,6 +64,8 @@ impl Gallery {
             theme_id: DEFAULT_THEME_ID,
             mode: ThemeMode::Dark,
             section: 0,
+            nav_open: true,
+            nav_drawer: false,
             palette: CommandPaletteState::new(),
             commands: CommandRegistry::new(),
             toasts: ToastHost::new(),
@@ -269,70 +273,93 @@ impl Gallery {
                         if IconButton::new(icon, label).show(ui).clicked() {
                             self.set_mode(ctx, self.mode.toggled());
                         }
+                        ui.add_space(4.0);
+                        if IconButton::new(Icon::Sidebar, "切换导航")
+                            .selected(self.nav_open || self.nav_drawer)
+                            .show(ui)
+                            .clicked()
+                        {
+                            let docked = ctx.content_rect().width()
+                                >= 216.0 + danmo_ui::core::spec::layout::COMPACT;
+                            if docked {
+                                self.nav_open = !self.nav_open;
+                                self.nav_drawer = false;
+                            } else if self.nav_drawer {
+                                self.nav_drawer = false;
+                                self.nav_open = false;
+                            } else {
+                                self.nav_drawer = true;
+                                self.nav_open = true;
+                            }
+                        }
                     });
                 });
             });
 
-        egui::Panel::left("gallery-nav")
-            .exact_size(216.0)
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(theme.palette.bg_base)
-                    .inner_margin(Margin::symmetric(10, 14)),
-            )
-            .show(root, |ui| {
-                ui.label(
-                    RichText::new("组件")
-                        .size(12.0)
-                        .color(theme.palette.label_tertiary),
-                );
-                ui.add_space(8.0);
-                let sections: [(&str, Icon); 10] = [
-                    ("概览", Icon::Sparkles),
-                    ("设计令牌", Icon::Palette),
-                    ("按钮", Icon::Command),
-                    ("输入", Icon::Keyboard),
-                    ("导航", Icon::List),
-                    ("数据展示", Icon::Grid),
-                    ("布局", Icon::PanelRight),
-                    ("Shell 组件", Icon::Sliders),
-                    ("浮层", Icon::Alert),
-                    ("应用外壳", Icon::Sidebar),
-                ];
-                for (index, (label, icon)) in sections.iter().enumerate() {
-                    if ListRow::new(label)
-                        .icon(*icon)
-                        .selected(self.section == index)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.section = index;
-                    }
-                }
-
-                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                    ui.add_space(6.0);
-                    let options: Vec<(&'static str, &'static str)> = all_themes()
-                        .iter()
-                        .map(|info| (info.id, info.name))
-                        .collect();
-                    let mut current = self.theme_id;
-                    if Select::new("theme-preset", &mut current, &options)
-                        .width(ui.available_width())
-                        .show(ui)
-                        .changed()
-                    {
-                        self.set_theme(ctx, current);
-                    }
-                    ui.add_space(8.0);
+        let dock_nav = self.nav_open
+            && ctx.content_rect().width() >= 216.0 + danmo_ui::core::spec::layout::COMPACT;
+        if dock_nav {
+            egui::Panel::left("gallery-nav")
+                .exact_size(216.0)
+                .resizable(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme.palette.bg_base)
+                        .inner_margin(Margin::symmetric(10, 14)),
+                )
+                .show(root, |ui| {
                     ui.label(
-                        RichText::new("Native · egui 0.38 · wgpu")
-                            .size(11.5)
-                            .color(theme.palette.label_quaternary),
+                        RichText::new("组件")
+                            .size(12.0)
+                            .color(theme.palette.label_tertiary),
                     );
+                    ui.add_space(8.0);
+                    let sections: [(&str, Icon); 10] = [
+                        ("概览", Icon::Sparkles),
+                        ("设计令牌", Icon::Palette),
+                        ("按钮", Icon::Command),
+                        ("输入", Icon::Keyboard),
+                        ("导航", Icon::List),
+                        ("数据展示", Icon::Grid),
+                        ("布局", Icon::PanelRight),
+                        ("Shell 组件", Icon::Sliders),
+                        ("浮层", Icon::Alert),
+                        ("应用外壳", Icon::Sidebar),
+                    ];
+                    for (index, (label, icon)) in sections.iter().enumerate() {
+                        if ListRow::new(label)
+                            .icon(*icon)
+                            .selected(self.section == index)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.section = index;
+                        }
+                    }
+
+                    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                        ui.add_space(6.0);
+                        let options: Vec<(&'static str, &'static str)> = all_themes()
+                            .iter()
+                            .map(|info| (info.id, info.name))
+                            .collect();
+                        let mut current = self.theme_id;
+                        if Select::new("theme-preset", &mut current, &options)
+                            .width(ui.available_width())
+                            .show(ui)
+                            .changed()
+                        {
+                            self.set_theme(ctx, current);
+                        }
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("Native · egui 0.38 · wgpu")
+                                .size(11.5)
+                                .color(theme.palette.label_quaternary),
+                        );
+                    });
                 });
-            });
+        }
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme.palette.bg_page))
@@ -351,6 +378,40 @@ impl Gallery {
                         });
                     });
             });
+
+        if !dock_nav {
+            let mut open = self.nav_drawer;
+            Drawer::left("gallery-nav-drawer", &mut open)
+                .title("组件")
+                .show(ctx, |ui| {
+                    let sections: [(&str, Icon); 10] = [
+                        ("概览", Icon::Sparkles),
+                        ("设计令牌", Icon::Palette),
+                        ("按钮", Icon::Command),
+                        ("输入", Icon::Keyboard),
+                        ("导航", Icon::List),
+                        ("数据展示", Icon::Grid),
+                        ("布局", Icon::PanelRight),
+                        ("Shell 组件", Icon::Sliders),
+                        ("浮层", Icon::Alert),
+                        ("应用外壳", Icon::Sidebar),
+                    ];
+                    for (index, (label, icon)) in sections.iter().enumerate() {
+                        if ListRow::new(label)
+                            .icon(*icon)
+                            .selected(self.section == index)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.section = index;
+                            self.nav_drawer = false;
+                        }
+                    }
+                });
+            self.nav_drawer = open;
+        } else {
+            self.nav_drawer = false;
+        }
 
         self.show_drawers(ctx);
         self.toasts.show(ctx);

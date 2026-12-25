@@ -117,6 +117,20 @@ pub mod control {
     pub const FOCUS_OFFSET: f32 = 2.5;
 }
 
+/// Layout breakpoints. Decisions use the pane's available width, not the window title.
+pub mod layout {
+    /// Below this width a pane is a single column: side panes collapse or become drawers.
+    pub const COMPACT: f32 = 768.0;
+    /// Main column plus a collapsible auxiliary column.
+    pub const SM: f32 = 768.0;
+    /// Regular two- or three-column layout.
+    pub const MD: f32 = 992.0;
+    /// Wide layout. Prose still stays within the reading measure.
+    pub const LG: f32 = 1200.0;
+    /// Extra-wide layout. Content stays centred or width-capped.
+    pub const XL: f32 = 1920.0;
+}
+
 /// A control size's `(height, horizontal padding, corner radius)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlScale {

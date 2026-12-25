@@ -2237,7 +2237,7 @@ impl SlidesView {
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 7))
             .show(ui, |ui| {
-                let compact = ui.available_width() < 640.0;
+                let compact = ui.available_width() < danmo_ui_core::spec::layout::COMPACT;
                 ui.horizontal(|ui| {
                     if IconButton::new(Icon::ChevronLeft, "上一页")
                         .enabled(self.current > 0)

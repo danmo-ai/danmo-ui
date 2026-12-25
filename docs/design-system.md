@@ -222,7 +222,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - PDF / Word / Sheet / Slides：只读优先；页面 chrome、缩放、工具栏沿用同一套控件尺寸与字体。
 - Word / Sheet / Slides 编辑工具栏统一使用 `ribbon_bar` / `ribbon_group`：28px 操作行 + 2px 间距 + 16px 组名行，组名 11/530 tertiary；Frame 横向 8、纵向 4，组间 1px hairline + 左右各 6 间距。直接动作、开关和菜单触发器都是 28×28 或标准 28 高控件。
 - Ribbon 保持 BetterOffice 的分组语义；不可用操作必须真正禁用，已打开的编辑面板或已启用的格式使用选中态。宽度不足时整条 Ribbon 横向滚动并显示标准浮动滚动条，不裁掉末尾分组，也不另造一套溢出菜单。
-- Office 顶部 Chrome 使用同一套响应式降级：窄宽度隐藏次要统计，搜索由图标展开，批注 / 备注 / 复制等文字动作保留同名图标按钮，避免控件互相覆盖。
+- Office 顶部 Chrome 使用同一套响应式降级：面板窄于 768 时隐藏次要统计，搜索由图标展开，批注 / 备注 / 复制等文字动作保留同名图标按钮，避免控件互相覆盖。
 - 文档表面不感知产品会话；编辑写回通过 host 的 `SavePolicy`。
 - WebView：地址栏使用共享 TextInput，站点图标（HTTPS/HTTP/本地）在输入框内，提示朝上；导航/停止/复制/外部打开属于通用 chrome。注入脚本失败显示 Notice；`annotate.js` 的聚光灯 / 高亮过渡尊重 `prefers-reduced-motion`。
 - 元素批注：选择模式在页面内画暗底 + 聚光灯 + 元素标签 + 顶部提示条；选中后页面保持压暗并高亮，IPC 回传 selector/文本/位置。面板内的批注卡片（元素徽标 + 快捷意图 + 多行输入 + 快捷键）与批注列表（序号、备注、悬停即时页面高亮、删除）属于通用 chrome；「填入输入框」交回 host，不感知产品会话。

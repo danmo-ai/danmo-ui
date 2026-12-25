@@ -12,7 +12,7 @@ fn word_search_counts_and_navigates_hits() {
     let mut installed = false;
     let view = WordView::from_bytes(SAMPLE.to_vec()).expect("word");
     let mut harness = Harness::builder()
-        .with_size([1080.0, 700.0])
+        .with_size([1280.0, 700.0])
         .build_ui_state(
             move |ui, view: &mut WordView| {
                 if !installed {

@@ -3027,7 +3027,7 @@ impl SheetView {
                         .placeholder("查找单元格…")
                         .accessible_name("查找单元格")
                         .icon(Icon::Search)
-                        .width(200.0)
+                        .width(200.0_f32.min(ui.available_width().max(120.0)))
                         .show(ui);
                     if self.search_focus {
                         response.request_focus();

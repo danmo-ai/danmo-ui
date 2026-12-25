@@ -6053,7 +6053,7 @@ impl WordView {
             .fill(theme.palette.bg_base)
             .inner_margin(egui::Margin::symmetric(10, 7))
             .show(ui, |ui| {
-                let compact = ui.available_width() < 640.0;
+                let compact = ui.available_width() < danmo_ui_core::spec::layout::COMPACT;
                 ui.horizontal(|ui| {
                     if IconButton::new(Icon::Minus, "缩小").show(ui).clicked() {
                         self.zoom = (self.zoom - 0.1).max(0.6);
@@ -6260,17 +6260,24 @@ impl WordView {
         }
         let total_width = ui.available_width();
         let pane_height = ui.available_height();
+        let stack_review = self.review_open && total_width < danmo_ui_core::spec::layout::COMPACT;
         let review_width = 280.0_f32.min((total_width * 0.36).max(200.0));
-        let pages_width = if self.review_open {
+        let pages_width = if self.review_open && !stack_review {
             (total_width - review_width - 12.0).max(220.0)
         } else {
             total_width
         };
-        let page_width = (760.0 * self.zoom).min((pages_width - 32.0).max(200.0));
+        let pages_height = if stack_review {
+            (pane_height * 0.58).max(180.0)
+        } else {
+            pane_height
+        };
+        let page_width =
+            (theme.spacing.reading_width * self.zoom).min((pages_width - 32.0).max(200.0));
         let mut awaiting_render = false;
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(
-                Vec2::new(pages_width, pane_height),
+                Vec2::new(pages_width, pages_height),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ScrollArea::vertical()
@@ -6357,7 +6364,7 @@ impl WordView {
                         });
                 },
             );
-            if self.review_open {
+            if self.review_open && !stack_review {
                 ui.add_space(8.0);
                 ui.allocate_ui_with_layout(
                     Vec2::new(review_width, pane_height),
@@ -6366,6 +6373,10 @@ impl WordView {
                 );
             }
         });
+        if stack_review {
+            ui.add_space(8.0);
+            self.show_review(ui);
+        }
 
         if self.editable() {
             self.show_editor(ui);

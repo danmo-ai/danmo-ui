@@ -7,6 +7,7 @@
 {"role":"Label","label":"","value":"v0.17.0","selected":false}
 {"role":"Button","label":"搜索命令","value":"","selected":false}
 {"role":"Button","label":"切换到浅色","value":"","selected":false}
+{"role":"Button","label":"切换导航","value":"","selected":false}
 {"role":"Label","label":"","value":"组件","selected":false}
 {"role":"TextRun","label":"","value":"组件","selected":false}
 {"role":"ListItem","label":"概览","value":"","selected":false}
@@ -79,9 +80,9 @@
 {"role":"Button","label":"更多操作","value":"","selected":false}
 {"role":"Label","label":"","value":"快捷键","selected":false}
 {"role":"TextRun","label":"","value":"快捷键","selected":false}
-{"role":"Label","label":"","value":"⌘K","selected":false}
+{"role":"Label","label":"","value":"Mod+K","selected":false}
 {"role":"Label","label":"","value":"命令面板","selected":false}
 {"role":"TextRun","label":"","value":"命令面板","selected":false}
-{"role":"Label","label":"","value":"⌘⇧P","selected":false}
+{"role":"Label","label":"","value":"Mod+Shift+P","selected":false}
 {"role":"Label","label":"","value":"快速打开文件","selected":false}
 {"role":"TextRun","label":"","value":"快速打开文件","selected":false}
