@@ -14,6 +14,7 @@ use crate::{rich_text, theme, ThemeExt};
 pub struct WorkspacePane {
     compact: bool,
     floating: bool,
+    column: bool,
     border: bool,
     fill: Option<egui::Color32>,
     inner_margin: egui::Margin,
@@ -25,6 +26,7 @@ impl WorkspacePane {
         Self {
             compact: false,
             floating: false,
+            column: false,
             border: true,
             fill: None,
             inner_margin: egui::Margin::symmetric(10, 8),
@@ -41,6 +43,16 @@ impl WorkspacePane {
     /// Elevated surface for floating composers and other overlay controls.
     pub fn floating(mut self, floating: bool) -> Self {
         self.floating = floating;
+        self
+    }
+
+    /// Full-bleed shell column. No card radius, outer gap, or boxed border.
+    pub fn column(mut self, column: bool) -> Self {
+        self.column = column;
+        if column {
+            self.border = false;
+            self.outer_margin = egui::Margin::ZERO;
+        }
         self
     }
 
@@ -75,7 +87,9 @@ impl WorkspacePane {
                 // it here would paint every panel one notch grey.
                 theme.palette.bg_page
             }))
-            .corner_radius(CornerRadius::same(if self.compact {
+            .corner_radius(CornerRadius::same(if self.column {
+                0
+            } else if self.compact {
                 theme.radius.control
             } else {
                 theme.radius.card
@@ -85,7 +99,9 @@ impl WorkspacePane {
             } else {
                 self.inner_margin
             })
-            .outer_margin(if self.compact {
+            .outer_margin(if self.column {
+                egui::Margin::ZERO
+            } else if self.compact {
                 egui::Margin::symmetric(4, 8)
             } else {
                 self.outer_margin

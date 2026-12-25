@@ -880,7 +880,7 @@ impl PdfView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let theme = theme(ui.ctx());
         egui::Frame::new()
-            .fill(theme.palette.bg_base)
+            .fill(egui::Color32::TRANSPARENT)
             .inner_margin(egui::Margin::symmetric(10, 7))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());

@@ -6050,7 +6050,7 @@ impl WordView {
         let headings = self.document.headings();
         let mut outline_jump: Option<usize> = None;
         egui::Frame::new()
-            .fill(theme.palette.bg_base)
+            .fill(egui::Color32::TRANSPARENT)
             .inner_margin(egui::Margin::symmetric(10, 7))
             .show(ui, |ui| {
                 let compact = ui.available_width() < danmo_ui_core::spec::layout::COMPACT;
