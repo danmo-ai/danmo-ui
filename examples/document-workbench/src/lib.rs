@@ -280,7 +280,6 @@ impl Workbench {
             self.inspector_drawer = false;
         } else if self.inspector_drawer {
             self.inspector_drawer = false;
-            self.inspector_open = false;
         } else {
             self.inspector_drawer = true;
             self.inspector_open = true;
@@ -293,7 +292,6 @@ impl Workbench {
             self.files_drawer = false;
         } else if self.files_drawer {
             self.files_drawer = false;
-            self.files_open = false;
         } else {
             self.files_drawer = true;
             self.files_open = true;
@@ -301,6 +299,7 @@ impl Workbench {
     }
 
     pub fn open_doc(&mut self, index: usize) {
+        self.files_drawer = false;
         self.active = index.min(self.docs.len() - 1);
         self.search.clear();
         self.markdown.set_search("");
@@ -549,7 +548,8 @@ impl Workbench {
                     // A tab that does not fit is cut at the search field; fade
                     // its edge into the bar instead of leaving a hard slice.
                     if strip.content_size.x > strip.inner_rect.width() + 0.5 {
-                        fade_right_edge(ui, strip.inner_rect, palette.bg_page);
+                        let visible = strip.inner_rect.intersect(ui.clip_rect());
+                        fade_right_edge(ui, visible, palette.bg_page);
                     }
 
                     let trailing = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -902,25 +902,25 @@ impl Workbench {
                 });
             });
 
-        if self.files_drawer && !dock_files {
-            let mut open = true;
+        if !dock_files {
+            // Keep calling the drawer after it closes so its exit animation
+            // finishes and the next toggle can open it again.
+            let mut open = self.files_drawer;
             Drawer::left("wb-files-drawer", &mut open)
                 .title("文件")
                 .show(ctx, |ui| self.files_pane(ui));
-            if !open {
-                self.files_drawer = false;
-                self.files_open = false;
-            }
+            self.files_drawer = open;
+        } else {
+            self.files_drawer = false;
         }
-        if self.inspector_drawer && !dock_inspector {
-            let mut open = true;
+        if !dock_inspector {
+            let mut open = self.inspector_drawer;
             Drawer::right("wb-inspector-drawer", &mut open)
                 .title("检查器")
                 .show(ctx, |ui| self.inspector(ui));
-            if !open {
-                self.inspector_drawer = false;
-                self.inspector_open = false;
-            }
+            self.inspector_drawer = open;
+        } else {
+            self.inspector_drawer = false;
         }
 
         self.toasts.show(ctx);

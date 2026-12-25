@@ -1129,8 +1129,8 @@ impl eframe::App for WebDemo {
                     });
             });
 
-        if self.nav_drawer && !dock_nav {
-            let mut open = true;
+        if !dock_nav {
+            let mut open = self.nav_drawer;
             Drawer::left("web-nav-drawer", &mut open)
                 .title("组件")
                 .show(&ctx, |ui| {
@@ -1145,9 +1145,9 @@ impl eframe::App for WebDemo {
                         }
                     }
                 });
-            if !open {
-                self.nav_drawer = false;
-            }
+            self.nav_drawer = open;
+        } else {
+            self.nav_drawer = false;
         }
 
         self.show_drawers(&ctx);

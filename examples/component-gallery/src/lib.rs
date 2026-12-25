@@ -379,8 +379,8 @@ impl Gallery {
                     });
             });
 
-        if self.nav_drawer && !dock_nav {
-            let mut open = true;
+        if !dock_nav {
+            let mut open = self.nav_drawer;
             Drawer::left("gallery-nav-drawer", &mut open)
                 .title("组件")
                 .show(ctx, |ui| {
@@ -408,9 +408,9 @@ impl Gallery {
                         }
                     }
                 });
-            if !open {
-                self.nav_drawer = false;
-            }
+            self.nav_drawer = open;
+        } else {
+            self.nav_drawer = false;
         }
 
         self.show_drawers(ctx);

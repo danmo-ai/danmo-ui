@@ -256,9 +256,14 @@ impl TreeState {
         } else {
             theme.palette.label_secondary
         };
-        let galley =
-            ui.painter()
-                .layout_no_wrap(item.label.clone(), theme.font_id(TextRole::Body), color);
+        let label_max = (rect.right() - 8.0 - x).max(0.0);
+        let galley = crate::list::truncate_galley(
+            ui.painter(),
+            &item.label,
+            &theme.font_id(TextRole::Body),
+            color,
+            label_max,
+        );
         let painter = painter.with_clip_rect(rect.shrink(2.0));
         painter.galley(
             egui::Pos2::new(x, rect.center().y - galley.size().y / 2.0),

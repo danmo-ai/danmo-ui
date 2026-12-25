@@ -64,6 +64,37 @@ fn search_reports_hits() {
     assert!(app.search_hits() > 0);
 }
 
+fn narrow_harness() -> Harness<'static, ()> {
+    let app: Rc<RefCell<Option<document_workbench::Workbench>>> = Rc::new(RefCell::new(None));
+    Harness::builder()
+        .with_size([720.0, 640.0])
+        .build_ui(move |ui| {
+            let mut guard = app.borrow_mut();
+            let workbench =
+                guard.get_or_insert_with(|| document_workbench::Workbench::new_headless(ui.ctx()));
+            workbench.show_ui(ui);
+        })
+}
+
+#[test]
+fn narrow_window_opens_the_file_drawer_from_the_toggle() {
+    let mut harness = narrow_harness();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("工作区").is_none());
+
+    harness.get_by_label("切换文件栏").click();
+    harness.run_steps(20);
+    assert!(harness.query_by_label("工作区").is_some());
+
+    harness.get_by_label("切换文件栏").click();
+    harness.run_steps(20);
+    assert!(harness.query_by_label("工作区").is_none());
+
+    harness.get_by_label("切换文件栏").click();
+    harness.run_steps(20);
+    assert!(harness.query_by_label("工作区").is_some());
+}
+
 #[test]
 fn inspector_can_be_hidden_and_restored() {
     let (mut harness, _app) = harness();

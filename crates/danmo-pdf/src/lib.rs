@@ -853,7 +853,11 @@ impl PdfView {
                         .placeholder("搜索 PDF 文本…")
                         .accessible_name("搜索 PDF 文本")
                         .icon(Icon::Search)
-                        .width(150.0_f32.min(ui.available_width().max(96.0)))
+                        .width(if compact {
+                            188.0_f32.min(ui.available_width().max(160.0))
+                        } else {
+                            150.0_f32.min(ui.available_width().max(96.0))
+                        })
                         .show(ui);
                     if self.search_focus {
                         response.request_focus();
@@ -908,8 +912,8 @@ impl PdfView {
                 |ui| self.pages(ui),
             );
         });
-        if compact && self.sidebar_drawer {
-            let mut open = true;
+        if compact {
+            let mut open = self.sidebar_drawer;
             let title = match self.sidebar_tab {
                 PdfSidebarTab::Thumbnails => "缩略图",
                 PdfSidebarTab::Outline => "大纲",
@@ -918,9 +922,9 @@ impl PdfView {
                 .title(title)
                 .width(240.0)
                 .show(ui.ctx(), |ui| self.thumbnails(ui));
-            if !open {
-                self.sidebar_drawer = false;
-            }
+            self.sidebar_drawer = open;
+        } else {
+            self.sidebar_drawer = false;
         }
     }
 
