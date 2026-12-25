@@ -4,7 +4,7 @@ use egui::{
     Color32, CornerRadius, CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
 
-use danmo_ui_core::{Icon, Keybinding, TestId, Theme, spec};
+use danmo_ui_core::{spec, Icon, Keybinding, TestId, Theme};
 
 use crate::{motion, paint, theme};
 

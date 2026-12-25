@@ -820,7 +820,7 @@ impl PdfView {
                     .placeholder("搜索 PDF 文本…")
                     .accessible_name("搜索 PDF 文本")
                     .icon(Icon::Search)
-                    .width(150.0)
+                    .width(150.0_f32.min(ui.available_width().max(96.0)))
                     .show(ui);
                 if response.changed() {
                     self.set_search(query);
@@ -855,7 +855,8 @@ impl PdfView {
 
         let available = ui.available_size();
         ui.horizontal_top(|ui| {
-            if self.show_thumbnails {
+            let thumbs_fit = available.x >= danmo_ui_core::spec::layout::COMPACT;
+            if self.show_thumbnails && thumbs_fit {
                 ui.allocate_ui_with_layout(
                     egui::Vec2::new(126.0, available.y),
                     egui::Layout::top_down(egui::Align::Min),

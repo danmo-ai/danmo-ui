@@ -25,7 +25,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 820.0])
-            .with_min_inner_size([900.0, 600.0])
+            .with_min_inner_size([640.0, 520.0])
             .with_title("Danmo UI · Web 演示"),
         ..Default::default()
     };
@@ -76,6 +76,8 @@ struct WebDemo {
     theme_id: &'static str,
     mode: ThemeMode,
     section: usize,
+    nav_open: bool,
+    nav_drawer: bool,
     toasts: ToastHost,
     text: String,
     number: f64,
@@ -186,6 +188,8 @@ impl WebDemo {
             theme_id,
             mode,
             section,
+            nav_open: true,
+            nav_drawer: false,
             toasts: ToastHost::new(),
             text: "danmo-work".to_owned(),
             number: 120.0,
@@ -1032,58 +1036,80 @@ impl eframe::App for WebDemo {
                                 "https://github.com/danmo-ai/danmo-ui",
                             ));
                         }
+                        if IconButton::new(Icon::Sidebar, "切换导航")
+                            .selected(self.nav_open || self.nav_drawer)
+                            .show(ui)
+                            .clicked()
+                        {
+                            let docked = ctx.content_rect().width()
+                                >= 200.0 + danmo_ui_core::spec::layout::COMPACT;
+                            if docked {
+                                self.nav_open = !self.nav_open;
+                                self.nav_drawer = false;
+                            } else if self.nav_drawer {
+                                self.nav_drawer = false;
+                                self.nav_open = false;
+                            } else {
+                                self.nav_drawer = true;
+                                self.nav_open = true;
+                            }
+                        }
                     });
                 });
             });
 
-        egui::Panel::left("web-nav")
-            .exact_size(200.0)
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(theme.palette.bg_base)
-                    .inner_margin(Margin::symmetric(10, 14)),
-            )
-            .show(root, |ui| {
-                ui.label(
-                    RichText::new("组件")
-                        .size(12.0)
-                        .color(theme.palette.label_tertiary),
-                );
-                ui.add_space(8.0);
-                let icons = [
-                    Icon::Sparkles,
-                    Icon::Palette,
-                    Icon::Command,
-                    Icon::Keyboard,
-                    Icon::Alert,
-                    Icon::List,
-                    Icon::Sidebar,
-                ];
-                for (index, ((_, label), icon)) in SECTIONS.iter().zip(icons).enumerate() {
-                    if ListRow::new(label)
-                        .icon(icon)
-                        .selected(self.section == index)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.set_section(index);
-                    }
-                }
-                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        let dock_nav = self.nav_open
+            && ctx.content_rect().width() >= 200.0 + danmo_ui_core::spec::layout::COMPACT;
+        if dock_nav {
+            egui::Panel::left("web-nav")
+                .exact_size(200.0)
+                .resizable(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme.palette.bg_base)
+                        .inner_margin(Margin::symmetric(10, 14)),
+                )
+                .show(root, |ui| {
+                    ui.label(
+                        RichText::new("组件")
+                            .size(12.0)
+                            .color(theme.palette.label_tertiary),
+                    );
                     ui.add_space(8.0);
-                    ui.label(
-                        RichText::new("WebAssembly · glow")
-                            .size(11.0)
-                            .color(theme.palette.label_quaternary),
-                    );
-                    ui.label(
-                        RichText::new("桌面仍为原生 eframe + wgpu")
-                            .size(11.0)
-                            .color(theme.palette.label_quaternary),
-                    );
+                    let icons = [
+                        Icon::Sparkles,
+                        Icon::Palette,
+                        Icon::Command,
+                        Icon::Keyboard,
+                        Icon::Alert,
+                        Icon::List,
+                        Icon::Sidebar,
+                    ];
+                    for (index, ((_, label), icon)) in SECTIONS.iter().zip(icons).enumerate() {
+                        if ListRow::new(label)
+                            .icon(icon)
+                            .selected(self.section == index)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.set_section(index);
+                        }
+                    }
+                    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("WebAssembly · glow")
+                                .size(11.0)
+                                .color(theme.palette.label_quaternary),
+                        );
+                        ui.label(
+                            RichText::new("桌面仍为原生 eframe + wgpu")
+                                .size(11.0)
+                                .color(theme.palette.label_quaternary),
+                        );
+                    });
                 });
-            });
+        }
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme.palette.bg_page))
@@ -1102,6 +1128,27 @@ impl eframe::App for WebDemo {
                         });
                     });
             });
+
+        if self.nav_drawer && !dock_nav {
+            let mut open = true;
+            Drawer::left("web-nav-drawer", &mut open)
+                .title("组件")
+                .show(&ctx, |ui| {
+                    for (index, (_, label)) in SECTIONS.iter().enumerate() {
+                        if ListRow::new(label)
+                            .selected(self.section == index)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.set_section(index);
+                            self.nav_drawer = false;
+                        }
+                    }
+                });
+            if !open {
+                self.nav_drawer = false;
+            }
+        }
 
         self.show_drawers(&ctx);
         self.show_toast(&ctx);
