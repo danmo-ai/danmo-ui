@@ -38,9 +38,9 @@ shell-egui  markdown   code-view    image      webview    office
 
 组件类型与尺寸以 [`design-system.md`](design-system.md) 和 `theme/spec.rs` 为准。视觉基准是 Rust 参考实现（MIT，见 `THIRD_PARTY_NOTICES.md`），不直接对照 Web 版；本仓库不包含上游应用代码。
 
-主题是数据：`danmo-ui-core/assets/theme.json` 是默认主题（石墨蓝），`themes.json` 提供 47 套内置主题，每套按 light / dark 覆盖自己的 token。token 可以是 `#rrggbbaa` 字面量，也可以引用 palette（`grey-1100`、`alpha-light-6`），首次读取时解析。
+主题是数据：`danmo-ui-core/assets/theme.json` 提供共享 palette 与回退 token，`themes.json` 提供内置主题。默认主题是 `system-blue`（系统蓝），亮色与暗色各一套。每套主题按 light / dark 覆盖自己的 token。token 可以是 `#rrggbbaa` 字面量，也可以引用 palette（`grey-1100`、`alpha-light-6`），首次读取时解析。
 
-内置主题按实际配色命名（id 如 `graphite-blue` / `fog-teal`，显示名如「石墨蓝」「雾灰青」），不沿用上游的产品或编辑器品牌名；上游 id 保留在 `ThemeInfo::source_id`，便于对照和更新 `themes.json`。
+内置主题按实际配色命名（id 如 `system-blue` / `graphite-blue` / `fog-teal`，显示名如「系统蓝」「石墨蓝」「雾灰青」），不沿用上游的产品或编辑器品牌名；上游 id 保留在 `ThemeInfo::source_id`，便于对照和更新 `themes.json`。
 
 `Theme::named(id, mode)` 把主题解析成 `Palette` 与圆角等度量；`all_themes()` / `theme_info(id)` 列出内置主题，`ThemeInfo::swatch(dark)` 给出五段预览色，供主题选择器使用。应用只需保存主题 id 与明暗模式，不依赖 CSS 变量。
 

@@ -288,10 +288,10 @@ impl WebDemo {
         let theme = theme(ui.ctx());
         Card::new().fill(theme.palette.bg_base).padding(24.0).show(ui, |ui| {
             ui.horizontal(|ui| {
-                Badge::new("WebAssembly").tone(Tone::Accent).show(ui);
+                Badge::new("WebAssembly").show(ui);
                 Badge::new("egui 0.38").show(ui);
                 Badge::new("glow / WebGL2").show(ui);
-                Badge::new("MIT").tone(Tone::Success).show(ui);
+                Badge::new("MIT").show(ui);
             });
             ui.add_space(14.0);
             ui.label(
@@ -971,7 +971,7 @@ impl eframe::App for WebDemo {
             .exact_size(52.0)
             .frame(
                 egui::Frame::new()
-                    .fill(theme.palette.bg_base)
+                    .fill(theme.palette.bg_elevated)
                     .inner_margin(Margin::symmetric(14, 0)),
             )
             .show(root, |ui| {
@@ -1005,10 +1005,7 @@ impl eframe::App for WebDemo {
                             .color(theme.palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("wasm32")
-                        .tone(Tone::Accent)
-                        .bordered(false)
-                        .show(ui);
+                    Badge::new("wasm32").bordered(false).show(ui);
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let mut current = self.theme_id;
@@ -1066,7 +1063,7 @@ impl eframe::App for WebDemo {
                 .resizable(false)
                 .frame(
                     egui::Frame::new()
-                        .fill(theme.palette.bg_base)
+                        .fill(theme.palette.bg_elevated)
                         .inner_margin(Margin::symmetric(10, 14)),
                 )
                 .show(root, |ui| {

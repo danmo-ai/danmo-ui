@@ -15,11 +15,11 @@ use std::sync::OnceLock;
 use egui::Color32;
 use serde_json::{Map, Value};
 
-/// The default theme's Danmo id (Desktop's `oc-2`, graphite and blue).
-pub const DEFAULT_THEME_ID: &str = "graphite-blue";
+/// The default theme's Danmo id: system blue on a neutral light/dark ladder.
+pub const DEFAULT_THEME_ID: &str = "system-blue";
 
 /// The default theme's id in the bundled files.
-const SOURCE_DEFAULT_ID: &str = "oc-2";
+const SOURCE_DEFAULT_ID: &str = "system-blue";
 
 const THEME_JSON: &str = include_str!("../../assets/theme.json");
 const THEMES_JSON: &str = include_str!("../../assets/themes.json");
@@ -286,8 +286,8 @@ mod tests {
     fn default_theme_is_first() {
         let list = all();
         assert_eq!(list.first().map(|info| info.id), Some(DEFAULT_THEME_ID));
-        assert_eq!(list.first().map(|info| info.name), Some("石墨蓝"));
-        assert_eq!(list.first().map(|info| info.source_id), Some("oc-2"));
+        assert_eq!(list.first().map(|info| info.name), Some("系统蓝"));
+        assert_eq!(list.first().map(|info| info.source_id), Some("system-blue"));
         assert_eq!(list.len(), 48);
         assert!(find("system-blue").is_some());
     }
@@ -394,7 +394,7 @@ mod tests {
         assert_eq!(parse_hex("zz"), None);
         assert_eq!(
             token(DEFAULT_THEME_ID, false, "border-border-base").map(|c| c.a()),
-            Some(0x1a)
+            Some(0x1f)
         );
     }
 }

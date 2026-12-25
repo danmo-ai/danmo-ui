@@ -575,10 +575,10 @@ fn button_base(theme: &Theme, variant: ButtonVariant, selected: bool) -> ButtonB
         },
         ButtonVariant::Secondary => ButtonBase {
             fill: p.fill_secondary,
-            stroke: Some(Stroke::new(1.0, p.elevation_ring)),
+            stroke: Some(Stroke::new(1.0, p.border_strong)),
             text: p.label_primary,
             lit_top: false,
-            shadow: true,
+            shadow: false,
         },
         ButtonVariant::Ghost => ButtonBase {
             fill: Color32::TRANSPARENT,
@@ -593,10 +593,10 @@ fn button_base(theme: &Theme, variant: ButtonVariant, selected: bool) -> ButtonB
         },
         ButtonVariant::Danger => ButtonBase {
             fill: p.fill_secondary,
-            stroke: Some(Stroke::new(1.0, p.elevation_ring)),
+            stroke: Some(Stroke::new(1.0, p.border_strong)),
             text: p.danger,
             lit_top: false,
-            shadow: true,
+            shadow: false,
         },
         ButtonVariant::Link => ButtonBase {
             fill: Color32::TRANSPARENT,

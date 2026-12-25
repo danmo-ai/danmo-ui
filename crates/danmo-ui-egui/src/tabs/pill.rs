@@ -120,12 +120,11 @@ impl<'a> PillTabs<'a> {
                 egui::Pos2::new(thumb_x, rect.top() + outer),
                 Vec2::new(thumb_w.max(0.0), height),
             );
-            paint::near_shadow(ui.painter(), thumb, radius, &theme);
-            ui.painter().rect_filled(thumb, radius, palette.bg_elevated);
+            ui.painter().rect_filled(thumb, radius, palette.accent_tint);
             ui.painter().rect_stroke(
                 thumb,
                 radius,
-                Stroke::new(1.0, palette.border_strong),
+                Stroke::new(1.0, palette.accent_border),
                 egui::StrokeKind::Inside,
             );
         }

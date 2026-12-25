@@ -139,9 +139,9 @@ impl<'a> InlineInput<'a> {
             Stroke::new(
                 1.0,
                 if focus_t > 0.0 {
-                    crate::core::mix(p.elevation_ring, p.focus_ring, focus_t)
+                    crate::core::mix(p.border_strong, p.focus_ring, focus_t)
                 } else {
-                    p.elevation_ring
+                    p.border_strong
                 },
             ),
             StrokeKind::Inside,

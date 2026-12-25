@@ -75,23 +75,24 @@ impl<'a> Badge<'a> {
 
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
-        let (tone_bg, border, tone_fg) = tone_colors(&theme, self.tone);
+        let (_tone_bg, _border, tone_fg) = tone_colors(&theme, self.tone);
         // Tag: 16 pt tall, 2 pt corners, 4 pt side padding, 11/530.
-        let bg = if self.tone == Tone::Neutral {
-            theme.palette.bg_elevated
-        } else {
-            tone_bg
-        };
-        let fg = if self.tone == Tone::Neutral {
-            theme.palette.label_secondary
-        } else {
+        // Semantic badges stay on a neutral surface; colour lives in the ink
+        // and an optional status dot so a page of chips does not turn rainbow.
+        let semantic = self.tone != Tone::Neutral;
+        let bg = theme.palette.bg_elevated;
+        let fg = if semantic {
             tone_fg
+        } else {
+            theme.palette.label_secondary
         };
+        let border = theme.palette.border_subtle;
+        let show_dot = self.dot || (semantic && self.icon.is_none());
         let font = theme.medium_font(spec::UI_MICRO.size);
         let galley = ui
             .painter()
             .layout_no_wrap(self.label.to_string(), font, fg);
-        let dot_w = if self.dot { 6.0 + 4.0 } else { 0.0 };
+        let dot_w = if show_dot { 6.0 + 4.0 } else { 0.0 };
         let icon_w = if self.icon.is_some() { 12.0 + 4.0 } else { 0.0 };
         let pad = 4.0;
         let width = pad * 2.0 + dot_w + icon_w + galley.size().x;
@@ -104,7 +105,7 @@ impl<'a> Badge<'a> {
             painter.rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         }
         let mut x = rect.left() + pad;
-        if self.dot {
+        if show_dot {
             painter.circle_filled(Pos2::new(x + 3.0, rect.center().y), 3.0, fg);
             x += dot_w;
         }

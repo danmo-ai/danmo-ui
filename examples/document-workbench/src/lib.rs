@@ -420,7 +420,7 @@ impl Workbench {
             .exact_size(52.0)
             .frame(
                 egui::Frame::new()
-                    .fill(palette.bg_base)
+                    .fill(palette.bg_elevated)
                     .inner_margin(Margin::symmetric(14, 0)),
             )
             .show(root, |ui| {
@@ -451,10 +451,7 @@ impl Workbench {
                             .color(palette.label_tertiary),
                     );
                     ui.add_space(8.0);
-                    Badge::new("本地编辑")
-                        .tone(Tone::Accent)
-                        .bordered(false)
-                        .show(ui);
+                    Badge::new("本地编辑").bordered(false).show(ui);
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if Button::new("命令")
@@ -513,16 +510,7 @@ impl Workbench {
                         .docs
                         .iter()
                         .map(|doc| {
-                            let label = match doc.id {
-                                "refactor" => "摘要.md",
-                                "diff" => "Diff",
-                                "pdf" => "PDF 示例",
-                                "word" => "Word 示例",
-                                "sheet" => "模型目录",
-                                "slides" => "迁移边界",
-                                "legacy" => "IR",
-                                _ => doc.title,
-                            };
+                            let label = doc.title;
                             let mut item = TabItem::new(label).icon(doc.icon);
                             if doc.id == "diff" {
                                 item = item.badge(format!("+{}", self.diff.stats().additions));
@@ -650,13 +638,7 @@ impl Workbench {
                             }
                             if !self.search.is_empty() {
                                 ui.add_space(4.0);
-                                Badge::new(format!("{} 处匹配", self.search_hits()))
-                                    .tone(if self.search_hits() > 0 {
-                                        Tone::Accent
-                                    } else {
-                                        Tone::Neutral
-                                    })
-                                    .show(ui);
+                                Badge::new(format!("{} 处匹配", self.search_hits())).show(ui);
                                 if matches!(self.doc().surface, SurfaceKind::Markdown)
                                     && self.search_hits() > 0
                                 {
@@ -774,7 +756,7 @@ impl Workbench {
                 .resizable(false)
                 .frame(
                     egui::Frame::new()
-                        .fill(palette.bg_base)
+                        .fill(palette.bg_elevated)
                         .inner_margin(Margin::symmetric(10, 12)),
                 )
                 .show(root, |ui| self.files_pane(ui));
@@ -786,7 +768,7 @@ impl Workbench {
                 .resizable(false)
                 .frame(
                     egui::Frame::new()
-                        .fill(palette.bg_base)
+                        .fill(palette.bg_elevated)
                         .inner_margin(Margin::symmetric(14, 12)),
                 )
                 .show(root, |ui| {
@@ -865,7 +847,7 @@ impl Workbench {
             .exact_size(26.0)
             .frame(
                 egui::Frame::new()
-                    .fill(palette.bg_base)
+                    .fill(palette.bg_elevated)
                     .inner_margin(Margin::symmetric(12, 0)),
             )
             .show(root, |ui| {
@@ -1016,7 +998,6 @@ impl Workbench {
                     } else {
                         "不可读取"
                     })
-                    .tone(Tone::Accent)
                     .show(ui);
                 });
             });
@@ -1041,7 +1022,7 @@ impl Workbench {
                             |ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
                                 let color = if enabled {
-                                    cap_palette.success
+                                    cap_palette.label_secondary
                                 } else {
                                     cap_palette.label_quaternary
                                 };
@@ -1221,9 +1202,9 @@ impl Workbench {
                     .show(ui);
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    Badge::new("keep").tone(Tone::Success).show(ui);
-                    Badge::new("revert").tone(Tone::Warning).show(ui);
-                    Badge::new("accept").tone(Tone::Accent).show(ui);
+                    Badge::new("keep").tone(Tone::Success).dot().show(ui);
+                    Badge::new("revert").tone(Tone::Warning).dot().show(ui);
+                    Badge::new("accept").show(ui);
                 });
             });
         });

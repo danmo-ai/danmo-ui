@@ -75,7 +75,7 @@ impl<'a> AppBar<'a> {
             ui.allocate_exact_size(Vec2::new(width, self.height), Sense::hover());
 
         let painter = ui.painter();
-        painter.rect_filled(rect, egui::CornerRadius::ZERO, theme.palette.bg_base);
+        painter.rect_filled(rect, egui::CornerRadius::ZERO, theme.palette.bg_elevated);
         if self.border {
             painter.hline(
                 rect.x_range(),

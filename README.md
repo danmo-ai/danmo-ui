@@ -151,7 +151,7 @@ trunk serve
 页面支持深链接，方便分享某个分区或主题：
 `http://127.0.0.1:8080/?section=themes&theme=frost-blue&mode=light`。
 分区：`overview` / `themes` / `buttons` / `inputs` / `feedback` / `layout` / `chrome`；
-主题：`all_themes()` 中的 id（如 `graphite-blue` / `fog-teal` / `night-blue` / `frost-blue`），明暗：`mode=dark|light`。
+主题：`all_themes()` 中的 id（默认 `system-blue`，也可选 `graphite-blue` / `fog-teal` / `night-blue`），明暗：`mode=dark|light`。
 抽屉深链接：`?section=chrome&drawer=right`（`left` 或 `right`）。
 
 浏览器端没有系统字体，演示内置两套按需裁剪的 Noto Sans SC 子集（400 / 600，OFL，各约 100 KB）；

@@ -30,12 +30,12 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 | 角色 | 用途 |
 | --- | --- |
-| `bg_page` / `bg_base` / `bg_elevated` / `bg_overlay` | 页面、layer-01、layer-02、layer-03 |
+| `bg_page` / `bg_base` / `bg_elevated` / `bg_overlay` | 内容画布、浮起控件面、铬层（侧栏/标题栏）、更上一层 |
 | `label_primary/secondary/tertiary/quaternary/disabled` | 四级文本 + 禁用 |
-| `border` / `border_subtle` / `border_strong` / `border_hairline` | 分隔与描边 |
-| `surface_inset` / `surface_inset_hover` / `row_active` | overlay 悬停、按下、列表行高亮 |
-| `accent` / `accent_tint` / `accent_border` | 选中、强调、焦点外强调 |
-| `contrast` / `label_contrast` / `contrast_chip` / `overlay_contrast_*` | 主按钮的对比表面、文字与其上的低透明度 chip |
+| `border` / `border_subtle` / `border_strong` / `border_hairline` | 描边；hairline / separator 用 subtle 做栏间发丝线；strong 做输入和次按钮轮廓 |
+| `surface_inset` / `surface_inset_hover` / `row_active` | overlay 悬停、按下；列表悬停仍可用 `row_active` |
+| `accent` / `accent_tint` / `accent_border` | 焦点、链接、主按钮、选中淡洗 |
+| `contrast` / `label_contrast` / `contrast_chip` / `overlay_contrast_*` | 主按钮实心表面、其上文字与低透明度 chip |
 | `success/warning/danger` + `*_surface/*_border` | 语义状态 |
 | `diff_add` / `diff_del` | 代码 diff 的增删色 |
 | `avatars` / `avatar_fg` | 项目与账号标识 |
@@ -43,8 +43,11 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 规则：
 
-- 悬停 overlay 用 `surface_inset`；按下用 `surface_inset_hover`；列表行悬停用 `row_active`（暗色比 overlay 更强）。
-- 选中态用 `accent` 或 `accent_tint`，不要整块高饱和蓝。
+- 默认主题是 `system-blue`：亮色画布 `#FFFFFF`、铬层 `#F5F5F7`、浮起面 `#FFFFFF`；暗色画布 `#1C1C1E`、铬层 `#2C2C2E`、浮起面 `#3A3A3C`。强调色亮 `#007AFF`、暗 `#0A84FF`。
+- 同一页只用一套角色：画布放文档和主内容，铬层放侧栏/标题栏/检查器，浮起面放输入、菜单、对话框。
+- 悬停 overlay 用 `surface_inset`；按下用 `surface_inset_hover`。
+- 列表、树、页签、分段控件的选中统一用 `accent_tint` 淡洗加主文字，不画选中竖条，不铺高饱和色块。
+- 强调色只用于焦点、链接、当前选中和每个区域最多一个主按钮。版本号、技术标签、普通能力说明走中性色。
 - 禁用态优先整体 50% 透明度，而不是换一套灰色。
 - 语义实心徽标（CountBadge 的 danger / warning / success）前景用 `Palette::ink_on(fill)` 按相对亮度选择，不用裸白色。
 
@@ -94,8 +97,8 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 - 浮动表面（菜单/选择器）：`bg_base` + 1px `elevation_ring` + `shadow_far`（0 8 16）。
 - 模态（Dialog）：`bg_base` + 12 圆角 + `shadow_far`（0 16 32）。
-- 卡片/面板：`bg_base` 或 `bg_elevated` + `border_subtle`；只有浮起时才加 elevation。
-- 主工作区外壳用通栏：侧栏 `bg_elevated`，内容 `bg_page`，列之间一条 `border_hairline`。不要给每列再套圆角卡片。
+- 卡片/面板：`bg_base` 或 `bg_elevated` + `border`；只有浮起时才加 elevation。亮色卡片和画布同为白色时，靠边框把分组看清。
+- 主工作区外壳用通栏：侧栏、标题栏、检查器、状态栏用 `bg_elevated`，内容 `bg_page`，列之间一条 `border_hairline`。不要给每列再套圆角卡片。输入框和菜单用 `bg_base`，避免和铬层同色。
 - 文档工具栏和 Ribbon 不另铺底色，图标直接放在所在面板上；栏下用 `border_hairline` 分开内容。Ghost 选中只改图标和文字颜色，不铺 `accent_tint` 色块。
 - 暗色模式在表面顶部画 0.5px `elevation_lit`，不额外加描边。
 
@@ -172,8 +175,9 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 - 变体：contrast（主）、neutral（次）、ghost、ghost-muted、danger、link。
 - 字体 13/530；图标 16；图标与文字 gap 6。
-- contrast 才有 lit top 与对比阴影；neutral/danger 用 `bg_base` + ring + 近阴影（0 1 2）；ghost/link 无阴影。
-- 禁止用品牌蓝做大面积主按钮；蓝色用于选中/强调。
+- 主按钮用 `contrast` 实心（默认主题为系统蓝）加 `label_contrast`，可保留 lit top 与对比阴影。
+- 次按钮和 danger 用 `fill_secondary` + `border_strong`，不加重阴影。Ghost 选中只改图标和文字颜色。
+- 蓝色只做主操作、焦点、链接和选中，不当装饰底。
 
 ### 4.2.1 产品页动作规范（宿主）
 
@@ -190,7 +194,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ### 4.3 输入类
 
-- `TextInput`：28 / 32 高，13/440，`bg_base` + top light + ring；focus 1px `focus_ring`；错误 1px danger；清除按钮 20×20；`password(true)` 用于单行密钥掩码，不改变控件几何。搜索/筛选可用 `quiet(true)`：`surface_inset` + hairline、无常驻阴影，焦点反馈不变。
+- `TextInput`：28 / 32 高，13/440，`bg_base` + top light + `border_strong`；focus 1px `focus_ring`；错误 1px danger；清除按钮 20×20；`password(true)` 用于单行密钥掩码，不改变控件几何。搜索/筛选可用 `quiet(true)`：`surface_inset` + hairline、无常驻阴影，焦点反馈不变。
 - `TextArea`：最小 80 高，13/440、行高 1.35、8 内边距，随内容增高最多 12 行。
 - `Field`：label 13/530；hint/error 11/440；label 与控件 8；控件与 hint/error 8。
 - `InlineInput`：28 高，可选前缀块 + 0.5 分隔线，值 13/440。
@@ -238,7 +242,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ### 4.9 其他通用件
 
-- **Badge**：16 高、圆角 2、内边距 4、11/530；neutral 用 `bg_elevated`。
+- **Badge**：16 高、圆角 2、内边距 4、11/530；默认中性表面 `bg_elevated`。语义色用文字加色点，不铺整块彩底。只有失败、警告、完成这类真正状态才上语义色。
 - **Keycap**：最小 14×14、圆角 2、11/530 uppercase；多个键 gap 2。
 - **Avatar**：16/20/28；人像圆形，项目 4/6 圆角；首字母 11/530；未读点 6。
 - **DiffChanges**：`+N` success、`−N` danger，11/440，gap 8。
@@ -249,7 +253,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **Spinner / Loader**：900ms 一圈、1/3 弧、20% 轨道、圆头端点，30fps；Reduce Motion 停在起始姿态。
 - **Skeleton**：2s 周期 1.0→0.5→1.0 呼吸，30fps；Reduce Motion 保持 1.0。
 - **Collapse**：表头 30 高、左右 12、13/440、右侧 14px chevron；内容 12 内边距。
-- **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中 `row_active` 或 accent tint；不画重边框。会话/文件等导航用 `ListRow::neutral_selected(true)`：仅 `row_active` 浅底，不画 accent 竖条，彩色只表达运行/等待状态。Tree / Table 行支持键盘：方向键移动行焦点并同步选中、Tree 的 Left / Right 折叠 / 展开、Enter / Space 激活，聚焦行画 2px 内焦点环；Table 可排序表头聚焦后 Enter / Space 切换排序方向，并通过 `selected` + `value` 暴露当前排序状态。
+- **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中统一 `accent_tint` 淡洗加主文字，不画重边框和选中竖条。`ListRow::neutral_selected(true)` 使用同一套淡洗，彩色只表达运行/等待状态。Tree / Table 行支持键盘：方向键移动行焦点并同步选中、Tree 的 Left / Right 折叠 / 展开、Enter / Space 激活，聚焦行画 2px 内焦点环；Table 可排序表头聚焦后 Enter / Space 切换排序方向，并通过 `selected` + `value` 暴露当前排序状态。
 - **Scrollbar**：4px thumb / 8px gutter；Native egui 静止 4、悬停 6（`bar_width` 同时是命中区）；悬停只换 thumb 色为 `scrollbar_thumb_hover`，不画轨道背景。
 
 ## 5. 文档 Surface

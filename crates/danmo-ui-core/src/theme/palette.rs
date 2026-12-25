@@ -1,8 +1,9 @@
 //! The widget-facing palette, mapped from 桌面端's semantic tokens.
 //!
 //! Every theme resolves to the same set of raw tokens; this module turns them
-//! into the roles Danmo widgets paint with. Surfaces follow Desktop's layering:
-//! the window is `background-bg-base`, and `layer-01`/`-02`/`-03` climb above it.
+//! into the roles Danmo widgets paint with. Surfaces follow this ladder:
+//! `bg_page` is the content canvas, `bg_elevated` is chrome (sidebar, title bar),
+//! and `bg_base` is the raised control surface (inputs, menus, cards).
 
 use egui::Color32;
 
@@ -160,7 +161,7 @@ impl Palette {
             } else {
                 hover
             },
-            surface_selected: wash(accent, 30),
+            surface_selected: wash(accent, if dark { 51 } else { 31 }),
             fill_secondary: t("background-bg-button-neutral").unwrap_or(elevated),
             fill_tertiary: t("background-bg-layer-03").unwrap_or(elevated),
             fill_quaternary: t("background-bg-layer-04").unwrap_or(overlay),
@@ -181,15 +182,15 @@ impl Palette {
             border,
             border_subtle: border_muted,
             border_strong: t("border-border-strong").unwrap_or(border),
-            border_hairline: border,
-            separator: t("border-border-strong").unwrap_or(border),
+            border_hairline: border_muted,
+            separator: border_muted,
 
             accent,
             accent_hover,
             accent_pressed,
-            accent_tint: wash(accent, 36),
-            accent_tint_strong: wash(accent, 56),
-            accent_surface: wash(accent, 20),
+            accent_tint: wash(accent, if dark { 51 } else { 31 }),
+            accent_tint_strong: wash(accent, if dark { 71 } else { 51 }),
+            accent_surface: wash(accent, if dark { 40 } else { 24 }),
             accent_border: wash(accent, 71),
             focus_ring: t("border-border-focus").unwrap_or(accent),
 
@@ -321,39 +322,49 @@ mod tests {
         let dark = Theme::named("system-blue", ThemeMode::Dark).palette;
         assert_eq!(light.bg_page, Color32::from_rgb(0xff, 0xff, 0xff));
         assert_eq!(light.bg_base, Color32::from_rgb(0xff, 0xff, 0xff));
-        assert_eq!(light.bg_elevated, Color32::from_rgb(0xf2, 0xf2, 0xf7));
+        assert_eq!(light.bg_elevated, Color32::from_rgb(0xf5, 0xf5, 0xf7));
         assert_eq!(light.accent, Color32::from_rgb(0x00, 0x7a, 0xff));
         assert_eq!(light.contrast, Color32::from_rgb(0x00, 0x7a, 0xff));
         assert_eq!(light.label_contrast, Color32::WHITE);
         assert_eq!(light.label_primary, Color32::from_rgb(0x1d, 0x1d, 0x1f));
         assert_eq!(light.label_secondary, Color32::from_rgb(0x6e, 0x6e, 0x73));
         assert_eq!(dark.bg_page, Color32::from_rgb(0x1c, 0x1c, 0x1e));
-        assert_eq!(dark.bg_base, Color32::from_rgb(0x24, 0x24, 0x26));
+        assert_eq!(dark.bg_base, Color32::from_rgb(0x3a, 0x3a, 0x3c));
         assert_eq!(dark.bg_elevated, Color32::from_rgb(0x2c, 0x2c, 0x2e));
         assert_eq!(dark.accent, Color32::from_rgb(0x0a, 0x84, 0xff));
         assert_eq!(dark.contrast, Color32::from_rgb(0x0a, 0x84, 0xff));
         assert_eq!(dark.label_contrast, Color32::WHITE);
         assert_eq!(dark.label_primary, Color32::from_rgb(0xf5, 0xf5, 0xf7));
         assert_eq!(dark.label_secondary, Color32::from_rgb(0x98, 0x98, 0x9d));
+        assert_eq!(dark.label_tertiary, Color32::from_rgb(0x63, 0x63, 0x66));
     }
 
     #[test]
-    fn default_theme_matches_rune() {
+    fn default_theme_matches_system_blue() {
         let dark = Theme::named(tokens::DEFAULT_THEME_ID, ThemeMode::Dark).palette;
         let light = Theme::named(tokens::DEFAULT_THEME_ID, ThemeMode::Light).palette;
-        assert_eq!(dark.bg_page, Color32::from_rgb(0x16, 0x16, 0x16));
+        assert_eq!(dark.bg_page, Color32::from_rgb(0x1c, 0x1c, 0x1e));
         assert_eq!(light.bg_page, Color32::from_rgb(0xff, 0xff, 0xff));
-        assert_eq!(dark.accent, Color32::from_rgb(0xa2, 0xbc, 0xff));
+        assert_eq!(dark.accent, Color32::from_rgb(0x0a, 0x84, 0xff));
+        assert_eq!(light.accent, Color32::from_rgb(0x00, 0x7a, 0xff));
+        assert_eq!(light.bg_elevated, Color32::from_rgb(0xf5, 0xf5, 0xf7));
+        assert_eq!(dark.bg_elevated, Color32::from_rgb(0x2c, 0x2c, 0x2e));
         assert!(dark.bg_page.r() < 40);
         assert!(light.bg_page.r() > 200);
     }
 
     #[test]
     fn accent_tints_keep_alpha() {
-        let p = Theme::dark().palette;
-        assert_eq!(p.accent_tint.a(), 36);
-        assert_eq!(p.accent_tint_strong.a(), 56);
-        assert_eq!(p.accent_surface.a(), 20);
-        assert_eq!(p.accent_border.a(), 71);
+        let dark = Theme::dark().palette;
+        let light = Theme::light().palette;
+        assert_eq!(dark.accent_tint.a(), 51);
+        assert_eq!(light.accent_tint.a(), 31);
+        assert_eq!(dark.accent_tint_strong.a(), 71);
+        assert_eq!(light.accent_tint_strong.a(), 51);
+        assert_eq!(dark.accent_surface.a(), 40);
+        assert_eq!(light.accent_surface.a(), 24);
+        assert_eq!(dark.accent_border.a(), 71);
+        assert_eq!(light.border_hairline, light.border_subtle);
+        assert_eq!(dark.separator, dark.border_subtle);
     }
 }

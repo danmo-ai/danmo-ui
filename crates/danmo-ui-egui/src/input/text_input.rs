@@ -361,14 +361,14 @@ impl<'a> TextInput<'a> {
             theme.palette.danger
         } else if focus_t > 0.0 {
             crate::core::mix(
-                theme.palette.elevation_ring,
+                theme.palette.border_strong,
                 theme.palette.focus_ring,
                 focus_t,
             )
         } else if self.quiet {
             theme.palette.border_hairline
         } else {
-            theme.palette.elevation_ring
+            theme.palette.border_strong
         };
         painter.rect_stroke(
             rect,
