@@ -276,6 +276,11 @@ const BUNDLED: &[(&str, [u32; 5], [u32; 5])] = &[
         band(0x3d3d3a, 0x444441, 0x4a4a47, 0xcc9393, 0x7f9f7f),
         band(0xefefdc, 0xffffef, 0xe7e7d3, 0x9c4f4f, 0x476b47),
     ),
+    (
+        "system-blue",
+        band(0x2c2c2e, 0x242426, 0x1c1c1e, 0xf5f5f7, 0x0a84ff),
+        band(0xf2f2f7, 0xffffff, 0xffffff, 0x1d1d1f, 0x007aff),
+    ),
 ];
 
 /// The swatch for theme `id` in `dark` appearance, or a token-derived fallback.

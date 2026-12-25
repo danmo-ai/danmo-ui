@@ -18,6 +18,7 @@ pub struct ListRow<'a> {
     badge: Option<(&'a str, Tone)>,
     selected: bool,
     neutral_selected: bool,
+    source_selected: bool,
     enabled: bool,
     indent: f32,
     live: bool,
@@ -35,6 +36,7 @@ impl<'a> ListRow<'a> {
             badge: None,
             selected: false,
             neutral_selected: false,
+            source_selected: false,
             enabled: true,
             indent: 0.0,
             live: false,
@@ -84,6 +86,12 @@ impl<'a> ListRow<'a> {
         self
     }
 
+    /// Focused source-list selection: solid accent fill and a contrasting label.
+    pub fn source_selected(mut self, source: bool) -> Self {
+        self.source_selected = source;
+        self
+    }
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -107,7 +115,14 @@ impl<'a> ListRow<'a> {
         let width = ui.available_width();
         let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         let hovered = enabled && response.hovered();
-        if self.neutral_selected {
+        let source_on = self.source_selected && self.selected && enabled;
+        if source_on {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(theme.radius.button),
+                theme.palette.accent,
+            );
+        } else if self.neutral_selected {
             crate::layout::neutral_row_background(
                 ui,
                 response.id,
@@ -126,6 +141,11 @@ impl<'a> ListRow<'a> {
                 &theme,
             );
         }
+        let on_source = if source_on {
+            theme.palette.label_on_accent
+        } else {
+            theme.palette.label_primary
+        };
         let mut x = rect.left() + 8.0 + self.indent;
         if let Some(name) = self.avatar {
             let tile = egui::Rect::from_center_size(
@@ -163,7 +183,9 @@ impl<'a> ListRow<'a> {
                     Vec2::splat(15.0),
                 ),
                 if enabled {
-                    if self.selected {
+                    if source_on {
+                        on_source
+                    } else if self.selected {
                         if self.neutral_selected {
                             theme.palette.label_primary
                         } else {
@@ -190,18 +212,22 @@ impl<'a> ListRow<'a> {
             right -= w + 8.0;
             (galley, w, tone)
         });
+        let trailing_color = if source_on {
+            on_source
+        } else {
+            theme.palette.label_tertiary
+        };
         let trailing_galley = self.trailing.map(|text| {
-            let galley = painter.layout_no_wrap(
-                text.to_owned(),
-                badge_font.clone(),
-                theme.palette.label_tertiary,
-            );
+            let galley =
+                painter.layout_no_wrap(text.to_owned(), badge_font.clone(), trailing_color);
             right -= galley.size().x + 8.0;
             galley
         });
 
         let title_color = if !enabled {
             theme.palette.label_disabled
+        } else if source_on {
+            on_source
         } else if self.selected {
             theme.palette.label_primary
         } else {
@@ -221,13 +247,13 @@ impl<'a> ListRow<'a> {
                 painter,
                 subtitle,
                 &theme.font_id(TextRole::Caption),
-                theme.palette.label_tertiary,
+                trailing_color,
                 title_max,
             );
             painter.galley(
                 egui::Pos2::new(x, rect.center().y + 8.0 - subtitle.size().y / 2.0),
                 subtitle,
-                theme.palette.label_tertiary,
+                trailing_color,
             );
         } else {
             painter.galley(
@@ -268,7 +294,7 @@ impl<'a> ListRow<'a> {
                     rect.center().y - galley.size().y / 2.0,
                 ),
                 galley,
-                theme.palette.label_tertiary,
+                trailing_color,
             );
         }
         if enabled {
