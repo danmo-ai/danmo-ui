@@ -107,7 +107,9 @@ fn a11y_golden() {
             std::fs::write(&path, &actual).expect("write golden");
             continue;
         }
-        let expected = std::fs::read_to_string(&path).unwrap_or_default();
+        let expected = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         if expected != actual {
             failures.push(format!("section `{name}` differs from {}", path.display()));
         }
