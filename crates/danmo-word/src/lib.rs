@@ -5802,6 +5802,9 @@ pub struct WordView {
     note_editing_id: Option<u32>,
     note_text: String,
     note_status: Option<String>,
+    /// Host owns the document header (file info + copy); hide the viewer's
+    /// duplicate stats caption and copy-full-text action.
+    host_chrome: bool,
 }
 
 impl WordView {
@@ -5871,6 +5874,7 @@ impl WordView {
             note_editing_id: None,
             note_text: String::new(),
             note_status: None,
+            host_chrome: false,
         }
     }
 
@@ -5881,6 +5885,18 @@ impl WordView {
     ) -> Self {
         self.image_picker = Some(Box::new(picker));
         self
+    }
+
+    /// The host renders its own document header (file info, mode switch and
+    /// copy actions). Hides the viewer's stats caption and copy-full-text
+    /// button so the two chrome layers do not duplicate each other.
+    pub fn host_chrome(mut self, host_chrome: bool) -> Self {
+        self.host_chrome = host_chrome;
+        self
+    }
+
+    pub fn set_host_chrome(&mut self, host_chrome: bool) {
+        self.host_chrome = host_chrome;
     }
 
     /// Read-only document chrome: pagination, zoom and copy stay available,
@@ -6067,7 +6083,7 @@ impl WordView {
                         self.zoom = (self.zoom + 0.1).min(2.0);
                     }
                     ui.separator();
-                    if !compact {
+                    if !compact && !self.host_chrome {
                         ui.label(
                             RichText::new(format!(
                                 "{} 页 · {} 个段落 · {} 个表格 · {}",
@@ -6160,20 +6176,22 @@ impl WordView {
                         self.replace_open = !self.replace_open;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let copy = if compact {
-                            IconButton::new(Icon::Copy, "复制全文")
-                                .size(ControlSize::Small)
-                                .show(ui)
-                        } else {
-                            Button::new("复制全文")
-                                .icon(Icon::Copy)
-                                .size(ControlSize::Small)
-                                .show(ui)
-                        };
-                        if copy.clicked() {
-                            ui.ctx().copy_text(self.document.plain_text());
+                        if !self.host_chrome {
+                            let copy = if compact {
+                                IconButton::new(Icon::Copy, "复制全文")
+                                    .size(ControlSize::Small)
+                                    .show(ui)
+                            } else {
+                                Button::new("复制全文")
+                                    .icon(Icon::Copy)
+                                    .size(ControlSize::Small)
+                                    .show(ui)
+                            };
+                            if copy.clicked() {
+                                ui.ctx().copy_text(self.document.plain_text());
+                            }
+                            ui.add_space(4.0);
                         }
-                        ui.add_space(4.0);
                         let review = if compact {
                             IconButton::new(Icon::FileText, "批注与修订")
                                 .size(ControlSize::Small)

@@ -281,6 +281,9 @@ pub struct PdfView {
     selection: Option<PdfSelection>,
     page_input: String,
     page_input_page: usize,
+    /// Host owns the document header (file info + copy); hide the viewer's
+    /// duplicate copy-current-page action.
+    host_chrome: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -328,7 +331,20 @@ impl PdfView {
             selection: None,
             page_input: "1".to_owned(),
             page_input_page: 0,
+            host_chrome: false,
         }
+    }
+
+    /// The host renders its own document header (file info, mode switch and
+    /// copy actions). Hides the viewer's copy-current-page button so the two
+    /// chrome layers do not duplicate each other.
+    pub fn host_chrome(mut self, host_chrome: bool) -> Self {
+        self.host_chrome = host_chrome;
+        self
+    }
+
+    pub fn set_host_chrome(&mut self, host_chrome: bool) {
+        self.host_chrome = host_chrome;
     }
 
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, PdfError> {
@@ -751,10 +767,11 @@ impl PdfView {
                     self.sidebar_tab = PdfSidebarTab::Outline;
                 }
             }
-            if IconButton::new(Icon::Copy, "复制本页文本")
-                .size(ControlSize::Small)
-                .show(ui)
-                .clicked()
+            if !self.host_chrome
+                && IconButton::new(Icon::Copy, "复制本页文本")
+                    .size(ControlSize::Small)
+                    .show(ui)
+                    .clicked()
             {
                 self.copy_text(ui.ctx());
             }

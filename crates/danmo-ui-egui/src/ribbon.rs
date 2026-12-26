@@ -1,14 +1,19 @@
 //! Ribbon pieces shared by the Office surfaces.
 //!
-//! A ribbon is a horizontally scrollable row of groups: icon buttons on top,
-//! the group's name centred under them, and a hairline between groups. Every
-//! group uses the same metrics so Word, Sheet and Slides keep one visual rhythm.
+//! A ribbon is a single row of groups: icon buttons on top, the group's name
+//! centred under them, and a hairline between groups. Every group uses the
+//! same metrics so Word, Sheet and Slides keep one visual rhythm.
+//!
+//! The row is responsive: groups are first measured in an invisible pass, the
+//! leading groups that fit render inline, and any remaining groups collapse
+//! into a trailing "更多" menu. Narrow panes therefore never clip actions or
+//! show a horizontal scrollbar.
 
 use egui::{Align, CornerRadius, Layout, Sense, Ui, Vec2};
 
-use danmo_ui_core::{spec, TextRole, Theme};
+use danmo_ui_core::{spec, Icon, TextRole, Theme};
 
-use crate::{theme, IconButton, MenuButton};
+use crate::{menu_group_label, menu_separator, theme, IconButton, MenuButton};
 
 /// The height every group's button row takes.
 const ROW_H: f32 = spec::control::HEIGHT;
@@ -16,38 +21,177 @@ const ROW_H: f32 = spec::control::HEIGHT;
 const CAPTION_H: f32 = spec::UI_MICRO.line_height;
 const GROUP_GAP: f32 = 2.0;
 const DIVIDER_GAP: f32 = 6.0;
+/// Width of a hairline divider including its surrounding gaps.
+const DIVIDER_W: f32 = DIVIDER_GAP * 2.0 + 1.0;
+/// Width reserved for the overflow trigger (icon button + leading gap).
+const OVERFLOW_W: f32 = 34.0;
+
+/// Which rendering pass the ribbon is currently in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    /// Invisible pass that records each group's natural width.
+    Measure,
+    /// The real, interactive row (leading groups only).
+    Visible,
+    /// The overflow menu popup (trailing groups only).
+    Overflow,
+}
+
+#[derive(Clone, Copy)]
+struct Item {
+    /// `false` for a divider, `true` for a group.
+    group: bool,
+    width: f32,
+}
+
+#[derive(Clone)]
+struct RibbonState {
+    pass: Pass,
+    /// Groups rendered inline before the overflow trigger.
+    fit: usize,
+    /// Measured items from the last measure pass.
+    items: Vec<Item>,
+    /// Groups consumed so far in the current pass.
+    groups: usize,
+}
+
+impl Default for RibbonState {
+    fn default() -> Self {
+        Self {
+            pass: Pass::Measure,
+            fit: usize::MAX,
+            items: Vec::new(),
+            groups: 0,
+        }
+    }
+}
+
+fn state_id() -> egui::Id {
+    egui::Id::unique("danmo-office-ribbon-state")
+}
+
+fn with_state<R>(ui: &Ui, f: impl FnOnce(&mut RibbonState) -> R) -> R {
+    ui.data_mut(|data| {
+        let state = data.get_temp_mut_or_insert_with(state_id(), RibbonState::default);
+        f(state)
+    })
+}
 
 /// Shared Office ribbon chrome.
 ///
-/// The complete set of editing actions remains available in narrow panes:
-/// instead of clipping trailing groups, the ribbon scrolls horizontally and
-/// shows the standard floating scrollbar when needed.
-pub fn ribbon_bar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+/// `add` is invoked once per pass (measure, visible and, when needed, the
+/// overflow menu), so it must be `FnMut`; it should only mutate document state
+/// in response to clicks, which never fire in the invisible measure pass.
+pub fn ribbon_bar(ui: &mut Ui, mut add: impl FnMut(&mut Ui)) {
     egui::Frame::new()
         .fill(egui::Color32::TRANSPARENT)
         .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
-            egui::ScrollArea::horizontal()
-                .id_salt(ui.scope_id().with("office-ribbon-scroll"))
-                .max_height(ROW_H + GROUP_GAP + CAPTION_H)
-                .auto_shrink([false, true])
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-                .show(ui, |ui| {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        add(ui);
-                    });
-                });
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let budget = ui.available_width();
+
+            // 1) Invisible measure pass: record each group's natural width.
+            with_state(ui, |s| {
+                s.pass = Pass::Measure;
+                s.groups = 0;
+                s.items.clear();
+            });
+            {
+                let rect = egui::Rect::from_min_size(
+                    ui.cursor().min,
+                    Vec2::new(budget, ROW_H + GROUP_GAP + CAPTION_H),
+                );
+                let mut measure = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("office-ribbon-measure")
+                        .max_rect(rect)
+                        .layout(Layout::left_to_right(Align::Center)),
+                );
+                measure.set_invisible();
+                measure.spacing_mut().item_spacing.x = 0.0;
+                add(&mut measure);
+            }
+
+            // 2) Decide how many leading groups fit alongside the overflow trigger.
+            let (fit, overflow) = with_state(ui, |s| {
+                let total: f32 = s.items.iter().map(|item| item.width).sum();
+                let groups = s.items.iter().filter(|item| item.group).count();
+                if total <= budget {
+                    return (groups, false);
+                }
+                let mut used = 0.0;
+                let mut fit = 0;
+                for item in &s.items {
+                    if fit > 0 && used + item.width + OVERFLOW_W > budget {
+                        break;
+                    }
+                    used += item.width;
+                    if item.group {
+                        fit += 1;
+                    }
+                }
+                (fit.max(1), true)
+            });
+            with_state(ui, |s| {
+                s.fit = fit;
+                s.pass = Pass::Visible;
+                s.groups = 0;
+            });
+
+            // 3) Visible pass, then the overflow trigger when groups were dropped.
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                add(ui);
+                if overflow {
+                    ui.add_space(DIVIDER_GAP);
+                    MenuButton::new("更多")
+                        .icon(Icon::MoreHorizontal)
+                        .icon_only(true)
+                        .show(ui, |ui| {
+                            with_state(ui, |s| {
+                                s.pass = Pass::Overflow;
+                                s.groups = 0;
+                            });
+                            add(ui);
+                        });
+                }
+            });
         });
 }
 
 /// One ribbon group: `add` fills the button row, `label` names it underneath.
 pub fn ribbon_group(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     let theme = theme(ui.ctx());
-    ribbon_group_with_theme(ui, &theme, label, add);
+    let (pass, ordinal, fit) = with_state(ui, |s| {
+        let ordinal = s.groups;
+        s.groups += 1;
+        (s.pass, ordinal, s.fit)
+    });
+    match pass {
+        Pass::Measure => {
+            let width = paint_group(ui, &theme, label, add);
+            with_state(ui, |s| s.items.push(Item { group: true, width }));
+        }
+        Pass::Visible => {
+            if ordinal < fit {
+                paint_group(ui, &theme, label, add);
+            }
+        }
+        Pass::Overflow => {
+            if ordinal >= fit {
+                menu_group_label(ui, label);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = GROUP_GAP;
+                    add(ui);
+                });
+                ui.add_space(2.0);
+            }
+        }
+    }
 }
 
-fn ribbon_group_with_theme(ui: &mut Ui, theme: &Theme, label: &str, add: impl FnOnce(&mut Ui)) {
+/// Render one group's button row + caption, returning its natural width.
+fn paint_group(ui: &mut Ui, theme: &Theme, label: &str, add: impl FnOnce(&mut Ui)) -> f32 {
     let start = ui.cursor().min;
     let content_rect = egui::Rect::from_min_size(start, Vec2::new(ui.available_width(), ROW_H));
     let mut content = ui.new_child(
@@ -79,19 +223,45 @@ fn ribbon_group_with_theme(ui: &mut Ui, theme: &Theme, label: &str, add: impl Fn
             .color(theme.palette.label_tertiary),
     );
 
-    // Advance by a fixed height. Using the content UI's available height here
-    // feeds the ScrollArea's height back into the next frame and makes groups
-    // drift downwards.
+    // Advance by a fixed height so groups keep one baseline regardless of the
+    // height their contents report.
     ui.allocate_rect(
         egui::Rect::from_min_size(start, Vec2::new(width, ROW_H + GROUP_GAP + CAPTION_H)),
         Sense::hover(),
     );
+    width
 }
 
 /// A hairline between groups; groups do not draw their own, so a ribbon never
 /// ends with a trailing divider.
 pub fn ribbon_divider(ui: &mut Ui) {
     let theme = theme(ui.ctx());
+    let (pass, groups, fit) = with_state(ui, |s| (s.pass, s.groups, s.fit));
+    match pass {
+        Pass::Measure => {
+            paint_divider(ui, &theme);
+            with_state(ui, |s| {
+                s.items.push(Item {
+                    group: false,
+                    width: DIVIDER_W,
+                })
+            });
+        }
+        Pass::Visible => {
+            // Only between two inline groups; never right before the overflow trigger.
+            if groups > 0 && groups < fit {
+                paint_divider(ui, &theme);
+            }
+        }
+        Pass::Overflow => {
+            if groups > fit {
+                menu_separator(ui);
+            }
+        }
+    }
+}
+
+fn paint_divider(ui: &mut Ui, theme: &Theme) {
     ui.add_space(DIVIDER_GAP);
     let (divider, _) = ui.allocate_exact_size(
         Vec2::new(1.0, ROW_H + GROUP_GAP + CAPTION_H),
