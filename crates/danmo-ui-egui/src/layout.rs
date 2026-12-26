@@ -82,9 +82,8 @@ impl WorkspacePane {
             .fill(self.fill.unwrap_or(if self.floating {
                 theme.palette.bg_elevated
             } else {
-                // The primary surface is Desktop's `background-bg-base` (white in
-                // light, #161616 in dark); `layer-01` is a *raised* layer, so using
-                // it here would paint every panel one notch grey.
+                // Content panels sit on the canvas. Chrome columns use
+                // `bg_elevated`; inputs and menus use the raised `bg_base`.
                 theme.palette.bg_page
             }))
             .corner_radius(CornerRadius::same(if self.column {
@@ -208,7 +207,7 @@ impl<'a> Card<'a> {
             .corner_radius(CornerRadius::same(theme.radius.card))
             .inner_margin(egui::Margin::same(self.padding.round() as i8));
         if self.border {
-            frame = frame.stroke(Stroke::new(1.0, theme.palette.border_subtle));
+            frame = frame.stroke(Stroke::new(1.0, theme.palette.border));
         }
         frame.show(ui, |ui| {
             if let Some(width) = self.width {
@@ -515,7 +514,7 @@ fn row_background_impl(
     rect: egui::Rect,
     selected: bool,
     hovered: bool,
-    neutral: bool,
+    _neutral: bool,
     theme: &Theme,
 ) {
     let radius = CornerRadius::same(theme.radius.button);
@@ -540,29 +539,12 @@ fn row_background_impl(
         );
     }
     if select_t > 0.0 {
+        // One selection language for lists and trees: a quiet accent wash.
+        // Neutral rows keep the same wash so a sidebar never mixes two highlights.
         painter.rect_filled(
             rect,
             radius,
-            crate::paint::fade(
-                if neutral {
-                    theme.palette.row_active
-                } else {
-                    theme.palette.accent_tint
-                },
-                select_t,
-            ),
-        );
-        if neutral {
-            return;
-        }
-        let bar = egui::Rect::from_min_size(
-            egui::Pos2::new(rect.left(), rect.top() + 4.0),
-            Vec2::new(2.0, rect.height() - 8.0),
-        );
-        painter.rect_filled(
-            bar,
-            CornerRadius::same(1),
-            crate::paint::fade(theme.palette.accent, select_t),
+            crate::paint::fade(theme.palette.accent_tint, select_t),
         );
     }
 }

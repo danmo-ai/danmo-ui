@@ -186,11 +186,7 @@ impl<'a> ListRow<'a> {
                     if source_on {
                         on_source
                     } else if self.selected {
-                        if self.neutral_selected {
-                            theme.palette.label_primary
-                        } else {
-                            theme.palette.accent
-                        }
+                        theme.palette.label_primary
                     } else {
                         theme.palette.label_tertiary
                     }

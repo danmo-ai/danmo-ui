@@ -212,7 +212,7 @@ impl<'a> Drawer<'a> {
                     color: theme.palette.shadow,
                 };
                 let frame = egui::Frame::new()
-                    .fill(theme.palette.bg_base)
+                    .fill(theme.palette.bg_elevated)
                     .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
                     .inner_margin(Margin::same(INNER_MARGIN.round() as i8))
                     .shadow(egui::epaint::Shadow {

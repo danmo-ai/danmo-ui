@@ -1,6 +1,7 @@
 //! Manual visual preview. Run with:
 //! cargo test -p document-workbench --test preview -- --ignored --nocapture
 
+use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 
 #[test]
@@ -23,5 +24,17 @@ fn preview_workbench() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/preview-workbench.png");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     image.save(&path).expect("save preview-workbench.png");
+    println!("wrote {}", path.display());
+
+    harness.get_by_label("切换检查器").click();
+    for _ in 0..8 {
+        harness.step();
+    }
+    let image = harness.render().expect("render workbench inspector");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/preview-workbench-inspector.png");
+    image
+        .save(&path)
+        .expect("save preview-workbench-inspector.png");
     println!("wrote {}", path.display());
 }

@@ -133,7 +133,7 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             painter.rect_stroke(
                 rect,
                 corners,
-                Stroke::new(1.0, p.elevation_ring),
+                Stroke::new(1.0, p.border_strong),
                 StrokeKind::Inside,
             );
         }

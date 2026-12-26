@@ -132,12 +132,12 @@ impl Gallery {
         }
         // A short list in the palette; the theme picker below lists every bundled theme.
         for id in [
+            "system-blue",
             "graphite-blue",
             "fog-teal",
             "night-blue",
             "frost-blue",
             "mist-violet",
-            "dusk-violet",
         ] {
             if let Some(info) = theme_info(id) {
                 self.commands.register(
@@ -219,7 +219,7 @@ impl Gallery {
             .exact_size(52.0)
             .frame(
                 egui::Frame::new()
-                    .fill(theme.palette.bg_base)
+                    .fill(theme.palette.bg_elevated)
                     .inner_margin(Margin::symmetric(14, 0)),
             )
             .show(root, |ui| {
@@ -251,7 +251,6 @@ impl Gallery {
                     );
                     ui.add_space(8.0);
                     Badge::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                        .tone(Tone::Accent)
                         .bordered(false)
                         .show(ui);
 
@@ -304,7 +303,7 @@ impl Gallery {
                 .resizable(false)
                 .frame(
                     egui::Frame::new()
-                        .fill(theme.palette.bg_base)
+                        .fill(theme.palette.bg_elevated)
                         .inner_margin(Margin::symmetric(10, 14)),
                 )
                 .show(root, |ui| {
@@ -497,10 +496,10 @@ impl Gallery {
             .padding(24.0)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    Badge::new("Native").tone(Tone::Accent).show(ui);
+                    Badge::new("Native").show(ui);
                     Badge::new("egui 0.38").show(ui);
                     Badge::new("wgpu").show(ui);
-                    Badge::new("MIT").tone(Tone::Success).show(ui);
+                    Badge::new("MIT").show(ui);
                 });
                 ui.add_space(14.0);
                 ui.label(
@@ -634,7 +633,7 @@ impl Gallery {
                     let sidebar =
                         egui::Rect::from_min_size(rect.min, Vec2::new(58.0, rect.height()));
                     ui.painter()
-                        .rect_filled(sidebar, radius, preview.palette.bg_base);
+                        .rect_filled(sidebar, radius, preview.palette.bg_elevated);
                     ui.painter().rect_filled(
                         egui::Rect::from_min_size(
                             egui::Pos2::new(rect.left() + 72.0, rect.top() + 18.0),
@@ -1591,9 +1590,9 @@ impl Gallery {
                                 danmo_ui_egui::layout::property_row(ui, "预算", "42%");
                             });
                             inspector_section(ui, "tools", "工具调用", |ui| {
-                                Badge::new("read_file").tone(Tone::Success).show(ui);
+                                Badge::new("read_file").show(ui);
                                 ui.add_space(4.0);
-                                Badge::new("git_diff").tone(Tone::Accent).show(ui);
+                                Badge::new("git_diff").show(ui);
                             });
                         });
                 });
@@ -1839,9 +1838,9 @@ impl Gallery {
                             danmo_ui_egui::layout::property_row(ui, "预算", "42%");
                         });
                         inspector_section(ui, "tools", "工具调用", |ui| {
-                            Badge::new("read_file").tone(Tone::Success).show(ui);
+                            Badge::new("read_file").show(ui);
                             ui.add_space(4.0);
-                            Badge::new("git_diff").tone(Tone::Accent).show(ui);
+                            Badge::new("git_diff").show(ui);
                         });
                     });
             });

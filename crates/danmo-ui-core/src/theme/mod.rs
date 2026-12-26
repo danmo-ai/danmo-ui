@@ -481,7 +481,7 @@ mod tests {
     fn unknown_theme_falls_back_to_default() {
         let theme = Theme::named("does-not-exist", ThemeMode::Dark);
         assert_eq!(theme.id, DEFAULT_THEME_ID);
-        assert_eq!(theme.name, "石墨蓝");
+        assert_eq!(theme.name, "系统蓝");
     }
 
     #[test]

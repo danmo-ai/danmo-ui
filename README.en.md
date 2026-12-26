@@ -151,7 +151,7 @@ trunk serve
 Deep links share a section or theme:
 `http://127.0.0.1:8080/?section=themes&theme=frost-blue&mode=light`.
 Sections: `overview` / `themes` / `buttons` / `inputs` / `feedback` / `layout` / `chrome`;
-themes: ids from `all_themes()` (e.g. `graphite-blue` / `fog-teal` / `night-blue` / `frost-blue`), mode: `mode=dark|light`.
+themes: ids from `all_themes()` (default `system-blue`; also `graphite-blue` / `fog-teal` / `night-blue`), mode: `mode=dark|light`.
 Drawer deep link: `?section=chrome&drawer=right` (`left` or `right`).
 
 Browsers lack system fonts, so the demo bundles two subsetted Noto Sans SC weights (400 / 600, OFL, ~100 KB each);

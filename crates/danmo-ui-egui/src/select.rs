@@ -126,34 +126,15 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
                 Vec2::new(thumb_w.max(0.0), inner.height()),
             )
             .shrink(1.0);
-            if !self.quiet {
-                paint::near_shadow(
-                    ui.painter(),
-                    thumb,
-                    CornerRadius::same(theme.radius.button),
-                    &theme,
-                );
-            }
             ui.painter().rect_filled(
                 thumb,
                 CornerRadius::same(spec::control::RADIUS),
-                if self.quiet {
-                    theme.palette.bg_base
-                } else {
-                    theme.palette.bg_elevated
-                },
+                theme.palette.accent_tint,
             );
             ui.painter().rect_stroke(
                 thumb,
                 CornerRadius::same(theme.radius.button),
-                Stroke::new(
-                    1.0,
-                    if self.quiet {
-                        theme.palette.border_subtle
-                    } else {
-                        theme.palette.border_strong
-                    },
-                ),
+                Stroke::new(1.0, theme.palette.accent_border),
                 StrokeKind::Inside,
             );
         }
