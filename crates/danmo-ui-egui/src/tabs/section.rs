@@ -22,6 +22,7 @@ impl<'a> SectionTabs<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
+        crate::focus::sync(ui.ctx());
         let theme = theme(ui.ctx());
         let palette = theme.palette;
         let height = 32.0;
@@ -140,12 +141,14 @@ impl<'a> SectionTabs<'a> {
             }
             if tab_response.has_focus() {
                 focused_index = Some(index);
-                ui.painter().rect_stroke(
-                    tab_rect.shrink(1.0),
-                    radius,
-                    Stroke::new(1.5, palette.focus_ring),
-                    egui::StrokeKind::Inside,
-                );
+                if crate::focus::ring_visible(ui, true) {
+                    ui.painter().rect_stroke(
+                        tab_rect.shrink(1.0),
+                        radius,
+                        Stroke::new(1.5, palette.focus_ring),
+                        egui::StrokeKind::Inside,
+                    );
+                }
             }
 
             let color = if !enabled {

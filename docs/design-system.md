@@ -46,7 +46,8 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 默认主题是 `system-blue`：亮色画布 `#FFFFFF`、铬层 `#F5F5F7`、浮起面 `#FFFFFF`；暗色画布 `#1C1C1E`、铬层 `#2C2C2E`、浮起面 `#3A3A3C`。强调色亮 `#007AFF`、暗 `#0A84FF`。
 - 同一页只用一套角色：画布放文档和主内容，铬层放侧栏/标题栏/检查器，浮起面放输入、菜单、对话框。
 - 悬停 overlay 用 `surface_inset`；按下用 `surface_inset_hover`。
-- 列表、树、页签、分段控件的选中统一用 `accent_tint` 淡洗加主文字，不画选中竖条，不铺高饱和色块。
+- 列表、树的选中用 `accent_tint` 淡洗加主文字，不画选中竖条，不铺高饱和色块。
+- 分段控件和 PillTabs 用内凹灰轨加浮起选中块：亮色轨 `bg_overlay`、块 `bg_base`；暗色轨 `bg_elevated`、块 `bg_overlay`。选中靠表面层级和主文字，不铺强调色淡洗。
 - 强调色只用于焦点、链接、当前选中和每个区域最多一个主按钮。版本号、技术标签、普通能力说明走中性色。
 - 禁用态优先整体 50% 透明度，而不是换一套灰色。
 - 语义实心徽标（CountBadge 的 danger / warning / success）前景用 `Palette::ink_on(fill)` 按相对亮度选择，不用裸白色。
@@ -169,7 +170,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 - 悬停：overlay 4–6%；按下：overlay 8–10%；选中：accent tint 以 `control` 时长淡入淡出。悬停/按下按 3.6 节缓动交叉淡入。
 - 禁用：整体 50% 透明，保留布局尺寸，不产生点击或键盘激活。
-- 焦点：按钮 2px 外环、offset 2.5；输入类 1px 内环；菜单行 2px 内环。
+- 焦点：按钮 2px 外环、offset 2.5；输入类 1px 内环；菜单行 2px 内环。分段控件和页签的焦点环只在键盘聚焦时出现，鼠标点选后只保留选中态。
 
 ### 4.2 Button
 
@@ -216,7 +217,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 - 高度 32；左右内边距 8；文字 13/440；选中 13/530。
 - 下划线 1px（选中指示 2px，底部 2px 内缩 10）；图标 16；计数徽标 11/530。
-- 下划线、PillTabs / SectionTabs 选中块与 Segmented 滑块使用 `motion::SNAPPY` 弹簧滑动；悬停块 100ms 淡入。视图切换器的 `Segmented::quiet(true)` 使用 inset track、平坦 thumb 与 subtle ring，不叠加表单式 elevation。
+- 下划线、PillTabs / SectionTabs 选中块与 Segmented 滑块使用 `motion::SNAPPY` 弹簧滑动；悬停块 100ms 淡入。Segmented 与 PillTabs 使用 inset track、浮起 thumb 与 hairline，不叠加表单式 elevation，也不铺 `accent_tint`。`Segmented::quiet(true)` 与默认选中画法相同。
 - 键盘：Tabs / PillTabs / SectionTabs 与 Segmented 采用 roving focus（只有当前选中项可 Tab 聚焦），方向键循环切换、Home / End 跳到首尾，并把焦点带到新选中项。
 - PillTabs 使用同一类型与高度，不单独发明字号。
 
@@ -272,7 +273,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 ## 6. 可访问性与 CJK
 
 - 所有控件有可访问名称；图标按钮必须有 label；危险/成功不能只靠颜色。
-- 键盘：Tab 顺序稳定（复合控件使用 roving focus）；方向键 / Home / End / Enter / Space 语义符合 WAI-ARIA；Escape 关闭浮层并归还焦点；输入框、菜单行、Select 选项与 ImageView 有清晰焦点环。
+- 键盘：Tab 顺序稳定（复合控件使用 roving focus）；方向键 / Home / End / Enter / Space 语义符合 WAI-ARIA；Escape 关闭浮层并归还焦点；输入框、菜单行、Select 选项与 ImageView 有清晰焦点环。分段控件和页签在鼠标点选后不画焦点环，Tab 或方向键聚焦时再画。
 - CJK：Inter 永远带 CJK fallback；中文不使用 `mono`；截断使用省略号，不硬切半个字。
 - 焦点环不能被裁切；滚动容器要为焦点环留出空间。
 

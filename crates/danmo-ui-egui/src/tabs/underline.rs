@@ -21,6 +21,7 @@ impl<'a> Tabs<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
+        crate::focus::sync(ui.ctx());
         let theme = theme(ui.ctx());
         let height = 32.0;
         let font = theme.font_id(TextRole::Body);
@@ -128,12 +129,14 @@ impl<'a> Tabs<'a> {
             }
             if tab_response.has_focus() {
                 focused_index = Some(index);
-                ui.painter().rect_stroke(
-                    tab_rect.shrink(3.0),
-                    CornerRadius::same(theme.radius.button),
-                    Stroke::new(1.5, theme.palette.focus_ring),
-                    egui::StrokeKind::Inside,
-                );
+                if crate::focus::ring_visible(ui, true) {
+                    ui.painter().rect_stroke(
+                        tab_rect.shrink(3.0),
+                        CornerRadius::same(theme.radius.button),
+                        Stroke::new(1.5, theme.palette.focus_ring),
+                        egui::StrokeKind::Inside,
+                    );
+                }
             }
             let color = if !enabled {
                 theme.palette.label_disabled
