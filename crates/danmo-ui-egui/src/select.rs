@@ -12,7 +12,7 @@ pub struct Segmented<'a, T> {
     value: &'a mut T,
     options: &'a [(T, &'a str)],
     full_width: bool,
-    quiet: bool,
+    _quiet: bool,
 }
 
 impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
@@ -22,7 +22,7 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             value,
             options,
             full_width: false,
-            quiet: false,
+            _quiet: false,
         }
     }
 
@@ -31,9 +31,10 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
         self
     }
 
-    /// Use a quiet inset track and a flat selected thumb for view switchers.
+    /// Accepted for existing call sites. Selection uses the same inset track
+    /// and raised thumb either way.
     pub fn quiet(mut self, quiet: bool) -> Self {
-        self.quiet = quiet;
+        self._quiet = quiet;
         self
     }
 
@@ -44,6 +45,7 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
+        crate::focus::sync(ui.ctx());
         let theme = theme(ui.ctx());
         let height = 28.0;
         let pad_x = 12.0;
@@ -72,26 +74,12 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
         let (rect, mut response) =
             ui.allocate_exact_size(Vec2::new(total_w, height), Sense::hover());
         let radius = CornerRadius::same(spec::control::RADIUS);
-        ui.painter().rect_filled(
-            rect,
-            radius,
-            if self.quiet {
-                theme.palette.surface_inset
-            } else {
-                theme.palette.bg_base
-            },
-        );
+        let (track, thumb_fill) = segmented_chrome(&theme);
+        ui.painter().rect_filled(rect, radius, track);
         ui.painter().rect_stroke(
             rect,
             radius,
-            Stroke::new(
-                1.0,
-                if self.quiet {
-                    theme.palette.border_hairline
-                } else {
-                    theme.palette.elevation_ring
-                },
-            ),
+            Stroke::new(1.0, theme.palette.border_hairline),
             StrokeKind::Inside,
         );
 
@@ -126,15 +114,12 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
                 Vec2::new(thumb_w.max(0.0), inner.height()),
             )
             .shrink(1.0);
-            ui.painter().rect_filled(
-                thumb,
-                CornerRadius::same(spec::control::RADIUS),
-                theme.palette.accent_tint,
-            );
+            ui.painter()
+                .rect_filled(thumb, CornerRadius::same(spec::control::RADIUS), thumb_fill);
             ui.painter().rect_stroke(
                 thumb,
                 CornerRadius::same(theme.radius.button),
-                Stroke::new(1.0, theme.palette.accent_border),
+                Stroke::new(1.0, theme.palette.border_hairline),
                 StrokeKind::Inside,
             );
         }
@@ -171,12 +156,14 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             }
             if seg_response.has_focus() {
                 focused_index = Some(index);
-                ui.painter().rect_stroke(
-                    seg_rect,
-                    CornerRadius::same(theme.radius.button),
-                    Stroke::new(1.5, theme.palette.focus_ring),
-                    StrokeKind::Inside,
-                );
+                if crate::focus::ring_visible(ui, true) {
+                    ui.painter().rect_stroke(
+                        seg_rect,
+                        CornerRadius::same(theme.radius.button),
+                        Stroke::new(1.5, theme.palette.focus_ring),
+                        StrokeKind::Inside,
+                    );
+                }
             }
             let color = if selected {
                 theme.palette.label_primary
@@ -224,5 +211,15 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             response.mark_changed();
         }
         response
+    }
+}
+
+/// Inset track and a raised thumb. Light thumbs sit above a gray track;
+/// dark thumbs lift off the chrome instead of washing the accent.
+fn segmented_chrome(theme: &danmo_ui_core::Theme) -> (egui::Color32, egui::Color32) {
+    if theme.mode.is_dark() {
+        (theme.palette.bg_elevated, theme.palette.bg_overlay)
+    } else {
+        (theme.palette.bg_overlay, theme.palette.bg_base)
     }
 }

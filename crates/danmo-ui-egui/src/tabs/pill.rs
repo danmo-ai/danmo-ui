@@ -46,6 +46,7 @@ impl<'a> PillTabs<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
+        crate::focus::sync(ui.ctx());
         let theme = theme(ui.ctx());
         let palette = theme.palette;
         let (height, pad_x, icon_size) = self.size.metrics();
@@ -90,11 +91,16 @@ impl<'a> PillTabs<'a> {
             ui.allocate_exact_size(Vec2::new(total, height + outer * 2.0), Sense::hover());
         let radius = CornerRadius::same(spec::control::RADIUS);
 
-        ui.painter().rect_filled(rect, radius, palette.bg_base);
+        let (track, thumb_fill) = if theme.mode.is_dark() {
+            (palette.bg_elevated, palette.bg_overlay)
+        } else {
+            (palette.bg_overlay, palette.bg_base)
+        };
+        ui.painter().rect_filled(rect, radius, track);
         ui.painter().rect_stroke(
             rect,
             radius,
-            Stroke::new(1.0, palette.elevation_ring),
+            Stroke::new(1.0, palette.border_hairline),
             egui::StrokeKind::Inside,
         );
         if !widths.is_empty() {
@@ -120,11 +126,11 @@ impl<'a> PillTabs<'a> {
                 egui::Pos2::new(thumb_x, rect.top() + outer),
                 Vec2::new(thumb_w.max(0.0), height),
             );
-            ui.painter().rect_filled(thumb, radius, palette.accent_tint);
+            ui.painter().rect_filled(thumb, radius, thumb_fill);
             ui.painter().rect_stroke(
                 thumb,
                 radius,
-                Stroke::new(1.0, palette.accent_border),
+                Stroke::new(1.0, palette.border_hairline),
                 egui::StrokeKind::Inside,
             );
         }
@@ -161,12 +167,14 @@ impl<'a> PillTabs<'a> {
             }
             if tab_response.has_focus() {
                 focused_index = Some(index);
-                ui.painter().rect_stroke(
-                    tab_rect.expand(1.0),
-                    radius,
-                    Stroke::new(1.5, palette.focus_ring),
-                    egui::StrokeKind::Outside,
-                );
+                if crate::focus::ring_visible(ui, true) {
+                    ui.painter().rect_stroke(
+                        tab_rect.expand(1.0),
+                        radius,
+                        Stroke::new(1.5, palette.focus_ring),
+                        egui::StrokeKind::Outside,
+                    );
+                }
             }
 
             let color = if !enabled {
