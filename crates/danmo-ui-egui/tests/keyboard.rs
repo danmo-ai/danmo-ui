@@ -152,6 +152,44 @@ fn select_opens_with_keyboard_and_chooses_with_arrows() {
 }
 
 #[test]
+fn select_focused_option_does_not_scroll_every_frame() {
+    let selected = String::from("选项 29");
+    let state = selected.clone();
+    let options: Vec<(String, String)> = (0..30)
+        .map(|index| {
+            let label = format!("选项 {index}");
+            (label.clone(), label)
+        })
+        .collect();
+    let mut harness = Harness::builder()
+        .with_step_dt(1.0 / 60.0)
+        .with_size([360.0, 320.0])
+        .build_ui(move |ui| {
+            install(ui.ctx());
+            let options: Vec<(String, &str)> = options
+                .iter()
+                .map(|(value, label)| (value.clone(), label.as_str()))
+                .collect();
+            Select::new("stable-select", &mut state.clone(), &options)
+                .label("模式")
+                .show(ui);
+        });
+    harness.run_steps(2);
+    harness.get_by_role(egui::Role::ComboBox).click();
+    harness.run_steps(30);
+    let settled = harness.get_by_label("选项 29").rect();
+    for _ in 0..12 {
+        harness.step();
+        assert_eq!(harness.get_by_label("选项 29").rect(), settled);
+    }
+    assert_eq!(
+        settled.top(),
+        235.0,
+        "the last option rests at the list boundary"
+    );
+}
+
+#[test]
 fn tree_supports_arrow_selection_and_expand_collapse() {
     let selected = Rc::new(RefCell::new(Some(String::from("a"))));
     let tree = Rc::new(RefCell::new(TreeState::new()));

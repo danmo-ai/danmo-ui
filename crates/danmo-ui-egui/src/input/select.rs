@@ -11,6 +11,7 @@ pub struct Select<'a, T> {
     value: &'a mut T,
     options: &'a [(T, &'a str)],
     label: Option<&'a str>,
+    trigger_label: Option<&'a str>,
     width: f32,
     id_salt: &'a str,
     ghost: bool,
@@ -23,6 +24,7 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             value,
             options,
             label: None,
+            trigger_label: None,
             width: 280.0,
             id_salt,
             ghost: false,
@@ -32,6 +34,12 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
 
     pub fn label(mut self, label: &'a str) -> Self {
         self.label = Some(label);
+        self
+    }
+
+    /// Keep the closed trigger compact when option labels carry extra detail.
+    pub fn trigger_label(mut self, label: &'a str) -> Self {
+        self.trigger_label = Some(label);
         self
     }
 
@@ -63,12 +71,13 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
     fn show_control(&mut self, ui: &mut Ui, theme: &danmo_ui_core::Theme) -> Response {
         let p = &theme.palette;
         let enabled = self.enabled && ui.is_enabled();
-        let current = self
-            .options
-            .iter()
-            .find(|(value, _)| value == self.value)
-            .map(|(_, label)| *label)
-            .unwrap_or("—");
+        let current = self.trigger_label.unwrap_or_else(|| {
+            self.options
+                .iter()
+                .find(|(value, _)| value == self.value)
+                .map(|(_, label)| *label)
+                .unwrap_or("—")
+        });
         let mut changed = false;
         let inline = self.ghost;
         // The reference composer ghost: 28 tall, 6 corners, 11 / 7 in, 4 gap, 16 chevron.
@@ -302,6 +311,8 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                     };
                     let close_popup =
                         ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+                    let focus_index_id = popup_id.with("focus-index");
+                    let previous_focus = ui.data(|data| data.get_temp::<usize>(focus_index_id));
                     let mut focused_now = None;
                     egui::ScrollArea::vertical()
                         .max_height(192.0)
@@ -327,7 +338,9 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                                 let focused = row.has_focus();
                                 if focused {
                                     focused_now = Some(index);
-                                    ui.scroll_to_rect(row_rect, Some(egui::Align::Center));
+                                    if previous_focus != Some(index) {
+                                        ui.scroll_to_rect(row_rect, Some(egui::Align::Center));
+                                    }
                                 }
                                 if row_hover > 0.0 {
                                     ui.painter().rect_filled(
@@ -386,13 +399,8 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                                 }
                             }
                         });
-                    if focused_now.is_some() {
-                        ui.data_mut(|data| {
-                            data.insert_temp(
-                                popup_id.with("focus-index"),
-                                focused_now.unwrap_or(0),
-                            );
-                        });
+                    if let Some(index) = focused_now {
+                        ui.data_mut(|data| data.insert_temp(focus_index_id, index));
                     }
                     if close_popup {
                         refocus_trigger = true;
