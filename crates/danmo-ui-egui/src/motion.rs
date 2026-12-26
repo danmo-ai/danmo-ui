@@ -12,6 +12,18 @@ fn reduce_flag_id() -> Id {
 /// Enable or disable reduced motion for this context.
 pub fn set_reduce_motion(ctx: &Context, reduce: bool) {
     ctx.data_mut(|data| data.insert_temp(reduce_flag_id(), reduce));
+    sync_context(ctx);
+}
+
+/// Keep egui's built-in Area, popup and scrolling animation on the same
+/// accessibility setting as Danmo's custom motion helpers.
+pub(crate) fn sync_context(ctx: &Context) {
+    let animation_time = if reduce_motion(ctx) {
+        0.0
+    } else {
+        crate::theme(ctx).motion.normal
+    };
+    ctx.all_styles_mut(|style| style.animation_time = animation_time);
 }
 
 /// Whether animations should be skipped.

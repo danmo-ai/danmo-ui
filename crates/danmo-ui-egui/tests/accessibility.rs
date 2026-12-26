@@ -13,5 +13,6 @@ fn text_input_is_named_for_accessibility() {
         TextInput::new(&mut value).label("项目名称").show(ui);
     });
     harness.run();
-    println!("unnamed: {:?}", harness.unnamed_widgets());
+    let unnamed = harness.unnamed_widgets();
+    assert!(unnamed.is_empty(), "unnamed widgets: {unnamed:?}");
 }

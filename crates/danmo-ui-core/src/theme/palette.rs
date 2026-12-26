@@ -43,7 +43,12 @@ pub struct Palette {
     pub border_hairline: Color32,
     pub separator: Color32,
 
+    /// Native graphical accent: icons, focus rings, selection and tint washes.
     pub accent: Color32,
+    /// Accent-coloured text, independently tuned for legibility on surfaces.
+    pub accent_text: Color32,
+    /// Solid accent fill for selected source-list rows and similar surfaces.
+    pub accent_fill: Color32,
     pub accent_hover: Color32,
     pub accent_pressed: Color32,
     pub accent_tint: Color32,
@@ -135,6 +140,8 @@ impl Palette {
         let border_muted = t("border-border-muted").unwrap_or(border);
 
         let accent = t("text-text-accent").unwrap_or(ink);
+        let accent_text = t("text-text-accent-ink").unwrap_or(accent);
+        let accent_fill = t("background-bg-accent").unwrap_or(accent);
         let accent_hover = t("text-text-accent-hover").unwrap_or(accent);
         let pressed_anchor = crate::color::Oklch::from_color(accent);
         let accent_pressed = crate::color::Oklch {
@@ -172,12 +179,14 @@ impl Palette {
             label_secondary,
             label_tertiary,
             label_quaternary,
-            label_disabled: wash(label_primary, 90),
-            label_on_accent: if relative_luminance(accent) > 0.42 {
-                Color32::from_rgb(0x0b, 0x0b, 0x0c)
-            } else {
-                Color32::WHITE
-            },
+            label_disabled: wash(label_primary, 128),
+            label_on_accent: t("text-text-on-accent").unwrap_or_else(|| {
+                if relative_luminance(accent_fill) > 0.42 {
+                    Color32::from_rgb(0x0b, 0x0b, 0x0c)
+                } else {
+                    Color32::WHITE
+                }
+            }),
 
             border,
             border_subtle: border_muted,
@@ -186,6 +195,8 @@ impl Palette {
             separator: border_muted,
 
             accent,
+            accent_text,
+            accent_fill,
             accent_hover,
             accent_pressed,
             accent_tint: wash(accent, if dark { 51 } else { 31 }),
@@ -204,7 +215,7 @@ impl Palette {
             danger_surface: t("state-bg-danger").unwrap_or(Color32::TRANSPARENT),
             danger_border: t("state-border-danger").unwrap_or(Color32::TRANSPARENT),
 
-            scrollbar_thumb: border_muted,
+            scrollbar_thumb: border,
             scrollbar_thumb_hover: t("border-border-strong").unwrap_or(border),
             scrim: t("overlay-simple-overlay-scrim").unwrap_or(Color32::TRANSPARENT),
             shadow: t(if dark {
@@ -300,6 +311,7 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::contrast_ratio;
     use crate::theme::{Theme, ThemeMode};
 
     #[test]
@@ -310,6 +322,8 @@ mod tests {
                 let p = theme.palette;
                 assert_eq!(p.label_primary.a(), 255, "{} label", info.id);
                 assert_eq!(p.accent.a(), 255, "{} accent", info.id);
+                assert_eq!(p.accent_text.a(), 255, "{} accent text", info.id);
+                assert_eq!(p.accent_fill.a(), 255, "{} accent fill", info.id);
                 assert_ne!(p.bg_page, p.label_primary, "{} surfaces", info.id);
                 assert_ne!(p.accent, p.accent_tint, "{} accent tint", info.id);
             }
@@ -324,7 +338,9 @@ mod tests {
         assert_eq!(light.bg_base, Color32::from_rgb(0xff, 0xff, 0xff));
         assert_eq!(light.bg_elevated, Color32::from_rgb(0xf5, 0xf5, 0xf7));
         assert_eq!(light.accent, Color32::from_rgb(0x00, 0x7a, 0xff));
-        assert_eq!(light.contrast, Color32::from_rgb(0x00, 0x7a, 0xff));
+        assert_eq!(light.accent_text, Color32::from_rgb(0x00, 0x66, 0xd6));
+        assert_eq!(light.accent_fill, Color32::from_rgb(0x00, 0x66, 0xd6));
+        assert_eq!(light.contrast, Color32::from_rgb(0x00, 0x66, 0xd6));
         assert_eq!(light.label_contrast, Color32::WHITE);
         assert_eq!(light.label_primary, Color32::from_rgb(0x1d, 0x1d, 0x1f));
         assert_eq!(light.label_secondary, Color32::from_rgb(0x6e, 0x6e, 0x73));
@@ -332,11 +348,52 @@ mod tests {
         assert_eq!(dark.bg_base, Color32::from_rgb(0x3a, 0x3a, 0x3c));
         assert_eq!(dark.bg_elevated, Color32::from_rgb(0x2c, 0x2c, 0x2e));
         assert_eq!(dark.accent, Color32::from_rgb(0x0a, 0x84, 0xff));
-        assert_eq!(dark.contrast, Color32::from_rgb(0x0a, 0x84, 0xff));
+        assert_eq!(dark.accent_text, Color32::from_rgb(0x64, 0xaf, 0xff));
+        assert_eq!(dark.accent_fill, Color32::from_rgb(0x00, 0x6e, 0xd6));
+        assert_eq!(dark.contrast, Color32::from_rgb(0x00, 0x6e, 0xd6));
         assert_eq!(dark.label_contrast, Color32::WHITE);
         assert_eq!(dark.label_primary, Color32::from_rgb(0xf5, 0xf5, 0xf7));
-        assert_eq!(dark.label_secondary, Color32::from_rgb(0x98, 0x98, 0x9d));
+        assert_eq!(dark.label_secondary, Color32::from_rgb(0xa8, 0xa8, 0xad));
         assert_eq!(dark.label_tertiary, Color32::from_rgb(0x63, 0x63, 0x66));
+    }
+
+    #[test]
+    fn system_blue_text_and_solid_fills_meet_wcag_aa() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Theme::named("system-blue", mode).palette;
+            let surfaces = [
+                ("page", p.bg_page),
+                ("base", p.bg_base),
+                ("elevated", p.bg_elevated),
+            ];
+            let text_roles = [
+                ("primary", p.label_primary),
+                ("secondary", p.label_secondary),
+                ("accent_text", p.accent_text),
+                ("danger", p.danger),
+            ];
+
+            for (surface_name, surface) in surfaces {
+                for (role_name, ink) in text_roles {
+                    let ratio = contrast_ratio(ink, surface);
+                    assert!(
+                        ratio >= 4.5,
+                        "{mode:?} {role_name} on {surface_name}: {ratio:.3}:1"
+                    );
+                }
+            }
+
+            let primary_ratio = contrast_ratio(p.label_contrast, p.contrast);
+            assert!(
+                primary_ratio >= 4.5,
+                "{mode:?} primary: {primary_ratio:.3}:1"
+            );
+            let accent_ratio = contrast_ratio(p.label_on_accent, p.accent_fill);
+            assert!(
+                accent_ratio >= 4.5,
+                "{mode:?} label_on_accent: {accent_ratio:.3}:1"
+            );
+        }
     }
 
     #[test]

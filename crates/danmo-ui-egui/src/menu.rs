@@ -208,7 +208,11 @@ fn menu_row(
     let enabled = enabled && ui.is_enabled();
     let painter = ui.painter();
     let label_color = if !enabled {
-        palette.label_disabled
+        paint::dim(if danger {
+            palette.danger
+        } else {
+            palette.label_primary
+        })
     } else if danger {
         palette.danger
     } else {
@@ -227,7 +231,7 @@ fn menu_row(
             if enabled {
                 palette.label_tertiary
             } else {
-                palette.label_disabled
+                paint::dim(palette.label_tertiary)
             },
         )
     });
@@ -254,7 +258,12 @@ fn menu_row(
         .unwrap_or(0.0);
     let width = natural.max(stored);
     ui.data_mut(|data| data.insert_temp(width_key, width));
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_H), sense);
     let painter = ui.painter();
     let radius = CornerRadius::same(4);
 
@@ -268,10 +277,31 @@ fn menu_row(
     } else {
         0.0
     };
+    let press_t = if enabled {
+        motion::press(
+            ui.ctx(),
+            response.id.with("press"),
+            response.is_pointer_button_down_on(),
+            theme.motion.press,
+        )
+    } else {
+        0.0
+    };
     if hover_t > 0.0 {
-        painter.rect_filled(rect, radius, paint::fade(palette.row_active, hover_t));
+        painter.rect_filled(
+            rect,
+            radius,
+            paint::fade(palette.row_active, hover_t * (1.0 - press_t)),
+        );
     }
-    if response.has_focus() {
+    if press_t > 0.0 {
+        painter.rect_filled(
+            rect,
+            radius,
+            paint::fade(palette.surface_inset_hover, press_t),
+        );
+    }
+    if enabled && response.has_focus() {
         painter.rect_stroke(
             rect,
             radius,
@@ -293,7 +323,7 @@ fn menu_row(
             if enabled {
                 palette.label_primary
             } else {
-                palette.label_disabled
+                paint::dim(palette.label_primary)
             },
         );
         right -= GAP;
@@ -317,8 +347,10 @@ fn menu_row(
             ),
             if danger {
                 label_color
-            } else {
+            } else if enabled {
                 palette.label_tertiary
+            } else {
+                paint::dim(palette.label_tertiary)
             },
         );
         x += icon_w;

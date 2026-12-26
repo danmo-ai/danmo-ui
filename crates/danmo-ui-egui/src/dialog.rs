@@ -138,11 +138,24 @@ impl<'a> Dialog<'a> {
                         response.hovered(),
                         theme.motion.hover,
                     );
+                    let press_t = motion::press(
+                        ui.ctx(),
+                        response.id.with("press"),
+                        response.is_pointer_button_down_on(),
+                        theme.motion.press,
+                    );
                     if hover_t > 0.0 {
                         painter.rect_filled(
                             rect,
                             CornerRadius::same(4),
-                            paint::fade(theme.palette.surface_inset, hover_t),
+                            paint::fade(theme.palette.surface_inset, hover_t * (1.0 - press_t)),
+                        );
+                    }
+                    if press_t > 0.0 {
+                        painter.rect_filled(
+                            rect,
+                            CornerRadius::same(4),
+                            paint::fade(theme.palette.surface_inset_hover, press_t),
                         );
                     }
                     Icon::Close.paint(painter, rect.shrink(4.0), theme.palette.label_secondary);

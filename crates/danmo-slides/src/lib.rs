@@ -3428,12 +3428,12 @@ impl SlidesView {
                     .icon_only(true)
                     .show(ui, |ui| {
                         for layout in &layouts {
-                            if menu_item(ui, &layout.name, None, None, false).clicked() {
+                            if menu_item(ui, &layout.name, None, None, true).clicked() {
                                 layout_choice = Some(layout.part_path.clone());
                             }
                         }
                         ui.separator();
-                        if menu_item(ui, "默认背景", None, None, false).clicked() {
+                        if menu_item(ui, "默认背景", None, None, true).clicked() {
                             background_choice = Some(None);
                         }
                         for (label, color) in [
@@ -3441,7 +3441,7 @@ impl SlidesView {
                             ("浅强调", fill_hex(theme.palette.accent_tint)),
                             ("深色", fill_hex(theme.palette.label_primary)),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 background_choice = Some(Some(color));
                             }
                         }
@@ -3474,7 +3474,7 @@ impl SlidesView {
                             ("右箭头", "rightArrow"),
                             ("燕尾形", "chevron"),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 self.tool = Tool::Shape(geometry);
                                 self.drag = None;
                             }
@@ -3569,7 +3569,7 @@ impl SlidesView {
                             10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 48.0,
                             54.0, 60.0, 72.0,
                         ] {
-                            if menu_item(ui, &format!("{preset:.0} pt"), None, None, !enabled)
+                            if menu_item(ui, &format!("{preset:.0} pt"), None, None, enabled)
                                 .clicked()
                                 && enabled
                             {
@@ -3598,7 +3598,7 @@ impl SlidesView {
                             ("危险色", fill_hex(theme.palette.danger)),
                             ("白色", "#ffffff".to_owned()),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 if let Some(face) = &face {
                                     let patch = betteroffice_pptx::TextStylePatch {
                                         color: Some(color),
@@ -3620,7 +3620,7 @@ impl SlidesView {
                     .show(ui, |ui| {
                         for (label, value) in [("正常", 0.0), ("上标", 30.0), ("下标", -25.0)]
                         {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 if let Some(face) = &face {
                                     let patch = betteroffice_pptx::TextStylePatch {
                                         baseline_pct: Some(value),
@@ -3692,7 +3692,7 @@ impl SlidesView {
                             ),
                             ("删除列", TableAction::DeleteColumn, enabled && columns > 1),
                         ] {
-                            if menu_item(ui, label, None, None, !allowed).clicked() && allowed {
+                            if menu_item(ui, label, None, None, allowed).clicked() && allowed {
                                 table_action = Some(action);
                             }
                         }
@@ -3704,7 +3704,7 @@ impl SlidesView {
                     .icon(Icon::Palette)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "无填充", None, None, false).clicked() {
+                        if menu_item(ui, "无填充", None, None, true).clicked() {
                             fill_choice = Some(None);
                         }
                         for (label, color) in [
@@ -3712,7 +3712,7 @@ impl SlidesView {
                             ("浅强调", fill_hex(theme.palette.accent_tint)),
                             ("白色", "#ffffff".to_owned()),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 fill_choice = Some(Some(color));
                             }
                         }
@@ -3721,7 +3721,7 @@ impl SlidesView {
                     .icon(Icon::Square)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "无边框", None, None, false).clicked() {
+                        if menu_item(ui, "无边框", None, None, true).clicked() {
                             stroke_choice = Some(None);
                         }
                         for (label, color) in [
@@ -3729,7 +3729,7 @@ impl SlidesView {
                             ("强调色", fill_hex(theme.palette.accent)),
                             ("危险色", fill_hex(theme.palette.danger)),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 stroke_choice = Some(Some((color, current_stroke_width)));
                             }
                         }
@@ -3739,7 +3739,7 @@ impl SlidesView {
                     .icon_only(true)
                     .show(ui, |ui| {
                         for (label, width) in [("1 磅", 1.0), ("2 磅", 2.0)] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 stroke_choice = Some(Some((current_stroke_color.clone(), width)));
                             }
                         }
@@ -3748,26 +3748,26 @@ impl SlidesView {
                     .icon(Icon::MoreHorizontal)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "置于顶层", None, None, false).clicked() {
+                        if menu_item(ui, "置于顶层", None, None, true).clicked() {
                             arrange = Some(true);
                         }
-                        if menu_item(ui, "置于底层", None, None, false).clicked() {
+                        if menu_item(ui, "置于底层", None, None, true).clicked() {
                             arrange = Some(false);
                         }
                         ui.separator();
-                        if menu_item(ui, "上移一层", None, None, false).clicked() {
+                        if menu_item(ui, "上移一层", None, None, true).clicked() {
                             arrange_step = Some(true);
                         }
-                        if menu_item(ui, "下移一层", None, None, false).clicked() {
+                        if menu_item(ui, "下移一层", None, None, true).clicked() {
                             arrange_step = Some(false);
                         }
                         ui.separator();
-                        if menu_item(ui, "复制图形", None, None, false).clicked() {
+                        if menu_item(ui, "复制图形", None, None, true).clicked() {
                             if let Some(shape_id) = shape_id.clone() {
                                 self.copied = self.presentation.shape_copy(self.current, &shape_id);
                             }
                         }
-                        if menu_item(ui, "粘贴图形", None, None, !self.copied.is_some()).clicked()
+                        if menu_item(ui, "粘贴图形", None, None, self.copied.is_some()).clicked()
                         {
                             if let Some(clip) = self.copied.clone() {
                                 match self.presentation.paste_shape(
@@ -3781,7 +3781,7 @@ impl SlidesView {
                                 invalidate = true;
                             }
                         }
-                        if menu_item(ui, "删除图形", None, None, false).clicked() {
+                        if menu_item(ui, "删除图形", None, None, true).clicked() {
                             if let Some(shape_id) = shape_id.clone() {
                                 if let Err(error) =
                                     self.presentation.remove_shape(self.current, &shape_id)
@@ -3796,7 +3796,7 @@ impl SlidesView {
                             menu_item(ui, "形状无可调参数", None, None, true);
                         } else {
                             for (label, adjustments) in &adjustment_presets {
-                                if menu_item(ui, label, None, None, false).clicked() {
+                                if menu_item(ui, label, None, None, true).clicked() {
                                     adjustment_choice = Some(adjustments.clone());
                                 }
                             }
@@ -3814,7 +3814,7 @@ impl SlidesView {
                             ("垂直居中", ShapeAlignment::VerticalCenter),
                             ("底部对齐", ShapeAlignment::Bottom),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 align_shape = Some(value);
                             }
                         }
@@ -4117,7 +4117,7 @@ impl SlidesView {
                                 ("强调色", fill_hex(theme.palette.accent)),
                                 ("危险色", fill_hex(theme.palette.danger)),
                             ] {
-                                if menu_item(ui, label, None, None, false).clicked() {
+                                if menu_item(ui, label, None, None, true).clicked() {
                                     format = Some(betteroffice_pptx::TextStylePatch {
                                         color: Some(color),
                                         ..Default::default()

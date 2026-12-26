@@ -66,6 +66,13 @@ pub fn relative_luminance(color: Color32) -> f32 {
         + 0.0722 * srgb_to_linear(color.b())
 }
 
+/// WCAG contrast ratio between two opaque colours (1:1 through 21:1).
+pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+    let a = relative_luminance(a);
+    let b = relative_luminance(b);
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 fn srgb_to_linear(value: u8) -> f32 {
     let v = value as f32 / 255.0;
     if v <= 0.040_45 {
@@ -188,5 +195,18 @@ mod seed_tests {
     fn luminance_orders_black_white() {
         assert!(relative_luminance(Color32::WHITE) > relative_luminance(Color32::BLACK));
         assert!(relative_luminance(Color32::WHITE) > 0.9);
+    }
+
+    #[test]
+    fn contrast_ratio_matches_wcag_reference_values() {
+        assert!((contrast_ratio(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.001);
+        assert_eq!(contrast_ratio(Color32::WHITE, Color32::WHITE), 1.0);
+
+        let apple_blue = Color32::from_rgb(0x00, 0x7a, 0xff);
+        assert!((contrast_ratio(apple_blue, Color32::WHITE) - 4.017).abs() < 0.001);
+        assert_eq!(
+            contrast_ratio(apple_blue, Color32::WHITE),
+            contrast_ratio(Color32::WHITE, apple_blue)
+        );
     }
 }

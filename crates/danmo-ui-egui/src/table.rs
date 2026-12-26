@@ -38,6 +38,7 @@ pub struct Table<'a> {
     selection: Option<&'a mut Option<usize>>,
     sort: Option<&'a mut Option<(usize, bool)>>,
     min_width: f32,
+    enabled: bool,
 }
 
 impl<'a> Table<'a> {
@@ -53,6 +54,7 @@ impl<'a> Table<'a> {
             selection: None,
             sort: None,
             min_width: 0.0,
+            enabled: true,
         }
     }
 
@@ -90,6 +92,11 @@ impl<'a> Table<'a> {
         self
     }
 
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
     /// Render the table. `add` draws one cell into the provided `Ui`.
     pub fn show(self, ui: &mut Ui, mut add: impl FnMut(&mut Ui, usize, usize)) {
         let available = ui.available_width().max(80.0);
@@ -115,6 +122,7 @@ impl<'a> Table<'a> {
     ) {
         let theme = theme(ui.ctx());
         let palette = theme.palette;
+        let enabled = self.enabled && ui.is_enabled();
         let widths = column_widths(self.columns, total_width);
 
         if !self.columns.is_empty() {
@@ -127,7 +135,7 @@ impl<'a> Table<'a> {
                     egui::Pos2::new(x, header_rect.top()),
                     Vec2::new(*width, self.header_height),
                 );
-                let sense = if sort.is_some() {
+                let sense = if enabled && sort.is_some() {
                     Sense::click()
                 } else {
                     Sense::hover()
@@ -137,7 +145,7 @@ impl<'a> Table<'a> {
                 let hover_t = motion::hover(
                     ui.ctx(),
                     response.id.with("hover"),
-                    sort.is_some() && response.hovered(),
+                    enabled && sort.is_some() && response.hovered(),
                     theme.motion.hover,
                 );
                 if hover_t > 0.0 {
@@ -157,7 +165,11 @@ impl<'a> Table<'a> {
                 let galley = clipped.layout_no_wrap(
                     column.title.to_owned(),
                     theme.font_id(TextRole::Caption),
-                    palette.label_tertiary,
+                    if enabled {
+                        palette.label_tertiary
+                    } else {
+                        paint::dim(palette.label_tertiary)
+                    },
                 );
                 clipped.galley(
                     egui::Pos2::new(cell.left() + 6.0, cell.center().y - galley.size().y / 2.0),
@@ -181,7 +193,7 @@ impl<'a> Table<'a> {
                         turn * std::f32::consts::PI,
                     );
                 }
-                if response.has_focus() {
+                if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
                     ui.painter().rect_stroke(
                         cell.shrink(1.0),
                         CornerRadius::same(theme.radius.button),
@@ -191,10 +203,15 @@ impl<'a> Table<'a> {
                 }
                 response.widget_info(|| {
                     let mut info = match sorted {
-                        Some(_) => {
-                            WidgetInfo::selected(egui::Role::ColumnHeader, true, true, column.title)
+                        Some(_) => WidgetInfo::selected(
+                            egui::Role::ColumnHeader,
+                            enabled,
+                            true,
+                            column.title,
+                        ),
+                        None => {
+                            WidgetInfo::labeled(egui::Role::ColumnHeader, enabled, column.title)
                         }
-                        None => WidgetInfo::labeled(egui::Role::ColumnHeader, true, column.title),
                     };
                     if let Some(ascending) = sorted {
                         info.current_text_value =
@@ -228,12 +245,17 @@ impl<'a> Table<'a> {
             .auto_shrink([false, true])
             .show_rows(ui, row_height, self.rows, |ui, range| {
                 for row in range {
+                    let sense = if enabled {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    };
                     let (rect, response) =
-                        ui.allocate_exact_size(Vec2::new(total_width, row_height), Sense::click());
+                        ui.allocate_exact_size(Vec2::new(total_width, row_height), sense);
                     let selected = selection
                         .as_deref()
                         .is_some_and(|value| *value == Some(row));
-                    let focused = response.has_focus();
+                    let focused = enabled && response.has_focus();
                     let pending = ui
                         .data(|data| data.get_temp::<bool>(kbd_pending))
                         .unwrap_or(false);
@@ -250,7 +272,7 @@ impl<'a> Table<'a> {
                     {
                         ui.data_mut(|data| data.insert_temp(kbd_pending, true));
                     }
-                    if focused {
+                    if crate::focus::ring_visible(ui, focused) {
                         ui.painter().rect_stroke(
                             rect,
                             CornerRadius::same(theme.radius.button),
@@ -264,22 +286,33 @@ impl<'a> Table<'a> {
                             .rect_filled(rect, radius, palette.surface_inset);
                     }
                     if selected {
-                        let select_t = motion::toggle(
-                            ui.ctx(),
-                            response.id.with("selected"),
-                            true,
-                            theme.motion.control,
-                        );
+                        let select_t = if enabled {
+                            motion::toggle(
+                                ui.ctx(),
+                                response.id.with("selected"),
+                                true,
+                                theme.motion.control,
+                            )
+                        } else {
+                            1.0
+                        };
                         ui.painter().rect_filled(
                             rect,
                             radius,
-                            paint::fade(palette.accent_tint, select_t),
+                            paint::fade(
+                                if enabled {
+                                    palette.accent_tint
+                                } else {
+                                    paint::dim(palette.accent_tint)
+                                },
+                                select_t,
+                            ),
                         );
                     } else {
                         let hover_t = motion::hover(
                             ui.ctx(),
                             response.id.with("hover"),
-                            response.hovered(),
+                            enabled && response.hovered(),
                             theme.motion.hover,
                         );
                         if hover_t > 0.0 {
@@ -298,7 +331,9 @@ impl<'a> Table<'a> {
                         );
                         ui.scope_builder(
                             egui::UiBuilder::new().max_rect(cell.shrink2(Vec2::new(6.0, 0.0))),
-                            |ui| add(ui, row, column),
+                            |ui| {
+                                ui.add_enabled_ui(enabled, |ui| add(ui, row, column));
+                            },
                         );
                         x += *width;
                     }
@@ -309,7 +344,7 @@ impl<'a> Table<'a> {
                     response.widget_info(|| {
                         WidgetInfo::selected(
                             egui::Role::ListItem,
-                            true,
+                            enabled,
                             selected || keyboard_selected,
                             format!("第 {} 行", row + 1),
                         )

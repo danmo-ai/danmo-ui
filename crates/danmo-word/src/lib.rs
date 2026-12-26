@@ -6213,7 +6213,7 @@ impl WordView {
                             .icon_only(true)
                             .show(ui, |ui| {
                                 if headings.is_empty() {
-                                    menu_item(ui, "没有标题", None, None, true);
+                                    menu_item(ui, "没有标题", None, None, false);
                                 }
                                 for heading in &headings {
                                     let indent =
@@ -6223,7 +6223,7 @@ impl WordView {
                                         title = title.chars().take(27).collect::<String>() + "…";
                                     }
                                     let label = format!("{}{}", "  ".repeat(indent), title);
-                                    if menu_item(ui, &label, None, None, false).clicked() {
+                                    if menu_item(ui, &label, None, None, true).clicked() {
                                         outline_jump = Some(heading.index);
                                     }
                                 }
@@ -7457,7 +7457,7 @@ impl WordView {
                             ("宋体", Some("SimSun")),
                             ("等宽", Some("Courier New")),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 font_family = Some(family.map(str::to_owned));
                             }
                         }
@@ -7469,13 +7469,13 @@ impl WordView {
                             ("加宽 2 pt", Some(2.0)),
                             ("清除字符间距", None),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 character_spacing = Some(spacing);
                             }
                         }
                         ui.separator();
                         for size in [10.0, 11.0, 12.0, 14.0, 18.0, 24.0] {
-                            if menu_item(ui, &format!("{size:.0} pt"), None, None, !enabled)
+                            if menu_item(ui, &format!("{size:.0} pt"), None, None, enabled)
                                 .clicked()
                                 && enabled
                             {
@@ -7493,7 +7493,7 @@ impl WordView {
                             ("强调色", color_hex(theme.palette.accent)),
                             ("危险色", color_hex(theme.palette.danger)),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 text_color = Some(color);
                             }
                         }
@@ -7508,13 +7508,12 @@ impl WordView {
                             ("浅绿", color_hex(theme.palette.success_surface)),
                             ("浅蓝", color_hex(theme.palette.accent_tint)),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 highlight = Some(Some(color));
                             }
                         }
                         ui.separator();
-                        if menu_item(ui, "清除高亮", None, None, !enabled).clicked() && enabled
-                        {
+                        if menu_item(ui, "清除高亮", None, None, enabled).clicked() && enabled {
                             highlight = Some(None);
                         }
                     });
@@ -7528,7 +7527,7 @@ impl WordView {
                             ("下标", WordBaseline::Subscript),
                             ("正常文本", WordBaseline::Normal),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 baseline = Some(value);
                             }
                         }
@@ -7538,16 +7537,15 @@ impl WordView {
                             ("全部大写", WordCaps::AllCaps),
                             ("正常大小写", WordCaps::Normal),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 caps_choice = Some(value);
                             }
                         }
                         ui.separator();
-                        if menu_item(ui, "隐藏文字", None, None, !enabled).clicked() && enabled
-                        {
+                        if menu_item(ui, "隐藏文字", None, None, enabled).clicked() && enabled {
                             hidden_choice = Some(true);
                         }
-                        if menu_item(ui, "显示隐藏文字", None, None, !enabled).clicked() && enabled
+                        if menu_item(ui, "显示隐藏文字", None, None, enabled).clicked() && enabled
                         {
                             hidden_choice = Some(false);
                         }
@@ -7594,7 +7592,7 @@ impl WordView {
                     .icon_only(true)
                     .show(ui, |ui| {
                         for (value, label) in &styles {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 style = Some(value.clone());
                             }
                         }
@@ -7606,64 +7604,64 @@ impl WordView {
                     .icon(Icon::Plus)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "在上方插入段落", None, None, false).clicked() {
+                        if menu_item(ui, "在上方插入段落", None, None, true).clicked() {
                             insert = Some((true, String::new()));
                         }
-                        if menu_item(ui, "在下方插入段落", None, None, false).clicked() {
+                        if menu_item(ui, "在下方插入段落", None, None, true).clicked() {
                             insert = Some((false, String::new()));
                         }
-                        if menu_item(ui, "删除段落", None, None, false).clicked() {
+                        if menu_item(ui, "删除段落", None, None, true).clicked() {
                             delete = true;
                         }
                         ui.separator();
-                        if menu_item(ui, "插入脚注", None, None, false).clicked() {
+                        if menu_item(ui, "插入脚注", None, None, true).clicked() {
                             note_choice = Some(WordNoteKind::Footnote);
                         }
-                        if menu_item(ui, "插入尾注", None, None, false).clicked() {
+                        if menu_item(ui, "插入尾注", None, None, true).clicked() {
                             note_choice = Some(WordNoteKind::Endnote);
                         }
                         ui.separator();
-                        if menu_item(ui, "上移段落", None, None, false).clicked() {
+                        if menu_item(ui, "上移段落", None, None, true).clicked() {
                             move_paragraph = Some(true);
                         }
-                        if menu_item(ui, "下移段落", None, None, false).clicked() {
+                        if menu_item(ui, "下移段落", None, None, true).clicked() {
                             move_paragraph = Some(false);
                         }
                         ui.separator();
-                        if menu_item(ui, "段前分页", None, None, false).clicked() {
+                        if menu_item(ui, "段前分页", None, None, true).clicked() {
                             page_break_before = Some(true);
                         }
-                        if menu_item(ui, "取消段前分页", None, None, false).clicked() {
+                        if menu_item(ui, "取消段前分页", None, None, true).clicked() {
                             page_break_before = Some(false);
                         }
                         ui.separator();
-                        if menu_item(ui, "项目符号列表", None, None, false).clicked() {
+                        if menu_item(ui, "项目符号列表", None, None, true).clicked() {
                             paragraph_list = Some(Some(WordListKind::Bullet));
                         }
-                        if menu_item(ui, "编号列表", None, None, false).clicked() {
+                        if menu_item(ui, "编号列表", None, None, true).clicked() {
                             paragraph_list = Some(Some(WordListKind::Numbered));
                         }
-                        if menu_item(ui, "取消列表", None, None, false).clicked() {
+                        if menu_item(ui, "取消列表", None, None, true).clicked() {
                             paragraph_list = Some(None);
                         }
-                        if menu_item(ui, "增加列表级别", None, None, false).clicked() {
+                        if menu_item(ui, "增加列表级别", None, None, true).clicked() {
                             list_level = Some(true);
                         }
-                        if menu_item(ui, "降低列表级别", None, None, false).clicked() {
+                        if menu_item(ui, "降低列表级别", None, None, true).clicked() {
                             list_level = Some(false);
                         }
                         ui.separator();
-                        if menu_item(ui, "从右到左排版", None, None, false).clicked() {
+                        if menu_item(ui, "从右到左排版", None, None, true).clicked() {
                             paragraph_bidi = Some(true);
                         }
-                        if menu_item(ui, "恢复从左到右", None, None, false).clicked() {
+                        if menu_item(ui, "恢复从左到右", None, None, true).clicked() {
                             paragraph_bidi = Some(false);
                         }
                         ui.separator();
-                        if menu_item(ui, "两端对齐", None, None, false).clicked() {
+                        if menu_item(ui, "两端对齐", None, None, true).clicked() {
                             alignment = Some("both");
                         }
-                        if menu_item(ui, "分散对齐", None, None, false).clicked() {
+                        if menu_item(ui, "分散对齐", None, None, true).clicked() {
                             alignment = Some("distribute");
                         }
                     });
@@ -7677,7 +7675,7 @@ impl WordView {
                             ("1.5 倍行距", 1.5),
                             ("双倍行距", 2.0),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 line_spacing = Some(multiplier);
                             }
                         }
@@ -7692,7 +7690,7 @@ impl WordView {
                             ("宽松", 12.0, 12.0),
                             ("大间距", 18.0, 18.0),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 paragraph_spacing = Some((before, after));
                             }
                         }
@@ -7702,7 +7700,7 @@ impl WordView {
                         } else {
                             "与下段同页"
                         };
-                        if menu_item(ui, keep_next_label, None, None, false).clicked() {
+                        if menu_item(ui, keep_next_label, None, None, true).clicked() {
                             keep_with_next_choice = Some(!keep_with_next_on);
                         }
                         let keep_lines_label = if keep_lines_on {
@@ -7710,7 +7708,7 @@ impl WordView {
                         } else {
                             "段中不分页"
                         };
-                        if menu_item(ui, keep_lines_label, None, None, false).clicked() {
+                        if menu_item(ui, keep_lines_label, None, None, true).clicked() {
                             keep_lines_choice = Some(!keep_lines_on);
                         }
                         let widow_label = if widow_on {
@@ -7718,7 +7716,7 @@ impl WordView {
                         } else {
                             "启用孤行控制"
                         };
-                        if menu_item(ui, widow_label, None, None, false).clicked() {
+                        if menu_item(ui, widow_label, None, None, true).clicked() {
                             widow_choice = Some(!widow_on);
                         }
                     });
@@ -7726,10 +7724,10 @@ impl WordView {
                     .icon(Icon::AlignRight)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "增加缩进", None, None, false).clicked() {
+                        if menu_item(ui, "增加缩进", None, None, true).clicked() {
                             indent_delta = Some(24.0);
                         }
-                        if menu_item(ui, "减少缩进", None, None, false).clicked() {
+                        if menu_item(ui, "减少缩进", None, None, true).clicked() {
                             indent_delta = Some(-24.0);
                         }
                         ui.separator();
@@ -7739,7 +7737,7 @@ impl WordView {
                             ("右缩进 24 pt", IndentOp::Right),
                             ("清除段落缩进", IndentOp::Clear),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 indent_op = Some(op);
                             }
                         }
@@ -7751,7 +7749,7 @@ impl WordView {
                             ("右对齐制表位 288 pt", TabOp::Right288),
                             ("清除制表位", TabOp::Clear),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 tab_op = Some(op);
                             }
                         }
@@ -7764,12 +7762,12 @@ impl WordView {
                             ("浅强调", color_hex(theme.palette.accent_tint)),
                             ("浅灰", color_hex(theme.palette.fill_secondary)),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 paragraph_shading_choice = Some(Some(color));
                             }
                         }
                         ui.separator();
-                        if menu_item(ui, "清除底纹", None, None, false).clicked() {
+                        if menu_item(ui, "清除底纹", None, None, true).clicked() {
                             paragraph_shading_choice = Some(None);
                         }
                     });
@@ -7782,7 +7780,7 @@ impl WordView {
                             ("下边框", WordParagraphBorder::Bottom),
                             ("无边框", WordParagraphBorder::None),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 paragraph_border_choice = Some(preset);
                             }
                         }
@@ -7812,7 +7810,7 @@ impl WordView {
                             ("3 × 3 表格", 3, 3),
                             ("4 × 4 表格", 4, 4),
                         ] {
-                            if menu_item(ui, label, None, None, selected.is_none()).clicked()
+                            if menu_item(ui, label, None, None, selected.is_some()).clicked()
                                 && selected.is_some()
                             {
                                 insert_table = Some((rows, cols));
@@ -7826,10 +7824,10 @@ impl WordView {
                     .icon(Icon::File)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "纵向", None, None, false).clicked() {
+                        if menu_item(ui, "纵向", None, None, true).clicked() {
                             page_orientation = Some(false);
                         }
-                        if menu_item(ui, "横向", None, None, false).clicked() {
+                        if menu_item(ui, "横向", None, None, true).clicked() {
                             page_orientation = Some(true);
                         }
                         ui.separator();
@@ -7838,7 +7836,7 @@ impl WordView {
                             ("常规边距", 1_440.0),
                             ("宽边距", 2_160.0),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 page_margin = Some(margin);
                             }
                         }
@@ -7850,7 +7848,7 @@ impl WordView {
                             WordPaperSize::Letter,
                             WordPaperSize::Legal,
                         ] {
-                            if menu_item(ui, size.label(), None, None, false).clicked() {
+                            if menu_item(ui, size.label(), None, None, true).clicked() {
                                 page_size = Some(size);
                             }
                         }
@@ -7861,7 +7859,7 @@ impl WordView {
                             ("页面底端对齐", WordSectionVerticalAlignment::Bottom),
                             ("页面两端对齐", WordSectionVerticalAlignment::Both),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 vertical_align_choice = Some(alignment);
                             }
                         }
@@ -7870,30 +7868,30 @@ impl WordView {
                     .icon(Icon::FileText)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "编辑页眉", None, None, false).clicked() {
+                        if menu_item(ui, "编辑页眉", None, None, true).clicked() {
                             header_footer_choice = Some((false, false, false));
                         }
-                        if menu_item(ui, "编辑页脚", None, None, false).clicked() {
+                        if menu_item(ui, "编辑页脚", None, None, true).clicked() {
                             header_footer_choice = Some((true, false, false));
                         }
                         ui.separator();
-                        if menu_item(ui, "编辑首页页眉", None, None, false).clicked() {
+                        if menu_item(ui, "编辑首页页眉", None, None, true).clicked() {
                             header_footer_choice = Some((false, true, false));
                         }
-                        if menu_item(ui, "编辑首页页脚", None, None, false).clicked() {
+                        if menu_item(ui, "编辑首页页脚", None, None, true).clicked() {
                             header_footer_choice = Some((true, true, false));
                         }
-                        if menu_item(ui, "关闭首页不同", None, None, false).clicked() {
+                        if menu_item(ui, "关闭首页不同", None, None, true).clicked() {
                             disable_title_page = true;
                         }
                         ui.separator();
-                        if menu_item(ui, "编辑偶数页页眉", None, None, false).clicked() {
+                        if menu_item(ui, "编辑偶数页页眉", None, None, true).clicked() {
                             header_footer_choice = Some((false, false, true));
                         }
-                        if menu_item(ui, "编辑偶数页页脚", None, None, false).clicked() {
+                        if menu_item(ui, "编辑偶数页页脚", None, None, true).clicked() {
                             header_footer_choice = Some((true, false, true));
                         }
-                        if menu_item(ui, "关闭奇偶页不同", None, None, false).clicked() {
+                        if menu_item(ui, "关闭奇偶页不同", None, None, true).clicked() {
                             disable_even_odd = true;
                         }
                     });
@@ -7903,7 +7901,7 @@ impl WordView {
                     .show(ui, |ui| {
                         for (label, count) in [("单栏", 1u8), ("两栏", 2), ("三栏", 3), ("四栏", 4)]
                         {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 column_choice = Some(count);
                             }
                         }
@@ -7913,7 +7911,7 @@ impl WordView {
                             ("栏间距 36 pt", 36.0),
                             ("栏间距 54 pt", 54.0),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 column_spacing = Some(space);
                             }
                         }
@@ -7923,7 +7921,7 @@ impl WordView {
                         } else {
                             "显示栏间分隔线"
                         };
-                        if menu_item(ui, separator_label, None, None, false).clicked() {
+                        if menu_item(ui, separator_label, None, None, true).clicked() {
                             column_separator = Some(!column_separator_on);
                         }
                     });
@@ -7936,7 +7934,7 @@ impl WordView {
                             ("粗边框", WordPageBorder::Thick),
                             ("无边框", WordPageBorder::None),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 page_border_choice = Some(preset);
                             }
                         }
@@ -7950,7 +7948,7 @@ impl WordView {
                             ("页码 / 总页数", WordPageNumber::PageOf),
                             ("第 X 页 / 共 Y 页", WordPageNumber::ChinesePageOf),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 page_number_choice = Some(Some(style));
                             }
                         }
@@ -7962,19 +7960,19 @@ impl WordView {
                             ("小写字母页码", WordPageNumberFormat::LowerLetter),
                             ("大写字母页码", WordPageNumberFormat::UpperLetter),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 page_number_format_choice = Some(format);
                             }
                         }
                         ui.separator();
-                        if menu_item(ui, "从第 1 页开始编号", None, None, false).clicked() {
+                        if menu_item(ui, "从第 1 页开始编号", None, None, true).clicked() {
                             page_number_start_choice = Some(Some(1));
                         }
-                        if menu_item(ui, "清除起始页码", None, None, false).clicked() {
+                        if menu_item(ui, "清除起始页码", None, None, true).clicked() {
                             page_number_start_choice = Some(None);
                         }
                         ui.separator();
-                        if menu_item(ui, "移除页码", None, None, false).clicked() {
+                        if menu_item(ui, "移除页码", None, None, true).clicked() {
                             page_number_choice = Some(None);
                         }
                     });
@@ -7987,12 +7985,12 @@ impl WordView {
                             ("机密", "CONFIDENTIAL"),
                             ("内部资料", "内部资料"),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 watermark_choice = Some(text.to_owned());
                             }
                         }
                         ui.separator();
-                        if menu_item(ui, "移除水印", None, None, false).clicked() {
+                        if menu_item(ui, "移除水印", None, None, true).clicked() {
                             watermark_choice = Some(String::new());
                         }
                     });
@@ -8015,7 +8013,7 @@ impl WordView {
                             ("向下合并单元格", TableOp::MergeDown),
                             ("拆分单元格", TableOp::SplitCell),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_op = Some(op);
                             }
                         }
@@ -8025,12 +8023,12 @@ impl WordView {
                             ("当前列缩窄 24 pt", TableOp::NarrowColumn),
                             ("平均分布列宽", TableOp::DistributeColumns),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_op = Some(op);
                             }
                         }
                         ui.separator();
-                        if menu_item(ui, "删除当前表格", None, None, !enabled).clicked() && enabled
+                        if menu_item(ui, "删除当前表格", None, None, enabled).clicked() && enabled
                         {
                             delete_table = selected_cell.map(|(table, _, _)| table);
                         }
@@ -8045,7 +8043,7 @@ impl WordView {
                             ("浅灰底纹", TableStyleOp::ShadeGray),
                             ("清除底纹", TableStyleOp::ShadeClear),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }
@@ -8055,7 +8053,7 @@ impl WordView {
                             ("外边框", TableStyleOp::BordersOuter),
                             ("无边框", TableStyleOp::BordersNone),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }
@@ -8065,7 +8063,7 @@ impl WordView {
                             ("单元格垂直居中", TableStyleOp::AlignCenter),
                             ("单元格底端对齐", TableStyleOp::AlignBottom),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }
@@ -8074,7 +8072,7 @@ impl WordView {
                             ("重复表头行", TableStyleOp::HeaderOn),
                             ("取消重复表头", TableStyleOp::HeaderOff),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }
@@ -8084,7 +8082,7 @@ impl WordView {
                             ("单元格下边框", TableStyleOp::CellBorderBottom),
                             ("清除单元格边框", TableStyleOp::CellBorderNone),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }
@@ -8100,7 +8098,7 @@ impl WordView {
                             ("固定行高 36 pt", TableStyleOp::RowHeightExact),
                             ("自动行高", TableStyleOp::RowHeightClear),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }
@@ -8109,7 +8107,7 @@ impl WordView {
                             ("禁止跨页断行", TableStyleOp::CantSplitOn),
                             ("允许跨页断行", TableStyleOp::CantSplitOff),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }
@@ -8120,7 +8118,7 @@ impl WordView {
                             ("宽边距", TableStyleOp::MarginWide),
                             ("清除单元格边距", TableStyleOp::MarginClear),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }
@@ -8133,7 +8131,7 @@ impl WordView {
                                 TableStyleOp::DirectionCounterClockwise,
                             ),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }
@@ -8145,7 +8143,7 @@ impl WordView {
                             ("表格自动调整", TableStyleOp::TableAutofit),
                             ("表格固定布局", TableStyleOp::TableFixed),
                         ] {
-                            if menu_item(ui, label, None, None, !enabled).clicked() && enabled {
+                            if menu_item(ui, label, None, None, enabled).clicked() && enabled {
                                 table_style = Some(op);
                             }
                         }

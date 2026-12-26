@@ -70,3 +70,14 @@ fn reduce_motion_snaps_appear_and_hover() {
     harness.step();
     assert_eq!(value.get(), 1.0);
 }
+
+#[test]
+fn reduce_motion_disables_builtin_egui_animation_time() {
+    let ctx = egui::Context::default();
+    danmo_ui_egui::install(&ctx);
+    assert!(ctx.global_style().animation_time > 0.0);
+    danmo_ui_egui::set_reduce_motion(&ctx, true);
+    assert_eq!(ctx.global_style().animation_time, 0.0);
+    danmo_ui_egui::set_reduce_motion(&ctx, false);
+    assert!(ctx.global_style().animation_time > 0.0);
+}

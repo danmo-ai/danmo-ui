@@ -41,7 +41,7 @@ impl<'a> Keycap<'a> {
             theme.medium_font(spec::UI_MICRO.size),
             match self.tone {
                 KeycapTone::Ghost => p.label_tertiary,
-                KeycapTone::Selected => p.accent,
+                KeycapTone::Selected => p.accent_text,
                 KeycapTone::Neutral => p.label_secondary,
             },
         );
@@ -66,7 +66,7 @@ impl<'a> Keycap<'a> {
         }
         let ink = match self.tone {
             KeycapTone::Ghost => p.label_tertiary,
-            KeycapTone::Selected => p.accent,
+            KeycapTone::Selected => p.accent_text,
             KeycapTone::Neutral => p.label_secondary,
         };
         painter.galley(

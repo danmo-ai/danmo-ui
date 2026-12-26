@@ -119,11 +119,15 @@ impl<'a> Slider<'a> {
         }
 
         let row_height = 28.0;
+        let sense = if enabled {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        };
         let (rect, mut response, value_rect) = if inline_value {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = value_gap;
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(width, row_height), Sense::click_and_drag());
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row_height), sense);
                 let value_rect = ui
                     .allocate_exact_size(Vec2::new(value_width, row_height), Sense::hover())
                     .0;
@@ -131,10 +135,8 @@ impl<'a> Slider<'a> {
             })
             .inner
         } else {
-            let (rect, response) = ui.allocate_exact_size(
-                Vec2::new(requested_width, row_height),
-                Sense::click_and_drag(),
-            );
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(requested_width, row_height), sense);
             (rect, response, None)
         };
         let knob_radius = 7.0;
@@ -150,7 +152,7 @@ impl<'a> Slider<'a> {
             if enabled {
                 theme.palette.fill_tertiary
             } else {
-                theme.palette.fill_secondary
+                paint::dim(theme.palette.fill_tertiary)
             },
         );
         if let Some(value_rect) = value_rect {
@@ -227,11 +229,11 @@ impl<'a> Slider<'a> {
         let fill_color = if enabled {
             crate::core::mix(theme.palette.accent, theme.palette.accent_pressed, press_t)
         } else {
-            theme.palette.label_quaternary
+            paint::dim(theme.palette.accent)
         };
         painter.rect_filled(filled, radius, fill_color);
         if enabled {
-            paint::lit_top(painter, filled, radius, theme.palette.elevation_lit);
+            paint::lit_top_for_theme(&theme, painter, filled, radius, theme.palette.elevation_lit);
         }
         let knob_x = track.left() + track.width() * fraction;
         let knob = egui::Pos2::new(knob_x, track.center().y);
@@ -251,7 +253,7 @@ impl<'a> Slider<'a> {
             if enabled {
                 theme.palette.switch_thumb
             } else {
-                theme.palette.fill_quaternary
+                paint::dim(theme.palette.switch_thumb)
             },
         );
         painter.circle_stroke(
@@ -262,11 +264,11 @@ impl<'a> Slider<'a> {
                 if enabled {
                     crate::core::mix(theme.palette.accent, theme.palette.accent_pressed, press_t)
                 } else {
-                    theme.palette.label_quaternary
+                    paint::dim(theme.palette.accent)
                 },
             ),
         );
-        if response.has_focus() {
+        if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
             painter.rect_stroke(
                 rect,
                 CornerRadius::same(theme.radius.button),

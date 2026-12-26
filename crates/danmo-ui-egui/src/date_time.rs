@@ -131,6 +131,7 @@ impl<'a> DateTimeField<'a> {
             let popup_pos = egui::Pos2::new(row.rect.left(), row.rect.bottom() + 4.0);
             let popup = egui::Area::new(popup_id)
                 .order(egui::Order::Foreground)
+                .fade_in(false)
                 .fixed_pos(popup_pos)
                 .show(ui.ctx(), |ui| {
                     egui::Frame::popup(&ui.ctx().global_style())
@@ -219,9 +220,9 @@ impl<'a> DateTimeField<'a> {
                                         );
                                         if is_selected || select_t > 0.0 {
                                             let fill = if is_selected {
-                                                theme.palette.accent
+                                                theme.palette.accent_fill
                                             } else {
-                                                theme.palette.accent.gamma_multiply(select_t)
+                                                theme.palette.accent_fill.gamma_multiply(select_t)
                                             };
                                             ui.painter().rect_filled(
                                                 rect,

@@ -29,6 +29,16 @@ fn disabled_buttons_and_menu_triggers_do_not_activate() {
             {
                 state.activations += 1;
             }
+            if Button::new("加载按钮").loading(true).show(ui).clicked() {
+                state.activations += 1;
+            }
+            if IconButton::new(Icon::Refresh, "加载图标")
+                .loading(true)
+                .show(ui)
+                .clicked()
+            {
+                state.activations += 1;
+            }
             if MenuButton::new("禁用菜单")
                 .icon(Icon::MoreHorizontal)
                 .icon_only(true)
@@ -48,6 +58,8 @@ fn disabled_buttons_and_menu_triggers_do_not_activate() {
     harness.get_by_label("禁用按钮").click();
     harness.get_by_label("禁用图标").click();
     harness.get_by_label("禁用菜单").click();
+    harness.get_by_label("加载按钮").click();
+    harness.get_by_label("加载图标").click();
     harness.run_steps(3);
 
     assert_eq!(harness.state().activations, 0);

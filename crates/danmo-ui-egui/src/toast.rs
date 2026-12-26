@@ -134,6 +134,7 @@ impl ToastHost {
         let reduce = crate::motion::reduce_motion(ctx);
         let mut clicked = None;
         egui::Area::new(Id::unique("danmo-toast-host"))
+            .fade_in(false)
             .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -20.0))
             .order(egui::Order::Foreground)
             .interactable(true)
@@ -228,7 +229,7 @@ fn toast_icon(theme: &danmo_ui_core::Theme, tone: Tone) -> (Icon, egui::Color32)
         Tone::Success => (Icon::Check, theme.palette.success),
         Tone::Warning => (Icon::Alert, theme.palette.warning),
         Tone::Danger => (Icon::Alert, theme.palette.danger),
-        Tone::Accent => (Icon::Info, theme.palette.accent),
+        Tone::Accent => (Icon::Info, theme.palette.accent_text),
         Tone::Neutral => (Icon::Info, theme.palette.label_secondary),
     }
 }

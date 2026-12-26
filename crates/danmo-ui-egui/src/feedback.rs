@@ -25,7 +25,7 @@ pub fn tone_colors(theme: &Theme, tone: Tone) -> (Color32, Color32, Color32) {
     let p = &theme.palette;
     match tone {
         Tone::Neutral => (p.surface_inset, p.border_subtle, p.label_secondary),
-        Tone::Accent => (p.accent_surface, p.accent_border, p.accent),
+        Tone::Accent => (p.accent_surface, p.accent_border, p.accent_text),
         Tone::Success => (p.success_surface, p.success_border, p.success),
         Tone::Warning => (p.warning_surface, p.warning_border, p.warning),
         Tone::Danger => (p.danger_surface, p.danger_border, p.danger),
@@ -375,7 +375,7 @@ impl Progress {
             let filled =
                 Rect::from_min_size(rect.min, Vec2::new(rect.width() * fraction, rect.height()));
             painter.rect_filled(filled, radius, fg);
-            paint::lit_top(painter, filled, radius, theme.palette.elevation_lit);
+            paint::lit_top_for_theme(&theme, painter, filled, radius, theme.palette.elevation_lit);
         }
         response.widget_info(|| {
             WidgetInfo::labeled(
@@ -545,7 +545,7 @@ impl CountBadge {
                 theme.palette.success,
                 theme.palette.ink_on(theme.palette.success),
             ),
-            Tone::Accent => (theme.palette.accent, theme.palette.label_on_accent),
+            Tone::Accent => (theme.palette.accent_fill, theme.palette.label_on_accent),
             Tone::Neutral => (theme.palette.fill_tertiary, theme.palette.label_primary),
         };
         let font = theme.font_id(TextRole::Caption);

@@ -188,81 +188,86 @@ impl<'a> Drawer<'a> {
             false
         };
 
+        let open = *self.open;
         let side = self.side;
         let title = self.title;
         let subtitle = self.subtitle;
         let panel_area = egui::Area::new(Id::unique(self.id_salt).with("panel"))
             .order(Order::Foreground)
             .fixed_pos(panel.min)
-            .interactable(true);
+            .interactable(true)
+            .fade_in(false);
         // Make the drawer the top modal layer: underlying widgets stop receiving
         // pointer input and focus tab stops until the drawer closes.
         ctx.memory_mut(|memory| memory.set_modal_layer(panel_area.layer()));
         let (inner, close) = panel_area
             .show(ctx, move |ui| {
                 ui.set_clip_rect(screen);
-                let mut close = false;
-                let shadow = egui::epaint::Shadow {
-                    offset: match side {
-                        DrawerSide::Left => [10, 0],
-                        DrawerSide::Right => [-10, 0],
-                    },
-                    blur: 28,
-                    spread: 0,
-                    color: theme.palette.shadow,
-                };
-                let frame = egui::Frame::new()
-                    .fill(theme.palette.bg_elevated)
-                    .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
-                    .inner_margin(Margin::same(INNER_MARGIN.round() as i8))
-                    .shadow(egui::epaint::Shadow {
-                        color: theme.palette.shadow_far,
-                        ..shadow
-                    });
-                let body = frame.show(ui, |ui| {
-                    ui.set_width(width - INNER_MARGIN * 2.0);
-                    ui.set_min_height(screen.height() - INNER_MARGIN * 2.0);
-                    if title.is_some() || subtitle.is_some() {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                if let Some(title) = title {
-                                    ui.label(rich_text(
-                                        &theme,
-                                        TextRole::Title,
-                                        theme.palette.label_primary,
-                                        title,
-                                    ));
-                                }
-                                if let Some(subtitle) = subtitle {
-                                    ui.add_space(2.0);
-                                    ui.label(rich_text(
-                                        &theme,
-                                        TextRole::Caption,
-                                        theme.palette.label_tertiary,
-                                        subtitle,
-                                    ));
-                                }
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                                let close_response = IconButton::new(Icon::Close, "关闭抽屉")
-                                    .size(ControlSize::Small)
-                                    .show(ui);
-                                if opening {
-                                    close_response.request_focus();
-                                }
-                                if close_response.clicked() {
-                                    close = true;
-                                }
-                            });
+                ui.add_enabled_ui(open, |ui| {
+                    let mut close = false;
+                    let shadow = egui::epaint::Shadow {
+                        offset: match side {
+                            DrawerSide::Left => [10, 0],
+                            DrawerSide::Right => [-10, 0],
+                        },
+                        blur: 28,
+                        spread: 0,
+                        color: theme.palette.shadow,
+                    };
+                    let frame = egui::Frame::new()
+                        .fill(theme.palette.bg_elevated)
+                        .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
+                        .inner_margin(Margin::same(INNER_MARGIN.round() as i8))
+                        .shadow(egui::epaint::Shadow {
+                            color: theme.palette.shadow_far,
+                            ..shadow
                         });
-                        ui.add_space(12.0);
-                    }
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, content)
-                        .inner
-                });
-                (body.inner, close)
+                    let body = frame.show(ui, |ui| {
+                        ui.set_width(width - INNER_MARGIN * 2.0);
+                        ui.set_min_height(screen.height() - INNER_MARGIN * 2.0);
+                        if title.is_some() || subtitle.is_some() {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    if let Some(title) = title {
+                                        ui.label(rich_text(
+                                            &theme,
+                                            TextRole::Title,
+                                            theme.palette.label_primary,
+                                            title,
+                                        ));
+                                    }
+                                    if let Some(subtitle) = subtitle {
+                                        ui.add_space(2.0);
+                                        ui.label(rich_text(
+                                            &theme,
+                                            TextRole::Caption,
+                                            theme.palette.label_tertiary,
+                                            subtitle,
+                                        ));
+                                    }
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                                    let close_response = IconButton::new(Icon::Close, "关闭抽屉")
+                                        .size(ControlSize::Small)
+                                        .show(ui);
+                                    if opening {
+                                        close_response.request_focus();
+                                    }
+                                    if close_response.clicked() {
+                                        close = true;
+                                    }
+                                });
+                            });
+                            ui.add_space(12.0);
+                        }
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, content)
+                            .inner
+                    });
+                    (body.inner, close)
+                })
+                .inner
             })
             .inner;
 

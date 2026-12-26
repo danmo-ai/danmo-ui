@@ -38,6 +38,18 @@ pub(crate) fn near_shadow_color(
 }
 
 /// Paint the dark-theme 0.5 pt lit top edge along a raised or filled surface.
+pub(crate) fn lit_top_for_theme(
+    theme: &Theme,
+    painter: &Painter,
+    rect: Rect,
+    radius: CornerRadius,
+    color: Color32,
+) {
+    if theme.mode.is_dark() {
+        lit_top(painter, rect, radius, color);
+    }
+}
+
 pub(crate) fn lit_top(painter: &Painter, rect: Rect, radius: CornerRadius, color: Color32) {
     if color.a() == 0 {
         return;
@@ -58,6 +70,19 @@ pub(crate) fn lit_top(painter: &Painter, rect: Rect, radius: CornerRadius, color
 
 /// Paint a subtle inner top highlight band from `top` fading out over `extent`,
 /// used as a sheen on small controls like switches and slider knobs.
+pub(crate) fn sheen_for_theme(
+    theme: &Theme,
+    painter: &Painter,
+    rect: Rect,
+    radius: CornerRadius,
+    top: Color32,
+    extent: f32,
+) {
+    if theme.mode.is_dark() {
+        sheen(painter, rect, radius, top, extent);
+    }
+}
+
 pub(crate) fn sheen(
     painter: &Painter,
     rect: Rect,

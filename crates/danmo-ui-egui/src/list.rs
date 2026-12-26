@@ -113,14 +113,19 @@ impl<'a> ListRow<'a> {
         let enabled = self.enabled && ui.is_enabled();
         let height = if self.subtitle.is_some() { 44.0 } else { 28.0 };
         let width = ui.available_width();
-        let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
         let hovered = enabled && response.hovered();
         let source_on = self.source_selected && self.selected && enabled;
         if source_on {
             ui.painter().rect_filled(
                 rect,
                 egui::CornerRadius::same(theme.radius.button),
-                theme.palette.accent,
+                theme.palette.accent_fill,
             );
         } else if self.neutral_selected {
             crate::layout::neutral_row_background(
@@ -139,6 +144,55 @@ impl<'a> ListRow<'a> {
                 self.selected && enabled,
                 hovered,
                 &theme,
+            );
+        }
+        let press_t = if enabled {
+            crate::motion::press(
+                ui.ctx(),
+                response.id.with("press"),
+                response.is_pointer_button_down_on(),
+                theme.motion.press,
+            )
+        } else {
+            0.0
+        };
+        if source_on {
+            let hover_t = crate::motion::hover(
+                ui.ctx(),
+                response.id.with("source-hover"),
+                hovered,
+                theme.motion.hover,
+            );
+            if hover_t > 0.0 {
+                ui.painter().rect_filled(
+                    rect,
+                    egui::CornerRadius::same(theme.radius.button),
+                    crate::paint::fade(
+                        theme.palette.overlay_contrast_hover,
+                        hover_t * (1.0 - press_t),
+                    ),
+                );
+            }
+            if press_t > 0.0 {
+                ui.painter().rect_filled(
+                    rect,
+                    egui::CornerRadius::same(theme.radius.button),
+                    crate::paint::fade(theme.palette.overlay_contrast_pressed, press_t),
+                );
+            }
+        } else if press_t > 0.0 {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(theme.radius.button),
+                crate::paint::fade(theme.palette.surface_inset_hover, press_t),
+            );
+        }
+        if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
+            ui.painter().rect_stroke(
+                rect,
+                egui::CornerRadius::same(theme.radius.button),
+                Stroke::new(2.0, theme.palette.focus_ring),
+                StrokeKind::Inside,
             );
         }
         let on_source = if source_on {
@@ -191,7 +245,7 @@ impl<'a> ListRow<'a> {
                         theme.palette.label_tertiary
                     }
                 } else {
-                    theme.palette.label_disabled
+                    crate::paint::dim(theme.palette.label_tertiary)
                 },
             );
             x += 24.0;
@@ -221,7 +275,7 @@ impl<'a> ListRow<'a> {
         });
 
         let title_color = if !enabled {
-            theme.palette.label_disabled
+            crate::paint::dim(theme.palette.label_secondary)
         } else if source_on {
             on_source
         } else if self.selected {
@@ -295,6 +349,9 @@ impl<'a> ListRow<'a> {
         }
         if enabled {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
+        }
+        if response.clicked() {
+            response.request_focus();
         }
         let selected = self.selected;
         response.widget_info(|| {

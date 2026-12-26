@@ -67,7 +67,12 @@ impl<'a> Checkbox<'a> {
         let gap = 8.0;
         let height = text_h.max(20.0);
         let width = box_size + gap + text_w;
-        let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
         if response.clicked() && enabled {
             *self.checked = !*self.checked;
             response.mark_changed();
@@ -79,6 +84,7 @@ impl<'a> Checkbox<'a> {
         let radius = egui::CornerRadius::same(4);
         let painter = ui.painter();
         let hovered = enabled && response.hovered();
+        let pressed = enabled && response.is_pointer_button_down_on();
         let hover_t = if enabled {
             motion::hover(
                 ui.ctx(),
@@ -89,12 +95,26 @@ impl<'a> Checkbox<'a> {
         } else {
             0.0
         };
-        let checked_t = motion::toggle(
-            ui.ctx(),
-            response.id.with("check"),
-            *self.checked,
-            theme.motion.control,
-        );
+        let press_t = if enabled {
+            motion::press(
+                ui.ctx(),
+                response.id.with("press"),
+                pressed,
+                theme.motion.press,
+            )
+        } else {
+            0.0
+        };
+        let checked_t = if enabled {
+            motion::toggle(
+                ui.ctx(),
+                response.id.with("check"),
+                *self.checked,
+                theme.motion.control,
+            )
+        } else {
+            f32::from(*self.checked)
+        };
         let fill = crate::core::mix(
             if enabled {
                 p.bg_base
@@ -102,9 +122,9 @@ impl<'a> Checkbox<'a> {
                 paint::dim(p.bg_base)
             },
             if enabled {
-                p.accent
+                p.accent_fill
             } else {
-                paint::dim(p.accent)
+                paint::dim(p.accent_fill)
             },
             checked_t,
         );
@@ -115,8 +135,15 @@ impl<'a> Checkbox<'a> {
                 radius,
                 paint::fade(
                     p.surface_inset,
-                    hover_t * if *self.checked { 0.6 } else { 1.0 },
+                    hover_t * (1.0 - press_t) * if *self.checked { 0.6 } else { 1.0 },
                 ),
+            );
+        }
+        if press_t > 0.0 {
+            painter.rect_filled(
+                box_rect,
+                radius,
+                paint::fade(p.surface_inset_hover, press_t),
             );
         }
         let border = crate::core::mix(
@@ -126,9 +153,9 @@ impl<'a> Checkbox<'a> {
                 paint::dim(p.border_strong)
             },
             if enabled {
-                p.accent
+                p.accent_fill
             } else {
-                paint::dim(p.accent)
+                paint::dim(p.accent_fill)
             },
             checked_t,
         );
@@ -146,7 +173,7 @@ impl<'a> Checkbox<'a> {
             };
             Icon::Check.paint_with(painter, box_rect.shrink(2.5), Stroke::new(2.0, ink));
         }
-        if response.has_focus() {
+        if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
             painter.rect_stroke(
                 box_rect.expand(1.0),
                 radius,

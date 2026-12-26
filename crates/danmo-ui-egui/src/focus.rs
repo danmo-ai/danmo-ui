@@ -21,7 +21,10 @@ fn keyboard_focus_event(event: &Event) -> bool {
                 | Key::ArrowUp
                 | Key::ArrowDown
                 | Key::Home
-                | Key::End,
+                | Key::End
+                | Key::Enter
+                | Key::Space
+                | Key::Escape,
             pressed: true,
             ..
         }

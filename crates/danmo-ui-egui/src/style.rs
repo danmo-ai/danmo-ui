@@ -77,7 +77,7 @@ pub fn make_style(theme: &Theme) -> Style {
         bg_fill: p.accent_tint_strong,
         stroke: Stroke::new(1.0, p.accent),
     };
-    visuals.hyperlink_color = p.accent;
+    visuals.hyperlink_color = p.accent_text;
     visuals.faint_bg_color = p.surface_inset;
     visuals.extreme_bg_color = p.bg_base;
     visuals.text_edit_bg_color = Some(p.fill_secondary);

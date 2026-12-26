@@ -982,13 +982,13 @@ impl WebViewPanel {
                         .tooltip_above()
                         .show(ui, |ui| {
                             ui.label(format!("当前 {:.0}%", self.zoom * 100.0));
-                            if menu_item(ui, "放大", None, None, false).clicked() {
+                            if menu_item(ui, "放大", None, None, true).clicked() {
                                 zoom_request = Some((self.zoom + 0.1).min(3.0));
                             }
-                            if menu_item(ui, "缩小", None, None, false).clicked() {
+                            if menu_item(ui, "缩小", None, None, true).clicked() {
                                 zoom_request = Some((self.zoom - 0.1).max(0.5));
                             }
-                            if menu_item(ui, "重置缩放", None, None, false).clicked() {
+                            if menu_item(ui, "重置缩放", None, None, true).clicked() {
                                 zoom_request = Some(1.0);
                             }
                         });

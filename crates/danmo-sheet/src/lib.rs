@@ -2327,15 +2327,15 @@ impl SheetView {
                                 .icon(Icon::List)
                                 .icon_only(true)
                                 .show(ui, |ui| {
-                                    if menu_item(ui, "新建工作表", None, None, false).clicked()
+                                    if menu_item(ui, "新建工作表", None, None, true).clicked()
                                     {
                                         sheet_action = Some(SheetAction::Add);
                                     }
-                                    if menu_item(ui, "重命名当前表", None, None, false).clicked()
+                                    if menu_item(ui, "重命名当前表", None, None, true).clicked()
                                     {
                                         sheet_action = Some(SheetAction::Rename);
                                     }
-                                    if menu_item(ui, "向左移动", None, None, active_sheet == 0)
+                                    if menu_item(ui, "向左移动", None, None, active_sheet > 0)
                                         .clicked()
                                         && active_sheet > 0
                                     {
@@ -2354,14 +2354,14 @@ impl SheetView {
                                         sheet_action = Some(SheetAction::MoveRight);
                                     }
                                     ui.separator();
-                                    if menu_item(ui, "删除当前表", None, None, !can_delete_sheet)
+                                    if menu_item(ui, "删除当前表", None, None, can_delete_sheet)
                                         .clicked()
                                         && can_delete_sheet
                                     {
                                         sheet_action = Some(SheetAction::Delete);
                                     }
                                     ui.separator();
-                                    if menu_item(ui, "命名区域…", None, None, false).clicked()
+                                    if menu_item(ui, "命名区域…", None, None, true).clicked()
                                     {
                                         sheet_action = Some(SheetAction::Names);
                                     }
@@ -2372,25 +2372,25 @@ impl SheetView {
                                 .icon(Icon::Palette)
                                 .icon_only(true)
                                 .show(ui, |ui| {
-                                    if menu_item(ui, "复制选区格式", None, None, false).clicked()
+                                    if menu_item(ui, "复制选区格式", None, None, true).clicked()
                                     {
                                         format_action = Some(FormatAction::Copy);
                                     }
                                     let has_clip = self.workbook.has_copied_format();
-                                    if menu_item(ui, "应用到选区", None, None, !has_clip).clicked()
+                                    if menu_item(ui, "应用到选区", None, None, has_clip).clicked()
                                         && has_clip
                                     {
                                         format_action = Some(FormatAction::Paste);
                                     }
                                     ui.separator();
-                                    if menu_item(ui, "清除格式剪贴板", None, None, !has_clip)
+                                    if menu_item(ui, "清除格式剪贴板", None, None, has_clip)
                                         .clicked()
                                         && has_clip
                                     {
                                         format_action = Some(FormatAction::Clear);
                                     }
                                     ui.separator();
-                                    if menu_item(ui, "清除选区格式", None, None, false).clicked()
+                                    if menu_item(ui, "清除选区格式", None, None, true).clicked()
                                     {
                                         format_action = Some(FormatAction::ClearFormatting);
                                     }
@@ -2727,7 +2727,7 @@ impl SheetView {
                                 ConditionalOperator::NotEqual,
                                 ConditionalOperator::Between,
                             ] {
-                                if menu_item(ui, option.label(), None, None, false).clicked() {
+                                if menu_item(ui, option.label(), None, None, true).clicked() {
                                     operator = option;
                                 }
                             }
@@ -2750,7 +2750,7 @@ impl SheetView {
                             for (index, label) in
                                 [(0u8, "绿色"), (1, "红色"), (2, "黄色"), (3, "蓝色")]
                             {
-                                if menu_item(ui, label, None, None, false).clicked() {
+                                if menu_item(ui, label, None, None, true).clicked() {
                                     color_index = index;
                                 }
                             }
@@ -3294,7 +3294,7 @@ impl SheetView {
                             ("增加小数位", NumberFormatMutation::IncreaseDecimal),
                             ("减少小数位", NumberFormatMutation::DecreaseDecimal),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 number_format = Some(format.clone());
                             }
                         }
@@ -3321,8 +3321,7 @@ impl SheetView {
                     .icon_only(true)
                     .show(ui, |ui| {
                         for size in [9.0, 10.0, 11.0, 14.0, 18.0, 24.0] {
-                            if menu_item(ui, &format!("{size:.0} pt"), None, None, false).clicked()
-                            {
+                            if menu_item(ui, &format!("{size:.0} pt"), None, None, true).clicked() {
                                 font_size = Some(size);
                             }
                         }
@@ -3336,7 +3335,7 @@ impl SheetView {
                             ("强调色", fill_hex(theme.palette.accent)),
                             ("危险色", fill_hex(theme.palette.danger)),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 text_color = Some(color);
                             }
                         }
@@ -3353,7 +3352,7 @@ impl SheetView {
                             ("强调色", fill_hex(theme.palette.accent)),
                             ("浅灰", fill_hex(theme.palette.fill_secondary)),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 fill = Some(color);
                             }
                         }
@@ -3371,7 +3370,7 @@ impl SheetView {
                             ("内部边框", BorderPreset::Inner),
                             ("无边框", BorderPreset::None),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 border = Some(preset);
                             }
                         }
@@ -3395,7 +3394,7 @@ impl SheetView {
                         ("垂直居中", VerticalAlignment::Middle),
                         ("底端对齐", VerticalAlignment::Bottom),
                     ] {
-                        if menu_item(ui, label, None, None, false).clicked() {
+                        if menu_item(ui, label, None, None, true).clicked() {
                             valign = Some(value);
                         }
                     }
@@ -3404,10 +3403,10 @@ impl SheetView {
                     .icon(Icon::WrapText)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "自动换行", None, None, false).clicked() {
+                        if menu_item(ui, "自动换行", None, None, true).clicked() {
                             wrap = Some(TextWrapping::Wrap);
                         }
-                        if menu_item(ui, "溢出显示", None, None, false).clicked() {
+                        if menu_item(ui, "溢出显示", None, None, true).clicked() {
                             wrap = Some(TextWrapping::Overflow);
                         }
                     });
@@ -3425,10 +3424,10 @@ impl SheetView {
                     .icon(Icon::Grid)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "合并单元格", None, None, !multi).clicked() {
+                        if menu_item(ui, "合并单元格", None, None, multi).clicked() {
                             merge = Some(false);
                         }
-                        if menu_item(ui, "取消合并", None, None, !merged).clicked() {
+                        if menu_item(ui, "取消合并", None, None, merged).clicked() {
                             merge = Some(true);
                         }
                     });
@@ -3447,7 +3446,7 @@ impl SheetView {
                             ("冻结到当前单元格", RowOp::Freeze),
                             ("取消冻结", RowOp::Unfreeze),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 row_op = Some(op);
                             }
                         }
@@ -3457,7 +3456,7 @@ impl SheetView {
                         } else {
                             "启用自动筛选"
                         };
-                        if menu_item(ui, filter_label, None, None, false).clicked() {
+                        if menu_item(ui, filter_label, None, None, true).clicked() {
                             row_op = Some(if current_auto_filter.is_some() {
                                 RowOp::ClearFilter
                             } else {
@@ -3475,7 +3474,7 @@ impl SheetView {
                             ("行高 42", Some(42.0)),
                             ("重置行高", None),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 row_height = Some(value);
                             }
                         }
@@ -3490,12 +3489,12 @@ impl SheetView {
                             ("列宽 24", Some(24.0)),
                             ("重置列宽", None),
                         ] {
-                            if menu_item(ui, label, None, None, false).clicked() {
+                            if menu_item(ui, label, None, None, true).clicked() {
                                 col_width = Some(value);
                             }
                         }
                         ui.separator();
-                        if menu_item(ui, "自动调整列宽", None, None, false).clicked() {
+                        if menu_item(ui, "自动调整列宽", None, None, true).clicked() {
                             autofit_columns = true;
                         }
                     });
@@ -3520,11 +3519,11 @@ impl SheetView {
                     .icon(Icon::List)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "向下填充", None, None, !can_down).clicked() && can_down
+                        if menu_item(ui, "向下填充", None, None, can_down).clicked() && can_down
                         {
                             fill_direction = Some(FillDirection::Down);
                         }
-                        if menu_item(ui, "向右填充", None, None, !can_right).clicked() && can_right
+                        if menu_item(ui, "向右填充", None, None, can_right).clicked() && can_right
                         {
                             fill_direction = Some(FillDirection::Right);
                         }
@@ -3534,11 +3533,11 @@ impl SheetView {
                     .icon(Icon::List)
                     .icon_only(true)
                     .show(ui, |ui| {
-                        if menu_item(ui, "升序排列", None, None, !can_sort).clicked() && can_sort
+                        if menu_item(ui, "升序排列", None, None, can_sort).clicked() && can_sort
                         {
                             sort_order = Some(SortOrder::Ascending);
                         }
-                        if menu_item(ui, "降序排列", None, None, !can_sort).clicked() && can_sort
+                        if menu_item(ui, "降序排列", None, None, can_sort).clicked() && can_sort
                         {
                             sort_order = Some(SortOrder::Descending);
                         }

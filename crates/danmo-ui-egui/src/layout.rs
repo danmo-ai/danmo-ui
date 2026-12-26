@@ -514,16 +514,11 @@ fn row_background_impl(
     rect: egui::Rect,
     selected: bool,
     hovered: bool,
-    _neutral: bool,
+    neutral: bool,
     theme: &Theme,
 ) {
     let radius = CornerRadius::same(theme.radius.button);
-    let hover_t = crate::motion::hover(
-        ui.ctx(),
-        id.with("row-hover"),
-        hovered && !selected,
-        theme.motion.hover,
-    );
+    let hover_t = crate::motion::hover(ui.ctx(), id.with("row-hover"), hovered, theme.motion.hover);
     let select_t = crate::motion::toggle(
         ui.ctx(),
         id.with("row-selected"),
@@ -535,17 +530,16 @@ fn row_background_impl(
         painter.rect_filled(
             rect,
             radius,
-            crate::paint::fade(theme.palette.surface_inset_hover, hover_t),
+            crate::paint::fade(theme.palette.surface_inset, hover_t),
         );
     }
     if select_t > 0.0 {
-        // One selection language for lists and trees: a quiet accent wash.
-        // Neutral rows keep the same wash so a sidebar never mixes two highlights.
-        painter.rect_filled(
-            rect,
-            radius,
-            crate::paint::fade(theme.palette.accent_tint, select_t),
-        );
+        let selected_fill = if neutral {
+            theme.palette.row_active
+        } else {
+            theme.palette.accent_tint
+        };
+        painter.rect_filled(rect, radius, crate::paint::fade(selected_fill, select_t));
     }
 }
 

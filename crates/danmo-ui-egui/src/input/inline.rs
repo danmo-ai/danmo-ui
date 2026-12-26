@@ -73,7 +73,7 @@ impl<'a> InlineInput<'a> {
             .text_color(if enabled {
                 p.label_primary
             } else {
-                p.label_disabled
+                paint::dim(p.label_primary)
             });
         edit = edit.hint_text("");
         let hovered = enabled && response.hovered();
@@ -92,11 +92,21 @@ impl<'a> InlineInput<'a> {
         if enabled {
             paint::near_shadow(painter, rect, radius, &theme);
         }
-        painter.rect_filled(rect, radius, p.bg_base);
+        painter.rect_filled(
+            rect,
+            radius,
+            if enabled {
+                p.bg_base
+            } else {
+                paint::dim(p.bg_base)
+            },
+        );
         if hover_t > 0.0 {
             painter.rect_filled(rect, radius, paint::fade(p.surface_inset, hover_t));
         }
-        paint::lit_top(painter, rect, radius, p.elevation_lit);
+        if enabled {
+            paint::lit_top_for_theme(&theme, painter, rect, radius, p.elevation_lit);
+        }
         let edit_response = child.add_enabled(enabled, edit);
         let focused = enabled && edit_response.has_focus();
         let focus_t = if enabled {

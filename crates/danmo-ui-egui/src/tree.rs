@@ -8,13 +8,20 @@ use danmo_ui_core::{Icon, TextRole};
 
 use crate::theme;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct TreeItem {
     pub id: String,
     pub label: String,
     pub icon: Option<Icon>,
     pub badge: Option<String>,
     pub children: Vec<TreeItem>,
+    pub enabled: bool,
+}
+
+impl Default for TreeItem {
+    fn default() -> Self {
+        Self::new("", "")
+    }
 }
 
 impl TreeItem {
@@ -25,6 +32,7 @@ impl TreeItem {
             icon: None,
             badge: None,
             children: Vec::new(),
+            enabled: true,
         }
     }
 
@@ -35,6 +43,11 @@ impl TreeItem {
 
     pub fn badge(mut self, badge: impl ToString) -> Self {
         self.badge = Some(badge.to_string());
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
         self
     }
 
@@ -159,9 +172,15 @@ impl TreeState {
         clicked: &mut Option<String>,
     ) {
         let theme = theme(ui.ctx());
+        let enabled = item.enabled && ui.is_enabled();
         let row_height = self.row_height;
         let width = ui.available_width();
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row_height), Sense::click());
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row_height), sense);
         let has_children = !item.children.is_empty();
         let expanded = self.expanded.contains(&item.id);
         let chevron_rect = egui::Rect::from_center_size(
@@ -176,12 +195,22 @@ impl TreeState {
                 .interact_pointer_pos()
                 .is_some_and(|pos| chevron_rect.contains(pos));
 
-        let hovered = response.hovered();
+        let hovered = enabled && response.hovered();
+        let press_t = if enabled {
+            crate::motion::press(
+                ui.ctx(),
+                response.id.with("press"),
+                response.is_pointer_button_down_on(),
+                theme.motion.press,
+            )
+        } else {
+            0.0
+        };
         let kbd_pending = ui.make_persistent_id("danmo-tree-kbd-pending");
         let pending = ui
             .data(|data| data.get_temp::<bool>(kbd_pending))
             .unwrap_or(false);
-        let focused = response.has_focus();
+        let focused = enabled && response.has_focus();
         if response.clicked() {
             response.request_focus();
         }
@@ -210,7 +239,14 @@ impl TreeState {
         }
         let is_selected = selected.as_deref() == Some(item.id.as_str());
         crate::layout::row_background(ui, response.id, rect, is_selected, hovered, &theme);
-        if focused {
+        if press_t > 0.0 {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(theme.radius.button),
+                crate::paint::fade(theme.palette.surface_inset_hover, press_t),
+            );
+        }
+        if crate::focus::ring_visible(ui, focused) {
             ui.painter().rect_stroke(
                 rect,
                 CornerRadius::same(theme.radius.button),
@@ -222,16 +258,24 @@ impl TreeState {
         let painter = ui.painter();
         let mut x = rect.left() + 8.0 + depth as f32 * self.indent;
         if has_children {
-            let turn = crate::motion::toggle(
-                ui.ctx(),
-                response.id.with("chevron"),
-                expanded,
-                theme.motion.control,
-            );
+            let turn = if enabled {
+                crate::motion::toggle(
+                    ui.ctx(),
+                    response.id.with("chevron"),
+                    expanded,
+                    theme.motion.control,
+                )
+            } else {
+                f32::from(expanded)
+            };
             Icon::ChevronRight.paint_rotated(
                 painter,
                 egui::Rect::from_center_size(chevron_rect.center(), Vec2::splat(12.0)),
-                theme.palette.label_tertiary,
+                if enabled {
+                    theme.palette.label_tertiary
+                } else {
+                    crate::paint::dim(theme.palette.label_tertiary)
+                },
                 turn * std::f32::consts::FRAC_PI_2,
             );
         }
@@ -243,15 +287,19 @@ impl TreeState {
                     egui::Pos2::new(x + 7.0, rect.center().y),
                     Vec2::splat(14.0),
                 ),
-                if is_selected {
-                    theme.palette.accent
+                if !enabled {
+                    crate::paint::dim(theme.palette.label_tertiary)
+                } else if is_selected {
+                    theme.palette.label_primary
                 } else {
                     theme.palette.label_tertiary
                 },
             );
             x += 21.0;
         }
-        let color = if is_selected {
+        let color = if !enabled {
+            crate::paint::dim(theme.palette.label_secondary)
+        } else if is_selected {
             theme.palette.label_primary
         } else {
             theme.palette.label_secondary
@@ -292,9 +340,18 @@ impl TreeState {
             );
         }
 
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        let response = if enabled {
+            response.on_hover_cursor(CursorIcon::PointingHand)
+        } else {
+            response
+        };
         response.widget_info(|| {
-            WidgetInfo::selected(egui::Role::ListItem, true, is_selected, item.label.clone())
+            WidgetInfo::selected(
+                egui::Role::ListItem,
+                enabled,
+                is_selected,
+                item.label.clone(),
+            )
         });
 
         if has_children && chevron_click {

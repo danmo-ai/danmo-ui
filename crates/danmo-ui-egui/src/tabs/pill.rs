@@ -227,7 +227,7 @@ impl<'a> PillTabs<'a> {
                     badge.clone(),
                     font.clone(),
                     if selected {
-                        palette.accent
+                        palette.accent_text
                     } else {
                         palette.label_secondary
                     },

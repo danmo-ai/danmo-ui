@@ -67,8 +67,13 @@ impl<'a> Switch<'a> {
         let track = Vec2::new(24.0, 16.0);
         let gap = 8.0;
         let height = text_h.max(20.0);
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
         let (rect, mut response) =
-            ui.allocate_exact_size(Vec2::new(track.x + gap + text_w, height), Sense::click());
+            ui.allocate_exact_size(Vec2::new(track.x + gap + text_w, height), sense);
         if response.clicked() && enabled {
             *self.on = !*self.on;
             response.mark_changed();
@@ -77,12 +82,16 @@ impl<'a> Switch<'a> {
             egui::Pos2::new(rect.left() + track.x / 2.0, rect.center().y),
             track,
         );
-        let t = motion::ease_bool(
-            ui.ctx(),
-            response.id.with("on"),
-            *self.on,
-            theme.motion.control,
-        );
+        let t = if enabled {
+            motion::ease_bool(
+                ui.ctx(),
+                response.id.with("on"),
+                *self.on,
+                theme.motion.control,
+            )
+        } else {
+            f32::from(*self.on)
+        };
         let hovered = enabled && response.hovered();
         let hover_t = if enabled {
             motion::hover(
@@ -111,19 +120,23 @@ impl<'a> Switch<'a> {
         } else {
             paint::dim(p.fill_tertiary)
         };
-        let on_mix = if enabled { t } else { 0.5 * t };
+        let on_mix = t;
         let track_fill = crate::core::mix(
             off,
             if enabled {
-                p.accent
+                p.accent_fill
             } else {
-                paint::dim(p.accent)
+                paint::dim(p.accent_fill)
             },
             on_mix,
         );
         painter.rect_filled(track_rect, radius, track_fill);
         if hover_t > 0.0 {
-            painter.rect_filled(track_rect, radius, paint::fade(p.surface_inset, hover_t));
+            painter.rect_filled(
+                track_rect,
+                radius,
+                paint::fade(p.surface_inset, hover_t * (1.0 - press_t)),
+            );
         }
         if press_t > 0.0 {
             painter.rect_filled(
@@ -132,7 +145,9 @@ impl<'a> Switch<'a> {
                 paint::fade(p.surface_inset_hover, press_t * 0.6),
             );
         }
-        paint::sheen(painter, track_rect, radius, p.elevation_lit, 6.0);
+        if enabled {
+            paint::sheen_for_theme(&theme, painter, track_rect, radius, p.elevation_lit, 6.0);
+        }
         painter.rect_stroke(
             track_rect,
             radius,
@@ -173,15 +188,29 @@ impl<'a> Switch<'a> {
             },
         );
         if enabled {
-            paint::sheen(painter, knob_rect, knob_radius, p.elevation_lit, 6.0);
+            paint::sheen_for_theme(
+                &theme,
+                painter,
+                knob_rect,
+                knob_radius,
+                p.elevation_lit,
+                6.0,
+            );
         }
         painter.rect_stroke(
             knob_rect,
             knob_radius,
-            Stroke::new(1.0, p.elevation_ring),
+            Stroke::new(
+                1.0,
+                if enabled {
+                    p.elevation_ring
+                } else {
+                    paint::dim(p.elevation_ring)
+                },
+            ),
             StrokeKind::Inside,
         );
-        if response.has_focus() {
+        if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
             painter.rect_stroke(
                 track_rect.expand(1.0),
                 radius,

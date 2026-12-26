@@ -98,8 +98,12 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                 let text_h = label_h + description.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
                 let row_h = text_h.max(20.0);
                 let width = 16.0 + 8.0 + text_w + if self.horizontal { 16.0 } else { 0.0 };
-                let (rect, mut response) =
-                    ui.allocate_exact_size(Vec2::new(width, row_h), Sense::click());
+                let sense = if enabled {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                };
+                let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, row_h), sense);
                 let selected = value == self.value;
                 if response.clicked() && enabled && !selected {
                     *self.value = value.clone();
@@ -112,33 +116,62 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                     Vec2::splat(16.0),
                 );
                 let painter = ui.painter();
-                let select_t = motion::toggle(
-                    ui.ctx(),
-                    response.id.with("selected"),
-                    selected,
-                    theme.motion.control,
-                );
-                let hover_t = motion::hover(
-                    ui.ctx(),
-                    response.id.with("hover"),
-                    hovered && !selected,
-                    theme.motion.hover,
-                );
-                let base = if enabled {
-                    crate::core::mix(palette.bg_base, palette.accent, select_t)
+                let select_t = if enabled {
+                    motion::toggle(
+                        ui.ctx(),
+                        response.id.with("selected"),
+                        selected,
+                        theme.motion.control,
+                    )
                 } else {
-                    palette.fill_tertiary
+                    f32::from(selected)
+                };
+                let hover_t = if enabled {
+                    motion::hover(
+                        ui.ctx(),
+                        response.id.with("hover"),
+                        hovered && !selected,
+                        theme.motion.hover,
+                    )
+                } else {
+                    0.0
+                };
+                let press_t = if enabled {
+                    motion::press(
+                        ui.ctx(),
+                        response.id.with("press"),
+                        response.is_pointer_button_down_on(),
+                        theme.motion.press,
+                    )
+                } else {
+                    0.0
+                };
+                let base = if enabled {
+                    crate::core::mix(palette.bg_base, palette.accent_fill, select_t)
+                } else {
+                    crate::core::mix(
+                        paint::dim(palette.bg_base),
+                        paint::dim(palette.accent_fill),
+                        select_t,
+                    )
                 };
                 painter.circle_filled(circle.center(), 8.0, base);
                 if hover_t > 0.0 {
                     painter.circle_filled(
                         circle.center(),
                         8.0,
-                        paint::fade(if enabled { palette.surface_inset } else { base }, hover_t),
+                        paint::fade(palette.surface_inset, hover_t * (1.0 - press_t)),
+                    );
+                }
+                if press_t > 0.0 {
+                    painter.circle_filled(
+                        circle.center(),
+                        8.0,
+                        paint::fade(palette.surface_inset_hover, press_t),
                     );
                 }
                 let ring_color = if enabled {
-                    crate::core::mix(palette.border_strong, palette.accent, select_t)
+                    crate::core::mix(palette.border_strong, palette.accent_fill, select_t)
                 } else {
                     paint::dim(palette.border_strong)
                 };
@@ -155,7 +188,7 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                         paint::fade(dot, select_t),
                     );
                 }
-                if response.has_focus() {
+                if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
                     painter.circle_stroke(
                         circle.center(),
                         9.0,

@@ -183,6 +183,7 @@ impl<'a> Button<'a> {
         let theme = theme(ui.ctx());
         let palette = theme.palette;
         let enabled = self.enabled && ui.is_enabled();
+        let interactive = enabled && !self.loading;
         let (height, pad_x, radius, icon_size) = self.size.metrics();
         // `button-v2` is 13/530 at every size.
         let font = theme.ui_font();
@@ -234,7 +235,7 @@ impl<'a> Button<'a> {
             natural_w.max(self.min_width.unwrap_or(0.0))
         };
 
-        let sense = if enabled {
+        let sense = if interactive {
             Sense::click()
         } else {
             Sense::hover()
@@ -242,9 +243,9 @@ impl<'a> Button<'a> {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
         let enabled_response = response.clone();
 
-        let hovered = enabled && enabled_response.hovered();
-        let pressed = enabled && enabled_response.is_pointer_button_down_on();
-        let hover_t = if enabled {
+        let hovered = interactive && enabled_response.hovered();
+        let pressed = interactive && enabled_response.is_pointer_button_down_on();
+        let hover_t = if interactive {
             motion::hover(
                 ui.ctx(),
                 enabled_response.id.with("hover"),
@@ -254,7 +255,7 @@ impl<'a> Button<'a> {
         } else {
             0.0
         };
-        let press_t = if enabled {
+        let press_t = if interactive {
             motion::press(
                 ui.ctx(),
                 enabled_response.id.with("press"),
@@ -288,7 +289,7 @@ impl<'a> Button<'a> {
             selected_t,
         );
         let painter = ui.painter();
-        if enabled_response.has_focus() {
+        if interactive && crate::focus::ring_visible(ui, enabled_response.has_focus()) {
             painter.rect_stroke(
                 rect.expand(spec::control::FOCUS_OFFSET),
                 radius,
@@ -341,7 +342,7 @@ impl<'a> Button<'a> {
             // A muted grey key on the accent fill is nearly invisible; keep the
             // shortcut legible while still reading as secondary information.
             let chip_text = if on_accent {
-                palette.label_on_accent.gamma_multiply(0.78)
+                palette.label_contrast.gamma_multiply(0.78)
             } else {
                 palette.label_tertiary
             };
@@ -357,7 +358,7 @@ impl<'a> Button<'a> {
         }
 
         let mut response = enabled_response;
-        if enabled {
+        if interactive {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
         }
         if let Some(tooltip) = self.tooltip {
@@ -373,9 +374,9 @@ impl<'a> Button<'a> {
         let selected = self.selected;
         response.widget_info(|| {
             if selected {
-                WidgetInfo::selected(egui::Role::Button, enabled, selected, label)
+                WidgetInfo::selected(egui::Role::Button, interactive, selected, label)
             } else {
-                WidgetInfo::labeled(egui::Role::Button, enabled, label)
+                WidgetInfo::labeled(egui::Role::Button, interactive, label)
             }
         });
         response
@@ -394,6 +395,7 @@ pub struct IconButton<'a> {
     tooltip: Option<&'a str>,
     tooltip_above: bool,
     shortcut: Option<Keybinding>,
+    loading: bool,
 }
 
 impl<'a> IconButton<'a> {
@@ -408,6 +410,7 @@ impl<'a> IconButton<'a> {
             tooltip: None,
             tooltip_above: false,
             shortcut: None,
+            loading: false,
         }
     }
 
@@ -452,20 +455,26 @@ impl<'a> IconButton<'a> {
         self
     }
 
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let enabled = self.enabled && ui.is_enabled();
+        let interactive = enabled && !self.loading;
         let (height, _, radius, icon_size) = self.size.metrics();
         let size = height;
-        let sense = if enabled {
+        let sense = if interactive {
             Sense::click()
         } else {
             Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
-        let hovered = enabled && response.hovered();
-        let pressed = enabled && response.is_pointer_button_down_on();
-        let hover_t = if enabled {
+        let hovered = interactive && response.hovered();
+        let pressed = interactive && response.is_pointer_button_down_on();
+        let hover_t = if interactive {
             motion::hover(
                 ui.ctx(),
                 response.id.with("hover"),
@@ -475,7 +484,7 @@ impl<'a> IconButton<'a> {
         } else {
             0.0
         };
-        let press_t = if enabled {
+        let press_t = if interactive {
             motion::press(
                 ui.ctx(),
                 response.id.with("press"),
@@ -509,7 +518,7 @@ impl<'a> IconButton<'a> {
             selected_t,
         );
         let painter = ui.painter();
-        if response.has_focus() {
+        if interactive && crate::focus::ring_visible(ui, response.has_focus()) {
             painter.rect_stroke(
                 rect.expand(spec::control::FOCUS_OFFSET),
                 radius,
@@ -518,14 +527,24 @@ impl<'a> IconButton<'a> {
             );
         }
         let ink = button_base(&theme, self.variant, self.selected).text;
-        self.icon.paint(
-            ui.painter(),
-            egui::Rect::from_center_size(rect.center(), Vec2::splat(icon_size)),
-            if enabled { ink } else { paint::dim(ink) },
-        );
+        if self.loading {
+            crate::feedback::spinner_at(
+                ui,
+                rect.center().x,
+                rect.center().y,
+                icon_size * 0.8,
+                if enabled { ink } else { paint::dim(ink) },
+            );
+        } else {
+            self.icon.paint(
+                ui.painter(),
+                egui::Rect::from_center_size(rect.center(), Vec2::splat(icon_size)),
+                if enabled { ink } else { paint::dim(ink) },
+            );
+        }
 
         let mut response = response;
-        if enabled {
+        if interactive {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
         }
         if enabled {
@@ -540,9 +559,9 @@ impl<'a> IconButton<'a> {
         }
         response.widget_info(|| {
             if self.selected {
-                WidgetInfo::selected(egui::Role::Button, enabled, true, self.label)
+                WidgetInfo::selected(egui::Role::Button, interactive, true, self.label)
             } else {
-                WidgetInfo::labeled(egui::Role::Button, enabled, self.label)
+                WidgetInfo::labeled(egui::Role::Button, interactive, self.label)
             }
         });
         response
@@ -584,7 +603,7 @@ fn button_base(theme: &Theme, variant: ButtonVariant, selected: bool) -> ButtonB
             fill: Color32::TRANSPARENT,
             stroke: None,
             text: if selected {
-                p.accent
+                p.accent_text
             } else {
                 p.label_secondary
             },
@@ -601,7 +620,7 @@ fn button_base(theme: &Theme, variant: ButtonVariant, selected: bool) -> ButtonB
         ButtonVariant::Link => ButtonBase {
             fill: Color32::TRANSPARENT,
             stroke: None,
-            text: p.accent,
+            text: p.accent_text,
             lit_top: false,
             shadow: false,
         },
@@ -626,7 +645,13 @@ fn button_overlay(theme: &Theme, variant: ButtonVariant, pressed: bool) -> Color
                 p.surface_inset
             }
         }
-        ButtonVariant::Link => p.surface_inset,
+        ButtonVariant::Link => {
+            if pressed {
+                p.surface_inset_hover
+            } else {
+                p.surface_inset
+            }
+        }
     }
 }
 
@@ -691,7 +716,8 @@ fn paint_surface(
         );
     }
     if base.lit_top && enabled {
-        paint::lit_top(
+        paint::lit_top_for_theme(
+            theme,
             painter,
             rect,
             radius,

@@ -215,7 +215,7 @@ impl<'a> TextInput<'a> {
         let text_color = if enabled {
             theme.palette.label_primary
         } else {
-            theme.palette.label_secondary
+            paint::dim(theme.palette.label_primary)
         };
         let mut edit = if self.multiline {
             TextEdit::multiline(self.value)
@@ -259,7 +259,7 @@ impl<'a> TextInput<'a> {
         } else {
             theme.palette.bg_base
         };
-        painter.rect_filled(rect, radius, fill);
+        painter.rect_filled(rect, radius, if enabled { fill } else { paint::dim(fill) });
         if hover_t > 0.0 {
             painter.rect_filled(
                 rect,
@@ -267,8 +267,8 @@ impl<'a> TextInput<'a> {
                 paint::fade(theme.palette.surface_inset, hover_t),
             );
         }
-        if !self.quiet {
-            paint::lit_top(painter, rect, radius, theme.palette.elevation_lit);
+        if enabled && !self.quiet {
+            paint::lit_top_for_theme(theme, painter, rect, radius, theme.palette.elevation_lit);
         }
 
         // Add the text after the shell so its glyphs are not covered by the
@@ -313,7 +313,11 @@ impl<'a> TextInput<'a> {
                     ),
                     Vec2::splat(spec::control::ICON),
                 ),
-                theme.palette.label_tertiary,
+                if enabled {
+                    theme.palette.label_tertiary
+                } else {
+                    paint::dim(theme.palette.label_tertiary)
+                },
             );
         }
 
@@ -331,17 +335,38 @@ impl<'a> TextInput<'a> {
                 clear.hovered(),
                 theme.motion.hover,
             );
+            let clear_press = motion::press(
+                ui.ctx(),
+                clear.id.with("press"),
+                clear.is_pointer_button_down_on(),
+                theme.motion.press,
+            );
             if clear_t > 0.0 {
                 painter.rect_filled(
                     clear_rect,
                     egui::CornerRadius::same(4),
-                    paint::fade(theme.palette.surface_inset, clear_t),
+                    paint::fade(theme.palette.surface_inset, clear_t * (1.0 - clear_press)),
+                );
+            }
+            if clear_press > 0.0 {
+                painter.rect_filled(
+                    clear_rect,
+                    egui::CornerRadius::same(4),
+                    paint::fade(theme.palette.surface_inset_hover, clear_press),
+                );
+            }
+            if crate::focus::ring_visible(ui, clear.has_focus()) {
+                painter.rect_stroke(
+                    clear_rect,
+                    egui::CornerRadius::same(4),
+                    Stroke::new(2.0, theme.palette.focus_ring),
+                    StrokeKind::Inside,
                 );
             }
             Icon::Close.paint(
                 painter,
                 clear_rect.shrink(5.0),
-                if clear.hovered() {
+                if clear.is_pointer_button_down_on() || clear.hovered() {
                     theme.palette.label_primary
                 } else {
                     theme.palette.label_tertiary
@@ -370,6 +395,14 @@ impl<'a> TextInput<'a> {
         } else {
             theme.palette.border_strong
         };
+        if invalid && focus_t > 0.0 {
+            painter.rect_stroke(
+                rect.expand(1.0),
+                radius,
+                Stroke::new(1.0, paint::fade(theme.palette.focus_ring, focus_t)),
+                StrokeKind::Outside,
+            );
+        }
         painter.rect_stroke(
             rect,
             radius,

@@ -112,6 +112,7 @@ pub fn apply_theme(ctx: &Context, theme: &Theme) {
     ctx.set_style_of(egui::Theme::Light, style);
     ctx.set_theme(egui_theme);
     ctx.data_mut(|data| data.insert_temp(theme_id(), *theme));
+    motion::sync_context(ctx);
     ctx.request_repaint();
 }
 

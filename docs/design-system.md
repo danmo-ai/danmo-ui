@@ -34,7 +34,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 | `label_primary/secondary/tertiary/quaternary/disabled` | 四级文本 + 禁用 |
 | `border` / `border_subtle` / `border_strong` / `border_hairline` | 描边；hairline / separator 用 subtle 做栏间发丝线；strong 做输入和次按钮轮廓 |
 | `surface_inset` / `surface_inset_hover` / `row_active` | overlay 悬停、按下；列表悬停仍可用 `row_active` |
-| `accent` / `accent_tint` / `accent_border` | 焦点、链接、主按钮、选中淡洗 |
+| `accent` / `accent_text` / `accent_fill` / `accent_tint` / `accent_border` | 图形强调、表面上的可访问强调文字、实心选中、选中淡洗 |
 | `contrast` / `label_contrast` / `contrast_chip` / `overlay_contrast_*` | 主按钮实心表面、其上文字与低透明度 chip |
 | `success/warning/danger` + `*_surface/*_border` | 语义状态 |
 | `diff_add` / `diff_del` | 代码 diff 的增删色 |
@@ -43,7 +43,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 规则：
 
-- 默认主题是 `system-blue`：亮色画布 `#FFFFFF`、铬层 `#F5F5F7`、浮起面 `#FFFFFF`；暗色画布 `#1C1C1E`、铬层 `#2C2C2E`、浮起面 `#3A3A3C`。强调色亮 `#007AFF`、暗 `#0A84FF`。
+- 默认主题是 `system-blue`：亮色画布 `#FFFFFF`、铬层 `#F5F5F7`、浮起面 `#FFFFFF`；暗色画布 `#1C1C1E`、铬层 `#2C2C2E`、浮起面 `#3A3A3C`。图形强调色亮 `#007AFF`、暗 `#0A84FF`；表面强调文字亮 `#0066D6`、暗 `#64AFFF`；实心主按钮/source selection 亮 `#0066D6`、暗 `#006ED6`，白字对比度不低于 4.5:1。
 - 同一页只用一套角色：画布放文档和主内容，铬层放侧栏/标题栏/检查器，浮起面放输入、菜单、对话框。
 - 悬停 overlay 用 `surface_inset`；按下用 `surface_inset_hover`。
 - 列表、树的选中用 `accent_tint` 淡洗加主文字，不画选中竖条，不铺高饱和色块。
@@ -109,7 +109,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 悬停与按下 overlay 交叉淡入（按下覆盖悬停），不同时叠加；只动 opacity、位移和颜色；不做弹跳。
 - 折叠箭头、Select 下拉箭头、树/表格排序箭头随状态旋转；Tabs 下划线、PillTabs/SectionTabs 选中块、Segmented 滑块随选中项平滑滑动。
 - Loader/Spinner 以 900ms 周期旋转 1/3 弧（20% 轨道、圆头端点），30fps 采样；Skeleton 以 2s 周期在 1.0→0.5→1.0 间呼吸，30fps 采样；Progress/ProgressCircle 数值变化用 `motion::SMOOTH` 过渡。
-- 尊重 Reduce Motion：所有缓动、弹簧、旋转和脉冲立即落到目标态，且不再请求重绘。
+- 尊重 Reduce Motion：所有缓动、弹簧、旋转和脉冲立即落到目标态，且不再请求重绘；同时把 egui 内建 Area、弹层、滚动条和滚动定位的 `animation_time` 置零。显式浮层关闭 Area 自带 fade-in，避免与主题动效叠加。
 
 ### 3.7 布局构图
 
@@ -169,14 +169,14 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 | Large | 32 | 15 | 6 |
 
 - 悬停：overlay 4–6%；按下：overlay 8–10%；选中：accent tint 以 `control` 时长淡入淡出。悬停/按下按 3.6 节缓动交叉淡入。
-- 禁用：整体 50% 透明，保留布局尺寸，不产生点击或键盘激活。
+- 禁用：整体 50% 透明，保留布局尺寸，不产生点击、键盘激活或焦点；组件向无障碍树公开 disabled。加载按钮保持正常表面与稳定尺寸，但不可重复激活。
 - 焦点：按钮 2px 外环、offset 2.5；输入类 1px 内环；菜单行 2px 内环。分段控件和页签的焦点环只在键盘聚焦时出现，鼠标点选后只保留选中态。
 
 ### 4.2 Button
 
 - 变体：contrast（主）、neutral（次）、ghost、ghost-muted、danger、link。
 - 字体 13/530；图标 16；图标与文字 gap 6。
-- 主按钮用 `contrast` 实心（默认主题为系统蓝）加 `label_contrast`，可保留 lit top 与对比阴影。
+- 主按钮用 `contrast` 实心（默认主题为可访问系统蓝变体）加 `label_contrast`，暗色可保留 lit top 与对比阴影。快捷键 chip 使用同一 `label_contrast` 角色。
 - 次按钮和 danger 用 `fill_secondary` + `border_strong`，不加重阴影。Ghost 选中只改图标和文字颜色。
 - 蓝色只做主操作、焦点、链接和选中，不当装饰底。
 
@@ -202,7 +202,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - `Checkbox`：16×16、圆角 4、0.5 ring；标签 13/440；描述 11/440。
 - `Radio`：16 圆、0.5 ring、选中 6px 圆点；标签 13/440。
 - `Switch`：24×16、圆角 4、12px 滑块；标签 13/530、行高 16；描述 11/440。轨道/滑块带 0.5px lit top 与滑块近阴影；悬停/按下时滑块向中间拉宽 1–2px、圆角 2→3，开关动画 160ms cubic-out。
-- `Checkbox`/`Radio`：选中态 140ms 淡入（填充、边框、勾/圆点同步）；`Slider`/`RangeSlider` 滑块带近阴影，悬停/拖动时半径增加 0.5px，按下滑块强调色加深。
+- `Checkbox`/`Radio`：选中态 140ms 淡入（填充、边框、勾/圆点同步）；`Slider`/`RangeSlider` 滑块带近阴影，悬停/拖动时半径平滑增加，按下滑块强调色加深。RangeSlider 两个滑块均支持方向键、step、边界与不交叉约束。
 - 输入类禁止使用 14 pt、禁止用 1px 实线代替 ring + elevation。
 
 ### 4.4 Select / Menu
@@ -254,7 +254,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **Spinner / Loader**：900ms 一圈、1/3 弧、20% 轨道、圆头端点，30fps；Reduce Motion 停在起始姿态。
 - **Skeleton**：2s 周期 1.0→0.5→1.0 呼吸，30fps；Reduce Motion 保持 1.0。
 - **Collapse**：表头 30 高、左右 12、13/440、右侧 14px chevron；内容 12 内边距。
-- **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中统一 `accent_tint` 淡洗加主文字，不画重边框和选中竖条。`ListRow::neutral_selected(true)` 使用同一套淡洗，彩色只表达运行/等待状态。Tree / Table 行支持键盘：方向键移动行焦点并同步选中、Tree 的 Left / Right 折叠 / 展开、Enter / Space 激活，聚焦行画 2px 内焦点环；Table 可排序表头聚焦后 Enter / Space 切换排序方向，并通过 `selected` + `value` 暴露当前排序状态。
+- **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中统一 `accent_tint` 淡洗加主文字，不画重边框和选中竖条。`ListRow::neutral_selected(true)` 使用中性 `row_active` 淡洗，不铺 accent；普通列表/树选中仍使用 `accent_tint`。彩色只表达运行/等待状态。Tree / Table 行支持键盘：方向键移动行焦点并同步选中、Tree 的 Left / Right 折叠 / 展开、Enter / Space 激活，聚焦行画 2px 内焦点环；Table 可排序表头聚焦后 Enter / Space 切换排序方向，并通过 `selected` + `value` 暴露当前排序状态。
 - **Scrollbar**：4px thumb / 8px gutter；Native egui 静止 4、悬停 6（`bar_width` 同时是命中区）；悬停只换 thumb 色为 `scrollbar_thumb_hover`，不画轨道背景。
 
 ## 5. 文档 Surface
@@ -275,7 +275,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 所有控件有可访问名称；图标按钮必须有 label；危险/成功不能只靠颜色。
 - 键盘：Tab 顺序稳定（复合控件使用 roving focus）；方向键 / Home / End / Enter / Space 语义符合 WAI-ARIA；Escape 关闭浮层并归还焦点；输入框、菜单行、Select 选项与 ImageView 有清晰焦点环。分段控件和页签在鼠标点选后不画焦点环，Tab 或方向键聚焦时再画。
 - CJK：Inter 永远带 CJK fallback；中文不使用 `mono`；截断使用省略号，不硬切半个字。
-- 焦点环不能被裁切；滚动容器要为焦点环留出空间。
+- 焦点环不能被裁切；滚动容器要为焦点环留出空间。自绘控件只在键盘输入模态下画焦点环，菜单/弹层内的方向键行焦点始终可见。
 
 ## 7. 准入与边界
 

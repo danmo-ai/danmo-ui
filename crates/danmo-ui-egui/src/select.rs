@@ -13,6 +13,7 @@ pub struct Segmented<'a, T> {
     options: &'a [(T, &'a str)],
     full_width: bool,
     _quiet: bool,
+    enabled: bool,
 }
 
 impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
@@ -23,6 +24,7 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             options,
             full_width: false,
             _quiet: false,
+            enabled: true,
         }
     }
 
@@ -38,6 +40,11 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
         self
     }
 
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
     fn value_index(&self) -> Option<usize> {
         self.options
             .iter()
@@ -47,6 +54,7 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
     pub fn show(self, ui: &mut Ui) -> Response {
         crate::focus::sync(ui.ctx());
         let theme = theme(ui.ctx());
+        let enabled = self.enabled && ui.is_enabled();
         let height = 28.0;
         let pad_x = 12.0;
         let font = theme.font_id(TextRole::Body);
@@ -75,7 +83,11 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             ui.allocate_exact_size(Vec2::new(total_w, height), Sense::hover());
         let radius = CornerRadius::same(spec::control::RADIUS);
         let (track, thumb_fill) = segmented_chrome(&theme);
-        ui.painter().rect_filled(rect, radius, track);
+        ui.painter().rect_filled(
+            rect,
+            radius,
+            if enabled { track } else { paint::dim(track) },
+        );
         ui.painter().rect_stroke(
             rect,
             radius,
@@ -97,25 +109,40 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
                 target_x += w;
             }
             let thumb_id = ui.make_persistent_id((self.id_salt, "segmented-thumb"));
-            let thumb_x = motion::spring(
-                ui.ctx(),
-                thumb_id.with("x"),
-                target_x,
-                danmo_ui_core::motion::SNAPPY,
-            );
-            let thumb_w = motion::spring(
-                ui.ctx(),
-                thumb_id.with("w"),
-                widths[selected],
-                danmo_ui_core::motion::SNAPPY,
-            );
+            let thumb_x = if enabled {
+                motion::spring(
+                    ui.ctx(),
+                    thumb_id.with("x"),
+                    target_x,
+                    danmo_ui_core::motion::SNAPPY,
+                )
+            } else {
+                target_x
+            };
+            let thumb_w = if enabled {
+                motion::spring(
+                    ui.ctx(),
+                    thumb_id.with("w"),
+                    widths[selected],
+                    danmo_ui_core::motion::SNAPPY,
+                )
+            } else {
+                widths[selected]
+            };
             let thumb = egui::Rect::from_min_size(
                 egui::Pos2::new(thumb_x, inner.top()),
                 Vec2::new(thumb_w.max(0.0), inner.height()),
             )
             .shrink(1.0);
-            ui.painter()
-                .rect_filled(thumb, CornerRadius::same(spec::control::RADIUS), thumb_fill);
+            ui.painter().rect_filled(
+                thumb,
+                CornerRadius::same(spec::control::RADIUS),
+                if enabled {
+                    thumb_fill
+                } else {
+                    paint::dim(thumb_fill)
+                },
+            );
             ui.painter().rect_stroke(
                 thumb,
                 CornerRadius::same(theme.radius.button),
@@ -133,28 +160,51 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
                 Vec2::new(w, inner.height()),
             );
             let id = ui.scope_id().with((self.id_salt, index));
-            let sense = if index == self.value_index().unwrap_or(usize::MAX) {
+            let sense = if !enabled {
+                Sense::hover()
+            } else if index == self.value_index().unwrap_or(usize::MAX) {
                 Sense::click()
             } else {
                 Sense::CLICK
             };
             let seg_response = ui.interact(seg_rect, id, sense);
             let selected = value == self.value;
-            let hovered = seg_response.hovered();
-            let hover_t = motion::hover(
-                ui.ctx(),
-                seg_response.id.with("hover"),
-                hovered && !selected,
-                theme.motion.hover,
-            );
+            let hovered = enabled && seg_response.hovered();
+            let hover_t = if enabled {
+                motion::hover(
+                    ui.ctx(),
+                    seg_response.id.with("hover"),
+                    hovered && !selected,
+                    theme.motion.hover,
+                )
+            } else {
+                0.0
+            };
+            let press_t = if enabled {
+                motion::press(
+                    ui.ctx(),
+                    seg_response.id.with("press"),
+                    seg_response.is_pointer_button_down_on(),
+                    theme.motion.press,
+                )
+            } else {
+                0.0
+            };
             if hover_t > 0.0 {
                 ui.painter().rect_filled(
                     seg_rect.shrink(1.0),
                     CornerRadius::same(theme.radius.button),
-                    paint::fade(theme.palette.surface_inset, hover_t),
+                    paint::fade(theme.palette.surface_inset, hover_t * (1.0 - press_t)),
                 );
             }
-            if seg_response.has_focus() {
+            if press_t > 0.0 {
+                ui.painter().rect_filled(
+                    seg_rect.shrink(1.0),
+                    CornerRadius::same(theme.radius.button),
+                    paint::fade(theme.palette.surface_inset_hover, press_t),
+                );
+            }
+            if enabled && seg_response.has_focus() {
                 focused_index = Some(index);
                 if crate::focus::ring_visible(ui, true) {
                     ui.painter().rect_stroke(
@@ -165,7 +215,13 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
                     );
                 }
             }
-            let color = if selected {
+            let color = if !enabled {
+                paint::dim(if selected {
+                    theme.palette.label_primary
+                } else {
+                    theme.palette.label_secondary
+                })
+            } else if selected {
                 theme.palette.label_primary
             } else {
                 theme.palette.label_secondary
@@ -192,18 +248,20 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
                 }
             }
             seg_response.widget_info(|| {
-                WidgetInfo::selected(egui::Role::RadioButton, true, selected, *label)
+                WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, *label)
             });
             x += w;
         }
-        if let Some(current) = focused_index {
-            if let Some(next) =
-                crate::tabs::roving_target(ui, current, self.options.len(), |_| true)
-            {
-                let next_id = ui.scope_id().with((self.id_salt, next));
-                *self.value = self.options[next].0.clone();
-                changed = true;
-                ui.memory_mut(|memory| memory.request_focus(next_id));
+        if enabled {
+            if let Some(current) = focused_index {
+                if let Some(next) =
+                    crate::tabs::roving_target(ui, current, self.options.len(), |_| true)
+                {
+                    let next_id = ui.scope_id().with((self.id_salt, next));
+                    *self.value = self.options[next].0.clone();
+                    changed = true;
+                    ui.memory_mut(|memory| memory.request_focus(next_id));
+                }
             }
         }
 
