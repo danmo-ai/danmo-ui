@@ -77,21 +77,26 @@ impl<'a> Badge<'a> {
         let theme = theme(ui.ctx());
         let (_tone_bg, _border, tone_fg) = tone_colors(&theme, self.tone);
         // Tag: 16 pt tall, 2 pt corners, 4 pt side padding, 11/530.
-        // Semantic badges stay on a neutral surface; colour lives in the ink
-        // and an optional status dot so a page of chips does not turn rainbow.
+        // Borderless semantic tags sit directly on the timeline: neutral ink,
+        // transparent background and only the status dot / icon carrying tone.
         let semantic = self.tone != Tone::Neutral;
-        let bg = theme.palette.bg_elevated;
+        let bg = if semantic && !self.bordered {
+            Color32::TRANSPARENT
+        } else {
+            theme.palette.bg_elevated
+        };
         let fg = if semantic {
             tone_fg
         } else {
             theme.palette.label_secondary
         };
+        let text_fg = theme.palette.label_secondary;
         let border = theme.palette.border_subtle;
         let show_dot = self.dot || (semantic && self.icon.is_none());
         let font = theme.medium_font(spec::UI_MICRO.size);
         let galley = ui
             .painter()
-            .layout_no_wrap(self.label.to_string(), font, fg);
+            .layout_no_wrap(self.label.to_string(), font, text_fg);
         let dot_w = if show_dot { 6.0 + 4.0 } else { 0.0 };
         let icon_w = if self.icon.is_some() { 12.0 + 4.0 } else { 0.0 };
         let pad = 4.0;
@@ -120,7 +125,7 @@ impl<'a> Badge<'a> {
         painter.galley(
             Pos2::new(x, rect.center().y - galley.size().y / 2.0),
             galley,
-            fg,
+            text_fg,
         );
         response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, self.label.as_ref()));
         response
