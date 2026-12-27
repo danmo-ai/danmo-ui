@@ -48,6 +48,7 @@ pub enum Icon {
     Palette,
     List,
     Grid,
+    Apps,
     ExternalLink,
     Lock,
     Keyboard,
@@ -411,6 +412,20 @@ fn painter_icon(icon: Icon, painter: &Painter, rect: Rect, stroke: Stroke, rotat
             for (y, x) in [(0.28, 0.32), (0.5, 0.32), (0.72, 0.32)] {
                 dot(0.2, y, 0.05);
                 line((x, y), (0.84, y));
+            }
+        }
+        Icon::Apps => {
+            for (min, max) in [
+                ((0.14, 0.14), (0.43, 0.43)),
+                ((0.57, 0.14), (0.86, 0.43)),
+                ((0.14, 0.57), (0.43, 0.86)),
+                ((0.57, 0.57), (0.86, 0.86)),
+            ] {
+                painter.rect_filled(
+                    Rect::from_min_max(p(min.0, min.1), p(max.0, max.1)),
+                    0.055 * size,
+                    stroke.color,
+                );
             }
         }
         Icon::Grid => {

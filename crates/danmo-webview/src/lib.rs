@@ -7,6 +7,10 @@
 //!
 //! Native only: the crate compiles for desktop targets, not wasm.
 
+mod extension;
+
+pub use extension::ExtensionView;
+
 use std::sync::{Arc, Mutex};
 
 use egui::{CornerRadius, RichText, Ui};
