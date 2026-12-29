@@ -2,7 +2,7 @@
 
 use egui::{Response, Ui};
 
-use danmo_ui_core::{TextRole, Theme};
+use danmo_ui_core::{spec, TextRole, Theme};
 use danmo_ui_egui::{rich_text, ThemeExt};
 
 #[derive(Clone, Debug, Default)]
@@ -45,7 +45,7 @@ impl<'u, 'a> PrefSection<'u, 'a> {
         if self.first {
             self.first = false;
         } else {
-            self.ui.add_space(10.0);
+            self.ui.add_space(2.0);
             let width = self.ui.available_width();
             let (rect, _) = self
                 .ui
@@ -55,7 +55,7 @@ impl<'u, 'a> PrefSection<'u, 'a> {
                 egui::CornerRadius::ZERO,
                 self.theme.palette.border_hairline,
             );
-            self.ui.add_space(10.0);
+            self.ui.add_space(2.0);
         }
     }
 
@@ -66,40 +66,19 @@ impl<'u, 'a> PrefSection<'u, 'a> {
         description: Option<&str>,
         add: impl FnOnce(&mut Ui) -> Response,
     ) -> &mut Self {
+        self.row_aligned(title, description, false, add)
+    }
+
+    fn row_aligned(
+        &mut self,
+        title: &str,
+        description: Option<&str>,
+        trailing: bool,
+        add: impl FnOnce(&mut Ui) -> Response,
+    ) -> &mut Self {
         self.spacing();
-        let theme = self.theme;
-        let label_width = (self.ui.available_width() * 0.42).clamp(140.0, 300.0);
-        let response = self.ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(
-                egui::Vec2::new(label_width, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.label(rich_text(
-                        &theme,
-                        TextRole::Nav,
-                        theme.palette.label_primary,
-                        title,
-                    ));
-                    if let Some(description) = description {
-                        ui.add_space(2.0);
-                        ui.label(rich_text(
-                            &theme,
-                            TextRole::Caption,
-                            theme.palette.label_tertiary,
-                            description,
-                        ));
-                    }
-                },
-            );
-            ui.add_space(16.0);
-            ui.allocate_ui_with_layout(
-                egui::Vec2::new(ui.available_width(), 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| add(ui),
-            )
-            .inner
-        });
-        if response.inner.changed() {
+        let response = pref_row_impl(self.ui, &self.theme, title, description, trailing, add);
+        if response.changed() {
             self.state.dirty = true;
         }
         self
@@ -125,8 +104,10 @@ impl<'u, 'a> PrefSection<'u, 'a> {
         description: Option<&str>,
         value: &mut bool,
     ) -> &mut Self {
-        self.row(title, description, |ui| {
-            danmo_ui_egui::Switch::new(value, "").show(ui)
+        self.row_aligned(title, description, true, |ui| {
+            danmo_ui_egui::Switch::new(value, "")
+                .accessible_name(title)
+                .show(ui)
         })
     }
 
@@ -150,41 +131,69 @@ pub fn pref_row(
     add: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
     let theme = ui.danmo_theme();
-    ui.horizontal_top(|ui| {
-        let label_width = (ui.available_width() * 0.42).clamp(140.0, 300.0);
-        ui.allocate_ui_with_layout(
-            egui::Vec2::new(label_width, 0.0),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.label(rich_text(
-                    &theme,
-                    TextRole::Nav,
-                    theme.palette.label_primary,
-                    title,
-                ));
-                if let Some(description) = description {
-                    ui.add_space(2.0);
-                    ui.label(rich_text(
-                        &theme,
-                        TextRole::Caption,
-                        theme.palette.label_tertiary,
-                        description,
-                    ));
-                }
-            },
+    pref_row_impl(ui, &theme, title, description, false, add)
+}
+
+fn pref_label(ui: &mut Ui, theme: &Theme, title: &str, description: Option<&str>) {
+    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.label(rich_text(
+        theme,
+        TextRole::Body,
+        theme.palette.label_primary,
+        title,
+    ));
+    if let Some(description) = description {
+        ui.label(
+            egui::RichText::new(description)
+                .font(theme.small_font())
+                .color(theme.palette.label_tertiary),
         );
-        ui.add_space(16.0);
-        ui.allocate_ui_with_layout(
-            egui::Vec2::new(ui.available_width(), 0.0),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| add(ui),
-        )
-        .inner
+    }
+}
+
+fn pref_row_impl(
+    ui: &mut Ui,
+    theme: &Theme,
+    title: &str,
+    description: Option<&str>,
+    trailing: bool,
+    add: impl FnOnce(&mut Ui) -> Response,
+) -> Response {
+    let available = ui.available_width();
+    let top_down = egui::Layout::top_down(egui::Align::Min);
+    // Stack label over control when two columns no longer fit.
+    if !trailing && available < 360.0 {
+        return ui
+            .vertical(|ui| {
+                pref_label(ui, theme, title, description);
+                add(ui)
+            })
+            .inner;
+    }
+    let label_width = if trailing {
+        (available - spec::choice::SWITCH_WIDTH - 32.0).max(80.0)
+    } else {
+        (available * 0.42).clamp(140.0, 300.0)
+    };
+    ui.horizontal(|ui| {
+        ui.set_min_height(spec::control::HEIGHT);
+        ui.allocate_ui_with_layout(egui::Vec2::new(label_width, 0.0), top_down, |ui| {
+            ui.set_width(label_width);
+            pref_label(ui, theme, title, description);
+        });
+        if trailing {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add)
+                .inner
+        } else {
+            ui.add_space(8.0);
+            ui.allocate_ui_with_layout(egui::Vec2::new(ui.available_width(), 0.0), top_down, add)
+                .inner
+        }
     })
     .inner
 }
 
-/// A titled surface grouping preference rows.
+/// A grouped form section: the title sits above the grouped surface.
 pub struct PrefPane<'a> {
     title: &'a str,
     description: Option<&'a str>,
@@ -206,28 +215,29 @@ impl<'a> PrefPane<'a> {
     pub fn show<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         let theme = ui.danmo_theme();
         egui::Frame::new()
-            .fill(theme.palette.bg_base)
+            .inner_margin(egui::Margin::symmetric(4, 0))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(
+                    egui::RichText::new(self.title)
+                        .font(theme.heading_font(spec::HEADING_SMALL.size))
+                        .color(theme.palette.label_primary),
+                );
+                if let Some(description) = self.description {
+                    ui.label(
+                        egui::RichText::new(description)
+                            .font(theme.small_font())
+                            .color(theme.palette.label_tertiary),
+                    );
+                }
+            });
+        egui::Frame::new()
+            .fill(theme.palette.bg_group)
             .stroke(egui::Stroke::new(1.0, theme.palette.border_subtle))
             .corner_radius(egui::CornerRadius::same(theme.radius.card))
-            .inner_margin(egui::Margin::symmetric(16, 14))
+            .inner_margin(egui::Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(rich_text(
-                    &theme,
-                    TextRole::Nav,
-                    theme.palette.label_primary,
-                    self.title,
-                ));
-                if let Some(description) = self.description {
-                    ui.add_space(2.0);
-                    ui.label(rich_text(
-                        &theme,
-                        TextRole::Caption,
-                        theme.palette.label_tertiary,
-                        description,
-                    ));
-                }
-                ui.add_space(10.0);
                 add(ui)
             })
             .inner

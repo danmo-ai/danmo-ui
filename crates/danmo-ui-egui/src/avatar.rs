@@ -26,11 +26,11 @@ impl AvatarSize {
     fn radius(self, org: bool) -> u8 {
         if org {
             match self {
-                Self::Small | Self::Normal => 4,
-                Self::Large => 6,
+                Self::Small | Self::Normal => spec::radius::SMALL,
+                Self::Large => spec::radius::CONTROL,
             }
         } else {
-            u8::MAX
+            spec::radius::PILL
         }
     }
 }
@@ -113,12 +113,6 @@ impl<'a> Avatar<'a> {
         let radius = egui::CornerRadius::same(self.size.radius(org));
         let painter = ui.painter();
         painter.rect_filled(rect, radius, bg);
-        // The 16% top light in rune's avatar surface.
-        let lit = egui::Rect::from_min_max(
-            egui::pos2(rect.left(), rect.top()),
-            egui::pos2(rect.right(), rect.top() + size * 0.5),
-        );
-        painter.rect_filled(lit, radius, p.elevation_lit);
         if let Some(image) = self.image {
             painter.image(
                 image.id(),

@@ -1272,7 +1272,7 @@ impl CodeView {
                             ui.label(
                                 egui::RichText::new("进入编辑模式后可替换")
                                     .font(theme.small_font())
-                                    .color(theme.palette.label_quaternary),
+                                    .color(theme.palette.label_tertiary),
                             );
                         }
                         if let Some(status) = &replace_status {
@@ -1548,11 +1548,7 @@ fn marks(
         let (start, end) = (start.min(&len).to_owned(), end.min(&len).to_owned());
         if start < end {
             let active = overlays.active == Some((start, end));
-            let (background, foreground) = if active {
-                (theme.palette.accent, theme.palette.bg_base)
-            } else {
-                (theme.palette.warning_surface, theme.palette.label_primary)
-            };
+            let (background, foreground) = theme.palette.find_colors(active);
             marks.push((start, end, background, foreground));
         }
     }

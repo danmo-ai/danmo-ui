@@ -1,9 +1,9 @@
 //! Spotlight-style command palette.
 
-use egui::{CornerRadius, Id, Key, Modifiers, Stroke, Ui, Vec2};
+use egui::{CornerRadius, Id, Key, Modifiers, Ui, Vec2};
 
-use danmo_ui_core::{CommandId, CommandRegistry, Icon, Keybinding, TextRole};
-use danmo_ui_egui::{motion, rich_text, theme};
+use danmo_ui_core::{spec, CommandId, CommandRegistry, Elevation, Icon, Keybinding, TextRole};
+use danmo_ui_egui::{motion, paint, rich_text, theme};
 
 #[derive(Clone, Debug, Default)]
 pub struct CommandPaletteState {
@@ -141,165 +141,172 @@ impl<'a> CommandPalette<'a> {
             return chosen;
         }
 
-        let frame = egui::Frame::new()
-            .fill(theme.palette.bg_elevated)
-            .stroke(Stroke::new(1.0, theme.palette.border))
-            .corner_radius(CornerRadius::same(12))
+        let frame = paint::elevated_frame(&theme, Elevation::Modal, theme.radius.dialog)
             .inner_margin(egui::Margin::same(8))
-            .shadow(egui::epaint::Shadow {
-                offset: [0, 18],
-                blur: 48,
-                spread: 0,
-                color: theme.palette.shadow,
-            });
+            .multiply_with_opacity(fade);
+        let inner_radius = CornerRadius::same(spec::radius::concentric(
+            theme.radius.dialog,
+            8,
+            spec::radius::SMALL,
+        ));
         let mut modal = egui::Modal::new(Id::unique("danmo-command-palette"))
-            .frame(frame)
+            .frame(egui::Frame::NONE)
             .backdrop_color(theme.palette.scrim.gamma_multiply(fade));
         modal.area = egui::Modal::default_area(Id::unique("danmo-command-palette-area"))
             .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 110.0));
 
         let modal = modal.show(ctx, |ui| {
-            ui.set_opacity(fade);
-            ui.set_width(560.0);
-            let search_id = ui.make_persistent_id("danmo-command-palette-search");
-            let just_opened = self.state.just_opened;
-            let search_frame = egui::Frame::new()
-                .fill(theme.palette.fill_secondary)
-                .stroke(Stroke::new(1.0, theme.palette.border_subtle))
-                .corner_radius(CornerRadius::same(theme.radius.input))
-                .inner_margin(egui::Margin::symmetric(10, 8));
-            search_frame.show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    Icon::Search.paint(
-                        ui.painter(),
-                        egui::Rect::from_min_size(ui.cursor().min, Vec2::splat(15.0)),
-                        theme.palette.label_tertiary,
-                    );
-                    ui.add_space(22.0);
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut self.state.query)
-                            .id(search_id)
-                            .frame(egui::Frame::NONE)
-                            .hint_text("搜索命令…")
-                            .desired_width(f32::INFINITY)
-                            .margin(Vec2::ZERO)
-                            .text_color(theme.palette.label_primary)
-                            .font(theme.font_id(TextRole::Body)),
-                    );
-                    if just_opened {
-                        response.request_focus();
-                        self.state.just_opened = false;
-                    }
+            paint::show_elevated(ui, frame, &theme, Elevation::Modal, fade, |ui| {
+                ui.set_opacity(fade);
+                ui.set_width(560.0_f32.min(ctx.content_rect().width() - 48.0).max(240.0));
+                let search_id = ui.make_persistent_id("danmo-command-palette-search");
+                let just_opened = self.state.just_opened;
+                let search_frame = egui::Frame::new()
+                    .fill(theme.palette.control_fill)
+                    .corner_radius(inner_radius)
+                    .inner_margin(egui::Margin::symmetric(10, 8));
+                search_frame.show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let (slot, _) = ui.allocate_exact_size(
+                            Vec2::splat(spec::control::ICON),
+                            egui::Sense::hover(),
+                        );
+                        Icon::Search.paint(ui.painter(), slot, theme.palette.label_tertiary);
+                        let response = ui.add(
+                            egui::TextEdit::singleline(&mut self.state.query)
+                                .id(search_id)
+                                .frame(egui::Frame::NONE)
+                                .hint_text("搜索命令…")
+                                .desired_width(f32::INFINITY)
+                                .margin(Vec2::ZERO)
+                                .text_color(theme.palette.label_primary)
+                                .font(theme.font_id(TextRole::Body)),
+                        );
+                        if just_opened {
+                            response.request_focus();
+                            self.state.just_opened = false;
+                        }
+                    });
                 });
-            });
-            ui.add_space(6.0);
+                ui.add_space(6.0);
 
-            if results.is_empty() {
-                ui.add_space(18.0);
-                ui.vertical_centered(|ui| {
+                if results.is_empty() {
+                    ui.add_space(18.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(rich_text(
+                            &theme,
+                            TextRole::Caption,
+                            theme.palette.label_tertiary,
+                            "没有匹配的命令",
+                        ));
+                    });
+                    ui.add_space(18.0);
+                } else {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (index, command) in results.iter().enumerate() {
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::new(ui.available_width(), 34.0),
+                            egui::Sense::click(),
+                        );
+                        if response.hovered() {
+                            self.state.selected = index;
+                        }
+                        let selected = index == self.state.selected;
+                        let selected_t = motion::toggle(
+                            ui.ctx(),
+                            response.id.with("selected"),
+                            selected,
+                            theme.motion.control,
+                        );
+                        if selected_t > 0.0 {
+                            ui.painter().rect_filled(
+                                rect,
+                                inner_radius,
+                                theme.palette.accent_tint.gamma_multiply(selected_t),
+                            );
+                        } else if response.hovered() {
+                            ui.painter().rect_filled(
+                                rect,
+                                inner_radius,
+                                theme.palette.surface_inset_hover,
+                            );
+                        }
+                        let mut x = rect.left() + 10.0;
+                        Icon::Command.paint(
+                            ui.painter(),
+                            egui::Rect::from_center_size(
+                                egui::Pos2::new(x + 7.0, rect.center().y),
+                                Vec2::splat(13.0),
+                            ),
+                            if selected {
+                                theme.palette.accent
+                            } else {
+                                theme.palette.label_tertiary
+                            },
+                        );
+                        x += 24.0;
+                        let galley = ui.painter().layout_no_wrap(
+                            command.title.clone(),
+                            theme.font_id(TextRole::Body),
+                            theme.palette.label_primary,
+                        );
+                        ui.painter().galley(
+                            egui::Pos2::new(x, rect.center().y - galley.size().y / 2.0),
+                            galley,
+                            theme.palette.label_primary,
+                        );
+                        let mut right = rect.right() - 10.0;
+                        if let Some(shortcut) = command.shortcut {
+                            right = draw_shortcut(ui, shortcut, right, rect.center().y);
+                        }
+                        if let Some(category) = &command.category {
+                            let galley = ui.painter().layout_no_wrap(
+                                category.clone(),
+                                theme.font_id(TextRole::Caption),
+                                if selected {
+                                    theme.palette.label_secondary
+                                } else {
+                                    theme.palette.label_tertiary
+                                },
+                            );
+                            ui.painter().galley(
+                                egui::Pos2::new(
+                                    right - galley.size().x,
+                                    rect.center().y - galley.size().y / 2.0,
+                                ),
+                                galley,
+                                if selected {
+                                    theme.palette.label_secondary
+                                } else {
+                                    theme.palette.label_tertiary
+                                },
+                            );
+                        }
+                        if response.clicked() {
+                            chosen = Some(command.id.clone());
+                            self.state.open = false;
+                        }
+                        response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::Button,
+                                true,
+                                selected,
+                                command.title.clone(),
+                            )
+                        });
+                    }
+                }
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
                     ui.label(rich_text(
                         &theme,
                         TextRole::Caption,
                         theme.palette.label_tertiary,
-                        "没有匹配的命令",
+                        "↑↓ 选择   Enter 执行   Esc 关闭",
                     ));
                 });
-                ui.add_space(18.0);
-            } else {
-                for (index, command) in results.iter().enumerate() {
-                    let (rect, response) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 34.0),
-                        egui::Sense::click(),
-                    );
-                    if response.hovered() {
-                        self.state.selected = index;
-                    }
-                    let selected = index == self.state.selected;
-                    let selected_t = motion::toggle(
-                        ui.ctx(),
-                        response.id.with("selected"),
-                        selected,
-                        theme.motion.control,
-                    );
-                    if selected_t > 0.0 {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(theme.radius.button),
-                            theme.palette.accent_tint.gamma_multiply(selected_t),
-                        );
-                    } else if response.hovered() {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(theme.radius.button),
-                            theme.palette.surface_inset_hover,
-                        );
-                    }
-                    let mut x = rect.left() + 10.0;
-                    Icon::Command.paint(
-                        ui.painter(),
-                        egui::Rect::from_center_size(
-                            egui::Pos2::new(x + 7.0, rect.center().y),
-                            Vec2::splat(13.0),
-                        ),
-                        if selected {
-                            theme.palette.accent
-                        } else {
-                            theme.palette.label_tertiary
-                        },
-                    );
-                    x += 24.0;
-                    let galley = ui.painter().layout_no_wrap(
-                        command.title.clone(),
-                        theme.font_id(TextRole::Nav),
-                        theme.palette.label_primary,
-                    );
-                    ui.painter().galley(
-                        egui::Pos2::new(x, rect.center().y - galley.size().y / 2.0),
-                        galley,
-                        theme.palette.label_primary,
-                    );
-                    let mut right = rect.right() - 10.0;
-                    if let Some(shortcut) = command.shortcut {
-                        right = draw_shortcut(ui, shortcut, right, rect.center().y);
-                    }
-                    if let Some(category) = &command.category {
-                        let galley = ui.painter().layout_no_wrap(
-                            category.clone(),
-                            theme.font_id(TextRole::Caption),
-                            theme.palette.label_quaternary,
-                        );
-                        ui.painter().galley(
-                            egui::Pos2::new(
-                                right - galley.size().x,
-                                rect.center().y - galley.size().y / 2.0,
-                            ),
-                            galley,
-                            theme.palette.label_quaternary,
-                        );
-                    }
-                    if response.clicked() {
-                        chosen = Some(command.id.clone());
-                        self.state.open = false;
-                    }
-                    response.widget_info(|| {
-                        egui::WidgetInfo::selected(
-                            egui::Role::Button,
-                            true,
-                            selected,
-                            command.title.clone(),
-                        )
-                    });
-                }
-            }
-
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(rich_text(
-                    &theme,
-                    TextRole::Caption,
-                    theme.palette.label_quaternary,
-                    "↑↓ 选择   Enter 执行   Esc 关闭",
-                ));
             });
         });
 
@@ -314,23 +321,26 @@ fn draw_shortcut(ui: &Ui, shortcut: Keybinding, right: f32, center_y: f32) -> f3
     let theme = theme(ui.ctx());
     let galley = ui.painter().layout_no_wrap(
         shortcut.current_platform(),
-        theme.font_id(TextRole::MonoSmall),
-        theme.palette.label_tertiary,
+        theme.font_id(TextRole::Caption),
+        theme.palette.label_secondary,
     );
     let width = galley.size().x + 10.0;
     let chip = egui::Rect::from_min_size(
         egui::Pos2::new(right - width, center_y - 9.0),
         Vec2::new(width, 18.0),
     );
-    ui.painter()
-        .rect_filled(chip, CornerRadius::same(4), theme.palette.surface_inset);
+    ui.painter().rect_filled(
+        chip,
+        CornerRadius::same(theme.radius.xs),
+        theme.palette.control_fill,
+    );
     ui.painter().galley(
         egui::Pos2::new(
             chip.center().x - galley.size().x / 2.0,
             chip.center().y - galley.size().y / 2.0,
         ),
         galley,
-        theme.palette.label_tertiary,
+        theme.palette.label_secondary,
     );
     chip.left() - 8.0
 }

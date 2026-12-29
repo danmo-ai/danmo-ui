@@ -209,7 +209,7 @@ impl<'a> SplitPane<'a> {
         if active_t > 0.0 {
             painter.rect_filled(
                 divider_rect.shrink(2.0),
-                egui::CornerRadius::same(2),
+                egui::CornerRadius::same(danmo_ui_core::spec::radius::MARK),
                 theme.palette.surface_inset_hover.gamma_multiply(active_t),
             );
         }

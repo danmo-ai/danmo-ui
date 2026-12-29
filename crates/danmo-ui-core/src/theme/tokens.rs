@@ -32,6 +32,7 @@ struct ThemeFile {
     palette: Map<String, Value>,
     /// Token maps, light then dark.
     tokens: [Map<String, Value>; 2],
+    #[cfg(test)]
     numbers: Map<String, Value>,
     /// Resolved colours per appearance, read once.
     resolved: [OnceLock<HashMap<String, Color32>>; 2],
@@ -84,6 +85,7 @@ fn data() -> &'static Data {
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
+        #[cfg(test)]
         let numbers = base
             .get("numbers")
             .and_then(Value::as_object)
@@ -110,6 +112,7 @@ fn data() -> &'static Data {
             files: vec![ThemeFile {
                 palette,
                 tokens,
+                #[cfg(test)]
                 numbers,
                 resolved: [OnceLock::new(), OnceLock::new()],
             }],
@@ -143,6 +146,7 @@ pub fn resolved(id: &str, dark: bool) -> &'static HashMap<String, Color32> {
 }
 
 /// Metric `name` from the default theme's `numbers` block.
+#[cfg(test)]
 pub fn number(id: &str, name: &str) -> Option<f32> {
     data()
         .files

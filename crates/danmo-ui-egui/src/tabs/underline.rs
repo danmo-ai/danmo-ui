@@ -1,4 +1,4 @@
-use egui::{CornerRadius, Response, Sense, Stroke, Ui, Vec2, WidgetInfo};
+use egui::{CornerRadius, Response, Sense, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{spec, TextRole};
 
@@ -124,17 +124,17 @@ impl<'a> Tabs<'a> {
                         Vec2::new(tab_rect.width() - 8.0, tab_rect.height() - 8.0),
                     ),
                     CornerRadius::same(theme.radius.button),
-                    paint::fade(theme.palette.surface_inset_hover, hover_t),
+                    paint::fade(theme.palette.surface_inset, hover_t),
                 );
             }
             if tab_response.has_focus() {
                 focused_index = Some(index);
                 if crate::focus::ring_visible(ui, true) {
-                    ui.painter().rect_stroke(
+                    crate::paint::focus_ring_inside(
+                        ui.painter(),
                         tab_rect.shrink(3.0),
                         CornerRadius::same(theme.radius.button),
-                        Stroke::new(1.5, theme.palette.focus_ring),
-                        egui::StrokeKind::Inside,
+                        &theme,
                     );
                 }
             }
@@ -198,14 +198,14 @@ impl<'a> Tabs<'a> {
                 let g = ui.painter().layout_no_wrap(
                     badge.clone(),
                     theme.font_id(TextRole::Caption),
-                    theme.palette.label_tertiary,
+                    theme.palette.label_secondary,
                 );
                 let chip = egui::Rect::from_center_size(
                     egui::Pos2::new(left + 7.0 + g.size().x / 2.0, tab_rect.center().y),
                     Vec2::new(g.size().x + 10.0, 16.0),
                 );
                 ui.painter()
-                    .rect_filled(chip, CornerRadius::same(8), theme.palette.surface_inset);
+                    .rect_filled(chip, paint::capsule(chip), theme.palette.control_fill);
                 ui.painter().galley(
                     egui::Pos2::new(
                         chip.center().x - g.size().x / 2.0,
@@ -244,7 +244,7 @@ impl<'a> Tabs<'a> {
                         egui::Pos2::new(ind_x, rect.bottom() - 2.0),
                         Vec2::new(ind_w, 2.0),
                     ),
-                    CornerRadius::same(1),
+                    CornerRadius::same(danmo_ui_core::spec::radius::MARK),
                     theme.palette.accent,
                 );
             }

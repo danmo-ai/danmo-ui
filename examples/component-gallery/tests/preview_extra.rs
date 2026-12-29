@@ -173,3 +173,70 @@ fn preview_default_light() {
     image.save(&path).expect("save preview");
     println!("wrote {}", path.display());
 }
+
+fn preview_scene(section: usize, light: bool, width: f32, click: Option<&str>, name: &str) {
+    use egui_kittest::kittest::Queryable;
+    let mut app: Option<component_gallery::Gallery> = None;
+    let mut harness = Harness::builder()
+        .with_size([width, 860.0])
+        .with_pixels_per_point(1.0)
+        .build_ui(move |ui| {
+            let app = app.get_or_insert_with(|| {
+                let mut app = component_gallery::Gallery::new_headless(ui.ctx());
+                danmo_ui_egui::set_reduce_motion(ui.ctx(), true);
+                if light {
+                    app.set_mode(ui.ctx(), danmo_ui::ThemeMode::Light);
+                }
+                app.set_section(section);
+                app
+            });
+            app.show_ui(ui);
+        });
+    harness.run_steps(4);
+    if let Some(label) = click {
+        harness.get_by_label(label).click();
+        harness.run_steps(6);
+        if let Some(item) = harness.query_by_label("复制链接") {
+            item.hover();
+            harness.run_steps(3);
+        }
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(name);
+    harness
+        .render()
+        .expect("render scene")
+        .save(path)
+        .expect("save preview");
+}
+
+#[test]
+#[ignore = "renders PNG previews for manual visual review"]
+fn preview_open_overlays_and_narrow() {
+    preview_scene(7, true, 1240.0, Some("更多操作"), "preview-menu-light.png");
+    preview_scene(7, false, 1240.0, Some("更多操作"), "preview-menu.png");
+    preview_scene(
+        8,
+        true,
+        1240.0,
+        Some("搜索命令"),
+        "preview-palette-light.png",
+    );
+    preview_scene(8, false, 1240.0, Some("删除会话"), "preview-dialog.png");
+    preview_scene(
+        8,
+        true,
+        1240.0,
+        Some("重命名会话"),
+        "preview-dialog-light.png",
+    );
+    preview_scene(9, true, 640.0, None, "preview-narrow-light.png");
+    preview_scene(
+        9,
+        false,
+        640.0,
+        Some("切换导航"),
+        "preview-narrow-drawer.png",
+    );
+}

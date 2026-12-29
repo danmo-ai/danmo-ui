@@ -6886,7 +6886,7 @@ impl WordView {
                                 ui.label(
                                     RichText::new(hint)
                                         .font(theme.small_font())
-                                        .color(theme.palette.label_quaternary),
+                                        .color(theme.palette.label_tertiary),
                                 );
                                 if Button::new("添加批注")
                                     .size(ControlSize::Small)
@@ -6901,13 +6901,13 @@ impl WordView {
                             ui.label(
                                 RichText::new("只读文档不能添加批注")
                                     .font(theme.small_font())
-                                    .color(theme.palette.label_quaternary),
+                                    .color(theme.palette.label_tertiary),
                             );
                         } else {
                             ui.label(
                                 RichText::new("先在页面点击选择段落")
                                     .font(theme.small_font())
-                                    .color(theme.palette.label_quaternary),
+                                    .color(theme.palette.label_tertiary),
                             );
                         }
                         ui.add_space(8.0);
@@ -6921,7 +6921,7 @@ impl WordView {
                             ui.label(
                                 RichText::new("没有批注")
                                     .font(theme.small_font())
-                                    .color(theme.palette.label_quaternary),
+                                    .color(theme.palette.label_tertiary),
                             );
                         }
                         for comment in &review.comments {
@@ -7092,7 +7092,7 @@ impl WordView {
                             ui.label(
                                 RichText::new("没有修订")
                                     .font(theme.small_font())
-                                    .color(theme.palette.label_quaternary),
+                                    .color(theme.palette.label_tertiary),
                             );
                         }
                         for revision in &review.revisions {

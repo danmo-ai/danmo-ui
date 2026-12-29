@@ -1,6 +1,6 @@
 //! Row-virtualized data tables.
 
-use egui::{CornerRadius, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{CornerRadius, Sense, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{Icon, TextRole};
 
@@ -47,8 +47,8 @@ impl<'a> Table<'a> {
             id_salt,
             columns,
             rows,
-            row_height: 28.0,
-            header_height: 28.0,
+            row_height: danmo_ui_core::spec::row::HEIGHT,
+            header_height: danmo_ui_core::spec::row::HEIGHT,
             max_height: 320.0,
             striped: true,
             selection: None,
@@ -151,8 +151,8 @@ impl<'a> Table<'a> {
                 if hover_t > 0.0 {
                     ui.painter().rect_filled(
                         cell,
-                        CornerRadius::same(theme.radius.button),
-                        paint::fade(palette.surface_inset_hover, hover_t),
+                        CornerRadius::same(theme.radius.row),
+                        paint::fade(palette.surface_inset, hover_t),
                     );
                 }
                 let sorted = match sort.as_deref() {
@@ -194,11 +194,11 @@ impl<'a> Table<'a> {
                     );
                 }
                 if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
-                    ui.painter().rect_stroke(
+                    crate::paint::focus_ring_inside(
+                        ui.painter(),
                         cell.shrink(1.0),
-                        CornerRadius::same(theme.radius.button),
-                        Stroke::new(2.0, palette.focus_ring),
-                        StrokeKind::Inside,
+                        CornerRadius::same(theme.radius.row),
+                        &theme,
                     );
                 }
                 response.widget_info(|| {
@@ -272,18 +272,10 @@ impl<'a> Table<'a> {
                     {
                         ui.data_mut(|data| data.insert_temp(kbd_pending, true));
                     }
-                    if crate::focus::ring_visible(ui, focused) {
-                        ui.painter().rect_stroke(
-                            rect,
-                            CornerRadius::same(theme.radius.button),
-                            Stroke::new(2.0, palette.focus_ring),
-                            StrokeKind::Inside,
-                        );
-                    }
-                    let radius = CornerRadius::same(theme.radius.button);
+                    let radius = CornerRadius::same(theme.radius.row);
                     if striped && row % 2 == 1 && !selected {
                         ui.painter()
-                            .rect_filled(rect, radius, palette.surface_inset);
+                            .rect_filled(rect, radius, palette.row_alternate);
                     }
                     if selected {
                         let select_t = if enabled {
@@ -301,9 +293,9 @@ impl<'a> Table<'a> {
                             radius,
                             paint::fade(
                                 if enabled {
-                                    palette.accent_tint
+                                    crate::layout::selection_fill(ui, &theme)
                                 } else {
-                                    paint::dim(palette.accent_tint)
+                                    palette.selection_inactive
                                 },
                                 select_t,
                             ),
@@ -319,9 +311,12 @@ impl<'a> Table<'a> {
                             ui.painter().rect_filled(
                                 rect,
                                 radius,
-                                paint::fade(palette.surface_inset_hover, hover_t),
+                                paint::fade(palette.surface_inset, hover_t),
                             );
                         }
+                    }
+                    if crate::focus::ring_visible(ui, focused) {
+                        paint::focus_ring_inside(ui.painter(), rect, radius, &theme);
                     }
                     let mut x = rect.left();
                     for (column, width) in widths.iter().enumerate() {

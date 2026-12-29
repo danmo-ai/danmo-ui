@@ -7,6 +7,19 @@ use danmo_ui::egui::{
 use danmo_ui::prelude::*;
 use danmo_ui::{theme_info, Command, CommandId, CommandRegistry, DEFAULT_THEME_ID};
 
+const SECTIONS: [(&str, Icon); 10] = [
+    ("概览", Icon::Sparkles),
+    ("设计令牌", Icon::Palette),
+    ("按钮", Icon::Command),
+    ("输入", Icon::Keyboard),
+    ("导航", Icon::List),
+    ("数据展示", Icon::Grid),
+    ("布局", Icon::PanelRight),
+    ("Shell 组件", Icon::Sliders),
+    ("浮层", Icon::Alert),
+    ("应用外壳", Icon::Sidebar),
+];
+
 pub struct Gallery {
     theme_id: &'static str,
     mode: ThemeMode,
@@ -21,6 +34,7 @@ pub struct Gallery {
     model_id: String,
     error_text: String,
     prompt: String,
+    search: String,
     checkbox: bool,
     switch_on: bool,
     selected_model: usize,
@@ -74,6 +88,7 @@ impl Gallery {
             model_id: String::new(),
             error_text: "gateway.internal".to_owned(),
             prompt: "你是一个严谨的短剧策划，先确认目标，再拆解分场。".to_owned(),
+            search: String::new(),
             checkbox: true,
             switch_on: true,
             selected_model: 0,
@@ -101,7 +116,7 @@ impl Gallery {
             section_tab: 0,
             table_selected: None,
             range: RangeValue::new(20.0, 80.0),
-            accent: Color32::from_rgb(0x0a, 0x84, 0xff),
+            accent: Theme::dark().palette.accent,
             date_value: "2026-12-08 09:30".to_owned(),
         };
         gallery.build_commands();
@@ -111,19 +126,7 @@ impl Gallery {
     }
 
     fn build_commands(&mut self) {
-        let sections = [
-            ("概览", Icon::Sparkles),
-            ("设计令牌", Icon::Palette),
-            ("按钮", Icon::Command),
-            ("输入", Icon::Keyboard),
-            ("导航", Icon::List),
-            ("数据展示", Icon::Grid),
-            ("布局", Icon::PanelRight),
-            ("Shell 组件", Icon::Sliders),
-            ("浮层", Icon::Alert),
-            ("应用外壳", Icon::Sidebar),
-        ];
-        for (index, (title, _)) in sections.iter().enumerate() {
+        for (index, (title, _)) in SECTIONS.iter().enumerate() {
             self.commands.register(
                 Command::new(format!("nav.{index}"), format!("切换：{title}"))
                     .category("导航")
@@ -202,91 +205,65 @@ impl Gallery {
             self.handle_command(ctx, &id);
         }
 
+        self.mode = danmo_ui::theme(ctx).mode;
         let theme = Theme::named(self.theme_id, self.mode);
-        let spacing = theme.spacing;
 
+        let can_dock = ctx.content_rect().width() >= 216.0 + danmo_ui::core::spec::layout::COMPACT;
+        let mut toggle_nav = false;
+        let mut open_palette = false;
+        let mut toggle_mode = false;
+        let mut notify = false;
+        let (mode_icon, mode_label) = if self.mode.is_dark() {
+            (Icon::Sun, "切换到浅色")
+        } else {
+            (Icon::Moon, "切换到深色")
+        };
         egui::Panel::top("gallery-top")
-            .exact_size(52.0)
-            .frame(
-                egui::Frame::new()
-                    .fill(theme.palette.bg_elevated)
-                    .inner_margin(Margin::symmetric(14, 0)),
-            )
+            .exact_size(danmo_ui::widgets::APP_BAR_HEIGHT)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(theme.palette.bg_elevated))
             .show(root, |ui| {
-                ui.horizontal_centered(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(rect, CornerRadius::same(8), theme.palette.accent);
-                    Icon::Sparkles.paint_with(
-                        ui.painter(),
-                        rect.shrink(5.0),
-                        Stroke::new(1.6, theme.palette.label_on_accent),
-                    );
-                    ui.add_space(10.0);
-                    ui.label(
-                        RichText::new("Danmo UI")
-                            .size(14.0)
-                            .strong()
-                            .color(theme.palette.label_primary),
-                    );
-                    ui.label(
-                        RichText::new("/")
-                            .size(13.0)
-                            .color(theme.palette.label_quaternary),
-                    );
-                    ui.label(
-                        RichText::new("组件画廊")
-                            .size(13.0)
-                            .color(theme.palette.label_tertiary),
-                    );
-                    ui.add_space(8.0);
-                    Badge::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                        .bordered(false)
-                        .show(ui);
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if Button::new("搜索命令")
+                AppBar::new("组件画廊")
+                    .subtitle(concat!("v", env!("CARGO_PKG_VERSION")))
+                    .leading(|ui| {
+                        toggle_nav = IconButton::new(Icon::Sidebar, "切换导航")
+                            .show(ui)
+                            .clicked();
+                    })
+                    .actions(|ui| {
+                        open_palette = Button::new("搜索命令")
                             .icon(Icon::Search)
+                            .capsule(true)
                             .shortcut(Keybinding::key(Key::K).command())
                             .show(ui)
-                            .clicked()
-                        {
-                            self.palette.open();
-                        }
-                        ui.add_space(4.0);
-                        let (icon, label) = if self.mode.is_dark() {
-                            (Icon::Sun, "切换到浅色")
-                        } else {
-                            (Icon::Moon, "切换到深色")
-                        };
-                        if IconButton::new(icon, label).show(ui).clicked() {
-                            self.set_mode(ctx, self.mode.toggled());
-                        }
-                        ui.add_space(4.0);
-                        if IconButton::new(Icon::Sidebar, "切换导航")
-                            .selected(self.nav_open || self.nav_drawer)
-                            .show(ui)
-                            .clicked()
-                        {
-                            let docked = ctx.content_rect().width()
-                                >= 216.0 + danmo_ui::core::spec::layout::COMPACT;
-                            if docked {
-                                self.nav_open = !self.nav_open;
-                                self.nav_drawer = false;
-                            } else if self.nav_drawer {
-                                self.nav_drawer = false;
-                                self.nav_open = false;
-                            } else {
-                                self.nav_drawer = true;
-                                self.nav_open = true;
-                            }
-                        }
-                    });
-                });
+                            .clicked();
+                        ToolbarGroup::new("外观与通知").show(ui, |ui| {
+                            toggle_mode = IconButton::new(mode_icon, mode_label).show(ui).clicked();
+                            notify = IconButton::new(Icon::Info, "显示通知").show(ui).clicked();
+                        });
+                    })
+                    .show(ui);
             });
+        if toggle_nav {
+            if can_dock {
+                self.nav_open = !self.nav_open;
+                self.nav_drawer = false;
+            } else {
+                self.nav_drawer = !self.nav_drawer;
+                self.nav_open = self.nav_drawer;
+            }
+        }
+        if open_palette {
+            self.palette.open();
+        }
+        if toggle_mode {
+            self.set_mode(ctx, self.mode.toggled());
+        }
+        if notify {
+            self.notify(ctx, "命令已执行：这是一条示例通知");
+        }
 
-        let dock_nav = self.nav_open
-            && ctx.content_rect().width() >= 216.0 + danmo_ui::core::spec::layout::COMPACT;
+        let dock_nav = self.nav_open && can_dock;
         if dock_nav {
             egui::Panel::left("gallery-nav")
                 .exact_size(216.0)
@@ -294,57 +271,27 @@ impl Gallery {
                 .frame(
                     egui::Frame::new()
                         .fill(theme.palette.bg_elevated)
-                        .inner_margin(Margin::symmetric(10, 14)),
+                        .inner_margin(Margin::symmetric(10, 12)),
                 )
                 .show(root, |ui| {
-                    ui.label(
-                        RichText::new("组件")
-                            .size(12.0)
-                            .color(theme.palette.label_tertiary),
-                    );
-                    ui.add_space(8.0);
-                    let sections: [(&str, Icon); 10] = [
-                        ("概览", Icon::Sparkles),
-                        ("设计令牌", Icon::Palette),
-                        ("按钮", Icon::Command),
-                        ("输入", Icon::Keyboard),
-                        ("导航", Icon::List),
-                        ("数据展示", Icon::Grid),
-                        ("布局", Icon::PanelRight),
-                        ("Shell 组件", Icon::Sliders),
-                        ("浮层", Icon::Alert),
-                        ("应用外壳", Icon::Sidebar),
-                    ];
-                    for (index, (label, icon)) in sections.iter().enumerate() {
-                        if ListRow::new(label)
-                            .icon(*icon)
-                            .selected(self.section == index)
-                            .show(ui)
-                            .clicked()
-                        {
-                            self.section = index;
-                        }
-                    }
-
-                    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                        ui.add_space(6.0);
-                        let options: Vec<(&'static str, &'static str)> = all_themes()
-                            .iter()
-                            .map(|info| (info.id, info.name))
-                            .collect();
-                        let mut current = self.theme_id;
-                        if Select::new("theme-preset", &mut current, &options)
-                            .width(ui.available_width())
-                            .show(ui)
-                            .changed()
-                        {
-                            self.set_theme(ctx, current);
-                        }
+                    ui.horizontal(|ui| {
                         ui.add_space(8.0);
                         ui.label(
+                            RichText::new("组件")
+                                .font(theme.font_id(TextRole::Caption))
+                                .color(theme.palette.label_tertiary),
+                        );
+                    });
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        nav_rows(ui, &mut self.section);
+                    });
+
+                    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                        ui.label(
                             RichText::new("Native · egui 0.38 · wgpu")
-                                .size(11.5)
-                                .color(theme.palette.label_quaternary),
+                                .font(theme.small_font())
+                                .color(theme.palette.label_tertiary),
                         );
                     });
                 });
@@ -370,41 +317,53 @@ impl Gallery {
 
         if !dock_nav {
             let mut open = self.nav_drawer;
+            let mut picked = false;
             Drawer::left("gallery-nav-drawer", &mut open)
                 .title("组件")
                 .show(ctx, |ui| {
-                    let sections: [(&str, Icon); 10] = [
-                        ("概览", Icon::Sparkles),
-                        ("设计令牌", Icon::Palette),
-                        ("按钮", Icon::Command),
-                        ("输入", Icon::Keyboard),
-                        ("导航", Icon::List),
-                        ("数据展示", Icon::Grid),
-                        ("布局", Icon::PanelRight),
-                        ("Shell 组件", Icon::Sliders),
-                        ("浮层", Icon::Alert),
-                        ("应用外壳", Icon::Sidebar),
-                    ];
-                    for (index, (label, icon)) in sections.iter().enumerate() {
-                        if ListRow::new(label)
-                            .icon(*icon)
-                            .selected(self.section == index)
-                            .show(ui)
-                            .clicked()
-                        {
-                            self.section = index;
-                            self.nav_drawer = false;
-                        }
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    if nav_rows(ui, &mut self.section) {
+                        picked = true;
                     }
                 });
-            self.nav_drawer = open;
+            self.nav_drawer = open && !picked;
         } else {
             self.nav_drawer = false;
         }
 
         self.show_drawers(ctx);
+        let mut renamed = false;
+        danmo_ui::Dialog::new("gallery-rename", "重命名会话").show(
+            ctx,
+            &mut self.dialog_open,
+            |ui| {
+                TextInput::new(&mut self.dialog_name)
+                    .label("会话名称")
+                    .placeholder("输入新名称")
+                    .show(ui);
+                ui.add_space(16.0);
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    renamed = Button::primary("完成").show(ui).clicked();
+                });
+            },
+        );
+        if renamed {
+            self.dialog_open = false;
+            self.notify(ctx, "已重命名（示例）");
+        }
+        if danmo_ui_egui::confirm(
+            ctx,
+            "gallery-confirm",
+            &mut self.confirm_open,
+            "删除这个会话？",
+            "删除后无法恢复。",
+            "删除",
+            "取消",
+            true,
+        ) {
+            self.notify(ctx, "已删除（示例）");
+        }
         self.toasts.show(ctx);
-        let _ = spacing;
     }
 }
 
@@ -482,7 +441,6 @@ impl Gallery {
         );
         let theme = theme(ui.ctx());
         Card::new()
-            .fill(theme.palette.bg_base)
             .padding(24.0)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -607,29 +565,31 @@ impl Gallery {
                             if selected {
                                 theme.palette.accent
                             } else {
-                                theme.palette.border_subtle
+                                theme.palette.border
                             },
                         ),
                         egui::StrokeKind::Inside,
                     );
-                    if response.has_focus() {
-                        ui.painter().rect_stroke(
-                            rect.expand(2.0),
-                            radius,
-                            Stroke::new(2.0, theme.palette.focus_ring),
-                            egui::StrokeKind::Outside,
-                        );
+                    if danmo_ui_egui::focus_ring_visible(ui, response.has_focus()) {
+                        danmo_ui_egui::paint::focus_ring(ui.painter(), rect, radius, &theme);
                     }
                     let sidebar =
                         egui::Rect::from_min_size(rect.min, Vec2::new(58.0, rect.height()));
-                    ui.painter()
-                        .rect_filled(sidebar, radius, preview.palette.bg_elevated);
+                    ui.painter().rect_filled(
+                        sidebar.shrink(2.0),
+                        CornerRadius {
+                            ne: 0,
+                            se: 0,
+                            ..radius
+                        },
+                        preview.palette.bg_elevated,
+                    );
                     ui.painter().rect_filled(
                         egui::Rect::from_min_size(
                             egui::Pos2::new(rect.left() + 72.0, rect.top() + 18.0),
                             Vec2::new(120.0, 9.0),
                         ),
-                        CornerRadius::same(4),
+                        CornerRadius::same(theme.radius.xs),
                         preview.palette.label_primary,
                     );
                     ui.painter().rect_filled(
@@ -637,7 +597,7 @@ impl Gallery {
                             egui::Pos2::new(rect.left() + 72.0, rect.top() + 36.0),
                             Vec2::new(180.0, 7.0),
                         ),
-                        CornerRadius::same(4),
+                        CornerRadius::same(theme.radius.xs),
                         preview.palette.label_tertiary,
                     );
                     ui.painter().rect_filled(
@@ -645,7 +605,7 @@ impl Gallery {
                             egui::Pos2::new(rect.left() + 72.0, rect.top() + 52.0),
                             Vec2::new(64.0, 12.0),
                         ),
-                        CornerRadius::same(6),
+                        CornerRadius::same(theme.radius.button),
                         preview.palette.accent,
                     );
                     ui.painter().text(
@@ -698,7 +658,7 @@ impl Gallery {
 
         Card::new()
             .title("主题")
-            .subtitle("系统蓝。亮色与暗色由上方预览切换")
+            .subtitle("系统蓝。可固定亮色或暗色，也可跟随系统")
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
@@ -769,6 +729,15 @@ impl Gallery {
                         });
                     }
                 });
+                ui.add_space(8.0);
+                let mut follow = danmo_ui::follows_system_theme(ui.ctx());
+                if Switch::new(&mut follow, "跟随系统外观").show(ui).changed() {
+                    if follow {
+                        self.mode = danmo_ui::follow_system_theme(ui.ctx(), self.mode);
+                    } else {
+                        self.apply(ui.ctx());
+                    }
+                }
             });
 
         ui.add_space(14.0);
@@ -778,17 +747,20 @@ impl Gallery {
             .show(ui, |ui| {
                 let colors = [
                     ("bg.page", p.bg_page),
-                    ("bg.base", p.bg_base),
+                    ("bg.group", p.bg_group),
                     ("bg.elevated", p.bg_elevated),
-                    ("fill.secondary", p.fill_secondary),
-                    ("border", p.border),
+                    ("bg.field", p.bg_field),
+                    ("bg.popover", p.bg_popover),
+                    ("control.fill", p.flattened_bg(p.control_fill)),
                     ("label.primary", p.label_primary),
                     ("label.secondary", p.label_secondary),
+                    ("label.tertiary", p.label_tertiary),
                     ("accent", p.accent),
+                    ("accent.fill", p.accent_fill),
                     ("success", p.success),
                     ("warning", p.warning),
                     ("danger", p.danger),
-                    ("code.bg", p.code_bg),
+                    ("find.highlight", p.find_highlight),
                 ];
                 egui::Grid::new("token-colors")
                     .num_columns(3)
@@ -814,20 +786,20 @@ impl Gallery {
                         "display 20",
                         "让模型与工具在一个循环里工作",
                     ),
-                    (TextRole::Title, "title 16", "重构方案 · UI 层"),
+                    (TextRole::Title, "title 17", "重构方案 · UI 层"),
                     (
                         TextRole::Body,
-                        "body 14",
+                        "body 13",
                         "会话、文档和检查器共享同一套排版节奏。",
                     ),
                     (
                         TextRole::Caption,
-                        "caption 12",
+                        "caption 11",
                         "生成于 2026-12-07 · 目录快照 v1",
                     ),
                     (
                         TextRole::Mono,
-                        "mono 13",
+                        "mono 14",
                         "danmo-agent --catalog current.snapshot",
                     ),
                 ] {
@@ -839,7 +811,7 @@ impl Gallery {
                                 ui.label(
                                     RichText::new(label)
                                         .size(12.0)
-                                        .color(theme.palette.label_quaternary),
+                                        .color(theme.palette.label_tertiary),
                                 );
                             },
                         );
@@ -880,13 +852,13 @@ impl Gallery {
                                 ui.allocate_exact_size(Vec2::new(value * 4.0, 8.0), Sense::hover());
                             ui.painter().rect_filled(
                                 rect,
-                                CornerRadius::same(2),
+                                CornerRadius::same(theme.radius.xs),
                                 theme.palette.accent,
                             );
                             ui.label(
                                 RichText::new(format!("{value:.0}"))
                                     .size(11.0)
-                                    .color(theme.palette.label_quaternary),
+                                    .color(theme.palette.label_tertiary),
                             );
                         });
                     }
@@ -898,9 +870,9 @@ impl Gallery {
                     for (name, radius) in [
                         ("xs", theme.radius.xs),
                         ("button", theme.radius.button),
-                        ("input", theme.radius.input),
-                        ("control", theme.radius.control),
+                        ("row", theme.radius.row),
                         ("card", theme.radius.card),
+                        ("dialog", theme.radius.dialog),
                         ("pill", theme.radius.pill),
                     ] {
                         ui.horizontal(|ui| {
@@ -910,16 +882,16 @@ impl Gallery {
                                     .color(theme.palette.label_tertiary),
                             );
                             let (rect, _) =
-                                ui.allocate_exact_size(Vec2::new(90.0, 22.0), Sense::hover());
+                                ui.allocate_exact_size(Vec2::new(90.0, 32.0), Sense::hover());
                             ui.painter().rect_filled(
                                 rect,
                                 CornerRadius::same(radius.min(20)),
-                                theme.palette.fill_tertiary,
+                                theme.palette.control_fill_pressed,
                             );
                             ui.label(
                                 RichText::new(format!("{radius}"))
                                     .size(11.0)
-                                    .color(theme.palette.label_quaternary),
+                                    .color(theme.palette.label_tertiary),
                             );
                         });
                     }
@@ -986,9 +958,10 @@ impl Gallery {
                 Button::new("Small").size(ControlSize::Small).show(ui);
                 Button::new("Medium").size(ControlSize::Medium).show(ui);
                 Button::new("Large").size(ControlSize::Large).show(ui);
+                Button::primary("胶囊按钮").capsule(true).show(ui);
             });
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 Button::primary("加载中").loading(true).show(ui);
                 Button::new("已选中").selected(true).show(ui);
                 Button::new("禁用").enabled(false).show(ui);
@@ -1026,6 +999,12 @@ impl Gallery {
             "文本、勾选、开关、下拉与分段控件共享焦点环和中文输入法行为。",
         );
         Card::new().title("文本输入").show(ui, |ui| {
+            TextInput::new(&mut self.search)
+                .search(true)
+                .placeholder("搜索项目")
+                .width(280.0_f32.min(ui.available_width()))
+                .show(ui);
+            ui.add_space(12.0);
             TextInput::new(&mut self.project_name)
                 .label("项目名称")
                 .hint("例如 danmo-work")
@@ -1145,11 +1124,11 @@ impl Gallery {
                 ColorPicker::new("gallery-accent", &mut self.accent)
                     .label("强调色")
                     .swatches(&[
-                        Color32::from_rgb(0x0a, 0x84, 0xff),
-                        Color32::from_rgb(0xa9, 0x6b, 0xff),
-                        Color32::from_rgb(0x32, 0xd7, 0x4b),
-                        Color32::from_rgb(0xff, 0x9f, 0x0a),
-                        Color32::from_rgb(0xff, 0x45, 0x3a),
+                        Color32::from_rgb(0x00, 0x91, 0xff),
+                        Color32::from_rgb(0xdb, 0x34, 0xf2),
+                        Color32::from_rgb(0x30, 0xd1, 0x58),
+                        Color32::from_rgb(0xff, 0x92, 0x30),
+                        Color32::from_rgb(0xff, 0x37, 0x5f),
                     ])
                     .show(ui);
                 ui.add_space(12.0);
@@ -1222,13 +1201,11 @@ impl Gallery {
                         ("素材目录", Icon::Folder, "上周"),
                     ];
                     for (index, (title, icon, trailing)) in rows.iter().enumerate() {
-                        if ListRow::new(title)
-                            .icon(*icon)
-                            .trailing(trailing)
-                            .selected(self.list_selected == index)
-                            .show(ui)
-                            .clicked()
-                        {
+                        let mut row = ListRow::new(title).icon(*icon).trailing(trailing);
+                        if index == 1 {
+                            row = row.badge("运行中", Tone::Success);
+                        }
+                        if row.selected(self.list_selected == index).show(ui).clicked() {
                             self.list_selected = index;
                         }
                     }
@@ -1328,6 +1305,7 @@ impl Gallery {
                     &[("输入", Tone::Accent), ("输出", Tone::Neutral)],
                 )
                 .name("Tokens")
+                .categorical(true)
                 .height(150.0)
                 .show(ui);
             });
@@ -1444,7 +1422,7 @@ impl Gallery {
                     .show(
                         ui,
                         |ui| {
-                            Card::new().fill(theme.palette.bg_base).show(ui, |ui| {
+                            Card::new().fill(theme.palette.bg_page).show(ui, |ui| {
                                 for index in 0..6 {
                                     ListRow::new(format!("会话 {index}").as_str())
                                         .selected(index == 0)
@@ -1453,7 +1431,7 @@ impl Gallery {
                             });
                         },
                         |ui| {
-                            Card::new().fill(theme.palette.bg_base).show(ui, |ui| {
+                            Card::new().fill(theme.palette.bg_page).show(ui, |ui| {
                                 ui.label(
                                     RichText::new("右侧内容")
                                         .size(13.0)
@@ -1633,13 +1611,24 @@ impl Gallery {
                     MenuButton::new("更多操作")
                         .icon(Icon::MoreHorizontal)
                         .show(ui, |ui| {
-                            if menu_item(ui, "重命名", Some(Icon::FileText), None, true).clicked()
-                            {
+                            if menu_item(ui, "重命名", None, None, true).clicked() {
                                 self.notify(ui.ctx(), "已选择：重命名");
                             }
-                            if menu_item(ui, "复制链接", Some(Icon::Copy), None, true).clicked()
-                            {
+                            if menu_item(ui, "复制链接", None, None, true).clicked() {
                                 self.notify(ui.ctx(), "已选择：复制链接");
+                            }
+                            menu_separator(ui);
+                            if danmo_ui::menu_item_checked(
+                                ui,
+                                "自动保存",
+                                None,
+                                None,
+                                self.switch_on,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                self.switch_on = !self.switch_on;
                             }
                             menu_separator(ui);
                             menu_item(ui, "删除", Some(Icon::Trash), None, false);
@@ -1724,17 +1713,17 @@ impl Gallery {
         AppBar::new("Danmo Work")
             .subtitle("项目 / 重构方案")
             .leading(|ui| {
-                IconButton::new(Icon::ChevronLeft, "返回")
-                    .size(ControlSize::Small)
-                    .show(ui);
+                IconButton::new(Icon::ChevronLeft, "返回").show(ui);
             })
             .actions(|ui| {
-                IconButton::new(Icon::Search, "搜索").show(ui);
-                IconButton::new(Icon::PanelRight, "打开检查器").show(ui);
                 Button::primary("运行")
                     .icon(Icon::Play)
-                    .size(ControlSize::Small)
+                    .capsule(true)
                     .show(ui);
+                ToolbarGroup::new("视图").show(ui, |ui| {
+                    IconButton::new(Icon::PanelRight, "打开检查器").show(ui);
+                    IconButton::new(Icon::Search, "搜索").show(ui);
+                });
             })
             .show(ui);
         ui.add_space(18.0);
@@ -1851,14 +1840,14 @@ fn color_cell(ui: &mut egui::Ui, name: &str, color: Color32, theme: &Theme) {
         ui.add_space(4.0);
         ui.label(
             RichText::new(name)
-                .size(11.5)
+                .font(theme.font_id(TextRole::Caption))
                 .color(theme.palette.label_secondary),
         );
         let hex = format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b());
         ui.label(
             RichText::new(hex)
-                .size(10.5)
-                .color(theme.palette.label_quaternary),
+                .font(theme.small_font())
+                .color(theme.palette.label_tertiary),
         );
     });
 }
@@ -1893,4 +1882,22 @@ fn sample_tree() -> Vec<TreeItem> {
             .child(TreeItem::new("agent-core", "agent-core").icon(Icon::Code))
             .child(TreeItem::new("agentd", "agentd").icon(Icon::Terminal)),
     ]
+}
+
+/// Sidebar rows shared by the docked sidebar and the narrow drawer.
+fn nav_rows(ui: &mut egui::Ui, section: &mut usize) -> bool {
+    let mut picked = false;
+    for (index, (label, icon)) in SECTIONS.iter().enumerate() {
+        if ListRow::new(label)
+            .icon(*icon)
+            .sidebar(true)
+            .selected(*section == index)
+            .show(ui)
+            .clicked()
+        {
+            *section = index;
+            picked = true;
+        }
+    }
+    picked
 }

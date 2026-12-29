@@ -1,4 +1,4 @@
-use egui::{CursorIcon, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo};
+use egui::{CursorIcon, Response, Sense, TextEdit, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{spec, TextRole};
 
@@ -45,7 +45,7 @@ impl<'a> InlineInput<'a> {
         let p = &theme.palette;
         let enabled = self.enabled && ui.is_enabled();
         let width = self.width.unwrap_or(280.0);
-        let height = 28.0;
+        let height = spec::control::HEIGHT;
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         let font = theme.font_id(TextRole::Body);
         let prefix_w = self.prefix.map_or(0.0, |prefix| {
@@ -56,8 +56,8 @@ impl<'a> InlineInput<'a> {
         });
         let field_left = rect.left() + prefix_w + if self.prefix.is_some() { 1.0 } else { 0.0 };
         let text_rect = egui::Rect::from_min_max(
-            egui::Pos2::new(field_left + 8.0, rect.top() + 6.0),
-            egui::Pos2::new(rect.right() - 8.0, rect.bottom() - 6.0),
+            egui::Pos2::new(field_left + spec::field::INSET_X, rect.top() + 6.0),
+            egui::Pos2::new(rect.right() - spec::field::INSET_X, rect.bottom() - 6.0),
         );
         let mut child = ui.new_child(
             egui::UiBuilder::new()
@@ -89,24 +89,7 @@ impl<'a> InlineInput<'a> {
         };
         let painter = ui.painter();
         let radius = egui::CornerRadius::same(spec::control::RADIUS);
-        if enabled {
-            paint::near_shadow(painter, rect, radius, &theme);
-        }
-        painter.rect_filled(
-            rect,
-            radius,
-            if enabled {
-                p.bg_base
-            } else {
-                paint::dim(p.bg_base)
-            },
-        );
-        if hover_t > 0.0 {
-            painter.rect_filled(rect, radius, paint::fade(p.surface_inset, hover_t));
-        }
-        if enabled {
-            paint::lit_top_for_theme(&theme, painter, rect, radius, p.elevation_lit);
-        }
+        paint::field_fill(painter, rect, radius, &theme, false, enabled, hover_t);
         let edit_response = child.add_enabled(enabled, edit);
         let focused = enabled && edit_response.has_focus();
         let focus_t = if enabled {
@@ -124,11 +107,19 @@ impl<'a> InlineInput<'a> {
                 rect.min,
                 egui::pos2(rect.left() + prefix_w, rect.bottom()),
             );
-            painter.rect_filled(prefix_rect, radius, p.bg_base);
+            painter.rect_filled(
+                prefix_rect,
+                egui::CornerRadius {
+                    ne: 0,
+                    se: 0,
+                    ..radius
+                },
+                p.surface_inset,
+            );
             let g = painter.layout_no_wrap(prefix.to_owned(), font, p.label_secondary);
             painter.galley(
                 egui::Pos2::new(
-                    prefix_rect.left() + 8.0,
+                    prefix_rect.left() + spec::field::INSET_X,
                     prefix_rect.center().y - g.size().y / 2.0,
                 ),
                 g,
@@ -143,18 +134,8 @@ impl<'a> InlineInput<'a> {
                 p.border_subtle,
             );
         }
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(
-                1.0,
-                if focus_t > 0.0 {
-                    crate::core::mix(p.border_strong, p.focus_ring, focus_t)
-                } else {
-                    p.border_strong
-                },
-            ),
-            StrokeKind::Inside,
+        paint::field_border(
+            painter, rect, radius, &theme, false, enabled, false, hover_t, focus_t,
         );
         edit_response
             .widget_info(|| WidgetInfo::labeled(egui::Role::TextInput, enabled, "行内输入"));

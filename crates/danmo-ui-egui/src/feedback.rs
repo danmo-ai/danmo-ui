@@ -2,9 +2,7 @@
 
 use std::borrow::Cow;
 
-use egui::{
-    Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-};
+use egui::{Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{spec, Icon, TextRole, Theme};
 
@@ -73,46 +71,45 @@ impl<'a> Badge<'a> {
         self
     }
 
-    pub fn show(self, ui: &mut Ui) -> Response {
-        let theme = theme(ui.ctx());
-        let (_tone_bg, _border, tone_fg) = tone_colors(&theme, self.tone);
-        // Tag: 16 pt tall, 2 pt corners, 4 pt side padding, 11/530.
-        // Borderless semantic tags sit directly on the timeline: neutral ink,
-        // transparent background and only the status dot / icon carrying tone.
+    fn shows_dot(&self) -> bool {
+        self.dot || (self.tone != Tone::Neutral && self.icon.is_none())
+    }
+
+    fn galley(&self, painter: &egui::Painter, theme: &Theme) -> std::sync::Arc<egui::Galley> {
+        painter.layout_no_wrap(
+            self.label.to_string(),
+            theme.medium_font(spec::UI_MICRO.size),
+            theme.palette.label_secondary,
+        )
+    }
+
+    fn size_for(&self, galley: &egui::Galley) -> Vec2 {
+        let dot_w = if self.shows_dot() { 10.0 } else { 0.0 };
+        let icon_w = if self.icon.is_some() { 16.0 } else { 0.0 };
+        Vec2::new(BADGE_PAD * 2.0 + dot_w + icon_w + galley.size().x, 16.0)
+    }
+
+    pub(crate) fn measure(&self, painter: &egui::Painter, theme: &Theme) -> Vec2 {
+        self.size_for(&self.galley(painter, theme))
+    }
+
+    /// Paint the badge into `rect`. Text stays neutral; only the dot or icon
+    /// carries tone.
+    pub(crate) fn paint_at(&self, painter: &egui::Painter, rect: Rect, theme: &Theme) {
+        let (_, _, fg) = tone_colors(theme, self.tone);
         let semantic = self.tone != Tone::Neutral;
-        let bg = if semantic && !self.bordered {
-            Color32::TRANSPARENT
-        } else {
-            theme.palette.bg_elevated
-        };
-        let fg = if semantic {
-            tone_fg
-        } else {
-            theme.palette.label_secondary
-        };
-        let text_fg = theme.palette.label_secondary;
-        let border = theme.palette.border_subtle;
-        let show_dot = self.dot || (semantic && self.icon.is_none());
-        let font = theme.medium_font(spec::UI_MICRO.size);
-        let galley = ui
-            .painter()
-            .layout_no_wrap(self.label.to_string(), font, text_fg);
-        let dot_w = if show_dot { 6.0 + 4.0 } else { 0.0 };
-        let icon_w = if self.icon.is_some() { 12.0 + 4.0 } else { 0.0 };
-        let pad = 4.0;
-        let width = pad * 2.0 + dot_w + icon_w + galley.size().x;
-        let height = 16.0;
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-        let radius = CornerRadius::same(2);
-        let painter = ui.painter();
-        painter.rect_filled(rect, radius, bg);
-        if self.bordered {
-            painter.rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+        if self.bordered || !semantic {
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(theme.radius.xs),
+                theme.palette.control_fill,
+            );
         }
-        let mut x = rect.left() + pad;
-        if show_dot {
+        let galley = self.galley(painter, theme);
+        let mut x = rect.left() + BADGE_PAD;
+        if self.shows_dot() {
             painter.circle_filled(Pos2::new(x + 3.0, rect.center().y), 3.0, fg);
-            x += dot_w;
+            x += 10.0;
         }
         if let Some(icon) = self.icon {
             icon.paint(
@@ -120,17 +117,26 @@ impl<'a> Badge<'a> {
                 Rect::from_center_size(Pos2::new(x + 6.0, rect.center().y), Vec2::splat(12.0)),
                 fg,
             );
-            x += icon_w;
+            x += 16.0;
         }
         painter.galley(
             Pos2::new(x, rect.center().y - galley.size().y / 2.0),
             galley,
-            text_fg,
+            theme.palette.label_secondary,
         );
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let theme = theme(ui.ctx());
+        let size = self.measure(ui.painter(), &theme);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+        self.paint_at(ui.painter(), rect, &theme);
         response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, self.label.as_ref()));
         response
     }
 }
+
+const BADGE_PAD: f32 = 5.0;
 
 /// Small coloured dot with a soft halo.
 pub struct StatusDot {
@@ -189,30 +195,19 @@ impl StatusDot {
 pub fn kbd(ui: &mut Ui, shortcut: impl Into<String>) -> Response {
     let theme = ui.danmo_theme();
     let text = shortcut.into();
-    let galley = ui.painter().layout_no_wrap(
-        text.clone(),
-        theme.font_id(TextRole::MonoSmall),
-        theme.palette.label_tertiary,
-    );
-    let width = galley.size().x + 10.0;
-    let height = 18.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let ink = theme.palette.label_secondary;
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text.clone(), theme.medium_font(spec::UI_MICRO.size), ink);
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(galley.size().x + 10.0, 18.0), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(4), theme.palette.surface_inset);
-    painter.rect_stroke(
+    painter.rect_filled(
         rect,
-        CornerRadius::same(4),
-        Stroke::new(1.0, theme.palette.border_subtle),
-        StrokeKind::Inside,
+        CornerRadius::same(theme.radius.xs),
+        theme.palette.control_fill,
     );
-    painter.galley(
-        Pos2::new(
-            rect.center().x - galley.size().x / 2.0,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        theme.palette.label_tertiary,
-    );
+    painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, text.as_str()));
     response
 }
@@ -278,19 +273,16 @@ impl<'a> Notice<'a> {
         let (bg, border, fg) = tone_colors(&theme, self.tone);
         let frame = egui::Frame::new()
             .fill(bg)
-            .stroke(Stroke::new(1.0, border))
-            .corner_radius(CornerRadius::same(6))
+            .stroke(Stroke::new(1.0, paint::fade(border, 0.6)))
+            .corner_radius(CornerRadius::same(theme.radius.control))
             .inner_margin(egui::Margin::symmetric(12, 10));
         let inner = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
                 if let Some(icon) = self.icon {
-                    icon.paint(
-                        ui.painter(),
-                        Rect::from_min_size(ui.cursor().min, Vec2::splat(16.0)),
-                        fg,
-                    );
-                    ui.add_space(20.0);
+                    let (slot, _) =
+                        ui.allocate_exact_size(Vec2::splat(spec::control::ICON), Sense::hover());
+                    icon.paint(ui.painter(), slot, fg);
                 }
                 ui.vertical(|ui| {
                     ui.label(
@@ -358,6 +350,11 @@ impl Progress {
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let (_, _, fg) = tone_colors(&theme, self.tone);
+        let fg = if self.tone == Tone::Accent {
+            theme.palette.accent
+        } else {
+            fg
+        };
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, self.height), Sense::hover());
@@ -370,12 +367,11 @@ impl Progress {
         )
         .clamp(0.0, 1.0);
         let painter = ui.painter();
-        painter.rect_filled(rect, radius, theme.palette.fill_secondary);
+        painter.rect_filled(rect, radius, theme.palette.track_fill);
         if fraction > 0.0 {
             let filled =
                 Rect::from_min_size(rect.min, Vec2::new(rect.width() * fraction, rect.height()));
             painter.rect_filled(filled, radius, fg);
-            paint::lit_top_for_theme(&theme, painter, filled, radius, theme.palette.elevation_lit);
         }
         response.widget_info(|| {
             WidgetInfo::labeled(
@@ -675,7 +671,7 @@ impl ProgressCircle {
         painter.circle_stroke(
             center,
             radius,
-            Stroke::new(self.width, theme.palette.fill_quaternary),
+            Stroke::new(self.width, theme.palette.track_fill),
         );
         if progress > 0.0 {
             let segments = 48;

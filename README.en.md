@@ -188,6 +188,7 @@ PNGs are written under `target/` at the repository root.
 - Colours, fonts, spacing, and radii come only from `danmo-ui-core`; never hardcode them in components.
 - Motion only animates opacity, position, and colour — no bounce; easing / springs and durations come from the `motion` module and theme `Motion`, and Reduce Motion switches instantly without requesting repaints.
 - Themes use JSON tokens: `theme.json` provides the system-blue light and dark appearances, parsed by `danmo-ui-core` into native `Palette` without CSS.
+- The look follows macOS 27 structure and hierarchy: opaque surfaces, concentric corners, full-height sidebars, toolbar groups and an inactive-window style. Readable text keeps at least 4.5:1 contrast.
 - Components know nothing about sessions, projects, agents, or databases. Agent workflow primitives (MessageBubble / Composer / ToolCard) and page composition live in `danmo-work/native`.
 - Document surfaces are implemented independently without a unified document model; only lifecycle, capability declaration, opaque snapshots, and save policy are shared.
 - Documents that cannot be safely written back are read-only or copy-only; agent edits must snapshot first.
@@ -213,6 +214,7 @@ PNGs are written under `target/` at the repository root.
 
 - [Architecture and implementation notes](docs/architecture.md)
 - [Design system](docs/design-system.md)
+- [Design research](docs/design-research.md)
 - [Headless Office layer](docs/office.md)
 - [Roadmap and phase boundaries](docs/roadmap.md)
 - [CHANGELOG](CHANGELOG.md)

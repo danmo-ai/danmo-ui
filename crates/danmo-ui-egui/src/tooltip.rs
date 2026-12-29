@@ -2,7 +2,7 @@
 
 use egui::{Response, RichText};
 
-use danmo_ui_core::{spec, Keybinding};
+use danmo_ui_core::Keybinding;
 
 use crate::theme;
 
@@ -65,24 +65,11 @@ impl<'a> Tooltip<'a> {
         } = self;
         let theme = theme(&response.ctx);
         let palette = theme.palette;
-        let frame = egui::Frame::new()
-            .fill(palette.bg_base)
-            .stroke(egui::Stroke::new(1.0, palette.elevation_ring))
-            .corner_radius(egui::CornerRadius::same(6))
-            .inner_margin(egui::Margin {
-                left: 6,
-                right: 6,
-                top: 4,
-                bottom: 4,
-            })
-            .shadow(egui::epaint::Shadow {
-                offset: [0, 8],
-                blur: 16,
-                spread: 0,
-                color: palette.shadow_far,
-            });
+        let level = danmo_ui_core::Elevation::Raised;
+        let frame = crate::paint::elevated_frame(&theme, level, theme.radius.control)
+            .inner_margin(egui::Margin::symmetric(8, 4));
         let mut tip = egui::Tooltip::for_enabled(response);
-        tip.popup = tip.popup.frame(frame).width(max_width).gap(4.0);
+        tip.popup = tip.popup.frame(egui::Frame::NONE).width(max_width).gap(4.0);
         if above {
             // Keep the preferred side, but let egui flip down when the top edge clips.
             tip.popup = tip
@@ -94,23 +81,25 @@ impl<'a> Tooltip<'a> {
         if !response.hovered() && !response.has_focus() {
             crate::motion::forget(&response.ctx, appear_id);
         }
-        let font = theme.medium_font(spec::UI_MICRO.size);
+        let font = theme.small_font();
         tip.show(|ui| {
             let appear = crate::motion::appear(ui.ctx(), appear_id, theme.motion.hover);
             ui.set_opacity(appear);
-            ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(
-                RichText::new(text)
-                    .font(font.clone())
-                    .color(palette.label_primary),
-            );
-            if let Some(shortcut) = shortcut {
+            crate::paint::show_elevated(ui, frame, &theme, level, 1.0, |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
                 ui.label(
-                    RichText::new(shortcut.current_platform())
-                        .font(font)
-                        .color(palette.label_tertiary),
+                    RichText::new(text)
+                        .font(font.clone())
+                        .color(palette.label_primary),
                 );
-            }
+                if let Some(shortcut) = shortcut {
+                    ui.label(
+                        RichText::new(shortcut.current_platform())
+                            .font(font)
+                            .color(palette.label_tertiary),
+                    );
+                }
+            });
         });
         response.clone()
     }

@@ -1,13 +1,11 @@
-use egui::{
-    CursorIcon, Response, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
-};
+use egui::{CursorIcon, Response, ScrollArea, Sense, TextEdit, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{spec, Icon, TextRole};
 
 use super::field::field_chrome;
 use crate::{motion, paint, theme};
 
-/// A labelled text field, following `text-input-v2.css`.
+/// A labelled text field.
 pub struct TextInput<'a> {
     value: &'a mut String,
     label: Option<&'a str>,
@@ -20,6 +18,7 @@ pub struct TextInput<'a> {
     multiline: bool,
     password: bool,
     quiet: bool,
+    search: bool,
     rows: usize,
     enabled: bool,
     clearable: bool,
@@ -44,6 +43,7 @@ impl<'a> TextInput<'a> {
             multiline: false,
             password: false,
             quiet: false,
+            search: false,
             rows: 3,
             enabled: true,
             clearable: true,
@@ -96,10 +96,17 @@ impl<'a> TextInput<'a> {
         self
     }
 
-    /// Quiet search/filter chrome: an inset fill and hairline instead of the
-    /// elevated form-field shell. Focus feedback remains unchanged.
+    /// Quiet filter chrome: a neutral wash without a resting border. Focus
+    /// feedback remains unchanged.
     pub fn quiet(mut self, quiet: bool) -> Self {
         self.quiet = quiet;
+        self
+    }
+
+    /// Capsule search field with a neutral fill. Shows a search icon unless
+    /// another icon is set. Ignored for multi-line fields.
+    pub fn search(mut self, search: bool) -> Self {
+        self.search = search;
         self
     }
 
@@ -180,18 +187,40 @@ impl<'a> TextInput<'a> {
         };
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         let invalid = self.error.is_some();
-        let radius = egui::CornerRadius::same(spec::control::RADIUS);
+        let search = self.search && !self.multiline;
+        let quiet = self.quiet || search;
+        let icon = self.icon.or(search.then_some(Icon::Search));
+        let radius = if search {
+            paint::capsule(rect)
+        } else if self.large || self.multiline {
+            egui::CornerRadius::same(spec::control::RADIUS_LARGE)
+        } else {
+            egui::CornerRadius::same(spec::control::RADIUS)
+        };
+        let inset = if search {
+            spec::field::SEARCH_INSET_X
+        } else {
+            spec::field::INSET_X
+        };
 
         let left = rect.left()
-            + if self.icon.is_some() {
-                8.0 + spec::control::ICON + 6.0
+            + if icon.is_some() {
+                inset + spec::control::ICON + spec::field::ICON_GAP
             } else {
-                8.0
+                inset
             };
         let show_clear = enabled && self.clearable && !self.multiline && !self.value.is_empty();
-        let right = rect.right() - if show_clear { 28.0 } else { 8.0 };
+        let right = rect.right()
+            - if show_clear {
+                spec::field::CLEAR + 8.0
+            } else {
+                inset
+            };
         let (top, bottom) = if self.multiline {
-            (rect.top() + 8.0, rect.bottom() - 8.0)
+            (
+                rect.top() + spec::field::INSET_X,
+                rect.bottom() - spec::field::INSET_X,
+            )
         } else {
             (rect.top() + 6.0, rect.bottom() - 6.0)
         };
@@ -251,25 +280,7 @@ impl<'a> TextInput<'a> {
             0.0
         };
         let painter = ui.painter();
-        if enabled && !self.quiet {
-            paint::near_shadow(painter, rect, radius, theme);
-        }
-        let fill = if self.quiet {
-            theme.palette.surface_inset
-        } else {
-            theme.palette.bg_base
-        };
-        painter.rect_filled(rect, radius, if enabled { fill } else { paint::dim(fill) });
-        if hover_t > 0.0 {
-            painter.rect_filled(
-                rect,
-                radius,
-                paint::fade(theme.palette.surface_inset, hover_t),
-            );
-        }
-        if enabled && !self.quiet {
-            paint::lit_top_for_theme(theme, painter, rect, radius, theme.palette.elevation_lit);
-        }
+        paint::field_fill(painter, rect, radius, theme, quiet, enabled, hover_t);
 
         // Add the text after the shell so its glyphs are not covered by the
         // fill (painting order is call order in egui). Multi-line values wrap
@@ -303,12 +314,12 @@ impl<'a> TextInput<'a> {
             0.0
         };
 
-        if let Some(icon) = self.icon {
+        if let Some(icon) = icon {
             icon.paint(
                 painter,
                 egui::Rect::from_center_size(
                     egui::Pos2::new(
-                        rect.left() + 8.0 + spec::control::ICON / 2.0,
+                        rect.left() + inset + spec::control::ICON / 2.0,
                         rect.center().y,
                     ),
                     Vec2::splat(spec::control::ICON),
@@ -323,45 +334,22 @@ impl<'a> TextInput<'a> {
 
         let mut cleared = false;
         if show_clear {
+            let side = spec::field::CLEAR;
             let clear_rect = egui::Rect::from_center_size(
-                egui::Pos2::new(rect.right() - 5.0 - 10.0, rect.center().y),
-                Vec2::splat(20.0),
+                egui::Pos2::new(rect.right() - 5.0 - side / 2.0, rect.center().y),
+                Vec2::splat(side),
             );
             let clear = ui.interact(clear_rect, response.id.with("clear"), Sense::click());
             clear.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, "清除"));
-            let clear_t = motion::hover(
-                ui.ctx(),
-                clear.id.with("hover"),
-                clear.hovered(),
-                theme.motion.hover,
-            );
-            let clear_press = motion::press(
-                ui.ctx(),
-                clear.id.with("press"),
-                clear.is_pointer_button_down_on(),
-                theme.motion.press,
-            );
-            if clear_t > 0.0 {
-                painter.rect_filled(
-                    clear_rect,
-                    egui::CornerRadius::same(4),
-                    paint::fade(theme.palette.surface_inset, clear_t * (1.0 - clear_press)),
-                );
-            }
-            if clear_press > 0.0 {
-                painter.rect_filled(
-                    clear_rect,
-                    egui::CornerRadius::same(4),
-                    paint::fade(theme.palette.surface_inset_hover, clear_press),
-                );
-            }
+            let clear_radius = if search {
+                paint::capsule(clear_rect)
+            } else {
+                egui::CornerRadius::same(theme.radius.xs)
+            };
+            let state = paint::Interaction::of(ui, &clear, true, theme);
+            painter.rect_filled(clear_rect, clear_radius, state.ghost_fill(theme));
             if crate::focus::ring_visible(ui, clear.has_focus()) {
-                painter.rect_stroke(
-                    clear_rect,
-                    egui::CornerRadius::same(4),
-                    Stroke::new(2.0, theme.palette.focus_ring),
-                    StrokeKind::Inside,
-                );
+                paint::focus_ring_inside(painter, clear_rect, clear_radius, theme);
             }
             Icon::Close.paint(
                 painter,
@@ -382,39 +370,8 @@ impl<'a> TextInput<'a> {
             }
         }
 
-        let stroke_color = if invalid {
-            theme.palette.danger
-        } else if focus_t > 0.0 {
-            crate::core::mix(
-                theme.palette.border_strong,
-                theme.palette.focus_ring,
-                focus_t,
-            )
-        } else if self.quiet {
-            theme.palette.border_hairline
-        } else {
-            theme.palette.border_strong
-        };
-        if invalid && focus_t > 0.0 {
-            painter.rect_stroke(
-                rect.expand(1.0),
-                radius,
-                Stroke::new(1.0, paint::fade(theme.palette.focus_ring, focus_t)),
-                StrokeKind::Outside,
-            );
-        }
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(
-                1.0,
-                if enabled {
-                    stroke_color
-                } else {
-                    paint::dim(stroke_color)
-                },
-            ),
-            StrokeKind::Inside,
+        paint::field_border(
+            painter, rect, radius, theme, quiet, enabled, invalid, hover_t, focus_t,
         );
 
         let name = self

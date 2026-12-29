@@ -40,6 +40,26 @@ impl Oklch {
     }
 
     pub fn to_color(self) -> Color32 {
+        let [r, g, b] = self.to_linear();
+        Color32::from_rgb(linear_to_srgb(r), linear_to_srgb(g), linear_to_srgb(b))
+    }
+
+    /// Like [`Self::to_color`], but lowers chroma until the colour fits sRGB,
+    /// so lightness and hue survive instead of drifting through clipping.
+    pub fn to_color_in_gamut(self) -> Color32 {
+        let mut candidate = self;
+        while candidate.c > 0.0
+            && candidate
+                .to_linear()
+                .iter()
+                .any(|v| !(-0.002..=1.002).contains(v))
+        {
+            candidate.c = (candidate.c - 0.004).max(0.0);
+        }
+        candidate.to_color()
+    }
+
+    fn to_linear(self) -> [f32; 3] {
         let a = self.c * self.h.to_radians().cos();
         let b = self.c * self.h.to_radians().sin();
 
@@ -51,11 +71,28 @@ impl Oklch {
         let m = m_ * m_ * m_;
         let s = s_ * s_ * s_;
 
-        let r = 4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s;
-        let g = -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s;
-        let b = -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s;
+        [
+            4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s,
+            -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s,
+            -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
+        ]
+    }
+}
 
-        Color32::from_rgb(linear_to_srgb(r), linear_to_srgb(g), linear_to_srgb(b))
+/// Move `color`'s OKLCH lightness away from `against` until the pair reaches
+/// `target` contrast. Hue is kept; a colour that already passes is unchanged.
+pub fn ensure_contrast(color: Color32, against: Color32, target: f32) -> Color32 {
+    if contrast_ratio(color, against) >= target {
+        return color;
+    }
+    let lighten = contrast_ratio(Color32::WHITE, against) > contrast_ratio(Color32::BLACK, against);
+    let mut candidate = Oklch::from_color(color);
+    loop {
+        candidate.l = (candidate.l + if lighten { 0.01 } else { -0.01 }).clamp(0.0, 1.0);
+        let next = candidate.to_color_in_gamut();
+        if contrast_ratio(next, against) >= target || candidate.l <= 0.0 || candidate.l >= 1.0 {
+            return next;
+        }
     }
 }
 
@@ -120,7 +157,7 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     )
 }
 
-/// Source-over compositing of `fg` on top of `bg`.
+/// Source-over compositing of premultiplied `fg` on top of opaque `bg`.
 pub fn over(fg: Color32, bg: Color32) -> Color32 {
     if fg.a() == 255 {
         return fg;
@@ -129,7 +166,7 @@ pub fn over(fg: Color32, bg: Color32) -> Color32 {
         return bg;
     }
     let a = fg.a() as f32 / 255.0;
-    let blend = |f: u8, b: u8| (f as f32 * a + b as f32 * (1.0 - a)).round() as u8;
+    let blend = |f: u8, b: u8| (f as f32 + b as f32 * (1.0 - a)).round().min(255.0) as u8;
     Color32::from_rgb(
         blend(fg.r(), bg.r()),
         blend(fg.g(), bg.g()),
@@ -159,6 +196,25 @@ mod tests {
         assert!(half.b() <= 25 && half.b() >= 24);
         assert_eq!(with_alpha(half, 128), half);
         assert_eq!(with_alpha(Color32::TRANSPARENT, 0), Color32::TRANSPARENT);
+    }
+
+    #[test]
+    fn over_composites_premultiplied_channels() {
+        let half_white = with_alpha(Color32::WHITE, 128);
+        let mixed = over(half_white, Color32::BLACK);
+        assert!((mixed.r() as i32 - 128).abs() <= 1, "{mixed:?}");
+    }
+
+    #[test]
+    fn ensure_contrast_keeps_hue() {
+        let blue = Color32::from_rgb(0x00, 0x88, 0xff);
+        let fixed = ensure_contrast(blue, Color32::WHITE, 4.5);
+        assert!(contrast_ratio(fixed, Color32::WHITE) >= 4.5);
+        assert!((Oklch::from_color(fixed).h - Oklch::from_color(blue).h).abs() < 4.0);
+        assert_eq!(
+            ensure_contrast(Color32::BLACK, Color32::WHITE, 4.5),
+            Color32::BLACK
+        );
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! A two-thumb range slider.
 
-use egui::{CornerRadius, CursorIcon, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo};
+use egui::{CursorIcon, Pos2, Rect, Response, Sense, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::TextRole;
+use danmo_ui_core::{spec, TextRole};
 
 use crate::{motion, paint, rich_text, theme};
 
@@ -116,13 +116,17 @@ impl<'a> RangeSlider<'a> {
         } else {
             Sense::hover()
         };
-        let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, 24.0), sense);
+        let (rect, mut response) =
+            ui.allocate_exact_size(Vec2::new(width, spec::control::HEIGHT_SMALL), sense);
         if !enabled && response.has_focus() {
             response.surrender_focus();
         }
         let track = Rect::from_center_size(
             rect.center(),
-            Vec2::new((rect.width() - 18.0).max(10.0), 4.0),
+            Vec2::new(
+                (rect.width() - spec::choice::KNOB_WIDTH).max(10.0),
+                spec::choice::TRACK,
+            ),
         );
         let span = (self.max - self.min).max(f64::EPSILON);
         let to_x = |value: f64| {
@@ -222,51 +226,26 @@ impl<'a> RangeSlider<'a> {
             }
         });
         let selected_press = active.map_or(0.0, |index| press_t[index]);
-        painter.rect_filled(
-            track,
-            CornerRadius::same(2),
-            state_color(palette.fill_tertiary),
-        );
+        paint::slider_track(painter, track, state_color(palette.track_fill));
         let selected = Rect::from_min_max(
             Pos2::new(to_x(self.value.start), track.top()),
             Pos2::new(to_x(self.value.end), track.bottom()),
         );
-        let selected_color =
-            crate::core::mix(palette.accent, palette.accent_pressed, selected_press);
-        painter.rect_filled(selected, CornerRadius::same(2), state_color(selected_color));
-        paint::lit_top_for_theme(
-            &theme,
+        paint::slider_track(
             painter,
             selected,
-            CornerRadius::same(2),
-            state_color(palette.elevation_lit),
+            paint::slider_fill(&theme, selected_press, enabled),
         );
+        let ring = crate::focus::ring_visible(ui, enabled && response.has_focus());
         for (index, x) in [to_x(self.value.start), to_x(self.value.end)]
             .into_iter()
             .enumerate()
         {
-            let center = Pos2::new(x, track.center().y);
-            let radius = 6.5 + hover_t * 0.5 + press_t[index];
-            let knob_rect = egui::Rect::from_center_size(center, Vec2::splat(radius * 2.0));
-            paint::near_shadow_color(
-                painter,
-                knob_rect,
-                CornerRadius::same(radius.round() as u8),
-                state_color(palette.shadow),
-            );
-            painter.circle_filled(center, radius + 1.0, state_color(palette.bg_elevated));
-            painter.circle_filled(center, radius, state_color(palette.switch_thumb));
-            let stroke_color =
-                crate::core::mix(palette.accent, palette.accent_pressed, press_t[index]);
-            painter.circle_stroke(center, radius, Stroke::new(1.0, state_color(stroke_color)));
-        }
-        if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
-            painter.rect_stroke(
-                rect.shrink(2.0),
-                CornerRadius::same(theme.radius.button),
-                Stroke::new(1.5, palette.focus_ring),
-                egui::StrokeKind::Inside,
-            );
+            let knob = paint::slider_knob(Pos2::new(x, track.center().y), hover_t, press_t[index]);
+            paint::knob(painter, knob, &theme, enabled);
+            if ring && index == active.unwrap_or(0) {
+                paint::focus_ring(painter, knob, paint::capsule(knob), &theme);
+            }
         }
         if enabled {
             response = response.on_hover_cursor(CursorIcon::ResizeHorizontal);

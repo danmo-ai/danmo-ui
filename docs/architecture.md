@@ -34,9 +34,10 @@ shell-egui  markdown   code-view    image      webview    office
 - `Palette`：语义色（surface / label / border / accent / success / warning / danger / syntax）。
 - `Typography`：caption 11 / nav 13 / body 13 / prose 14 / title 17 / display 20 / mono 14；Inter 440 / 530 / 600；11 pt 常规提示 / 描述文字用 `Theme::small_font()`。
 - `Spacing`、`Radius`、`Motion`（fast / normal / slow 与 hover / press / overlay / control / disclosure 语义时长）。
-- `spec`：v2 设计规范的字号 / 字重、控件几何与焦点环。
+- `spec`：字号 / 字重、唯一的圆角刻度、控件几何与焦点环。
+- `Elevation`：Raised / Floating / Modal 三级的双层阴影与 ring。
 
-组件类型与尺寸以 [`design-system.md`](design-system.md) 和 `theme/spec.rs` 为准。视觉基准是 Rust 参考实现（MIT，见 `THIRD_PARTY_NOTICES.md`），不直接对照 Web 版；本仓库不包含上游应用代码。
+组件类型与尺寸以 [`design-system.md`](design-system.md) 和 `theme/spec.rs` 为准。视觉方向对齐 macOS 27 的结构与层级（见 [`design-research.md`](design-research.md)），字号与控件高度沿用最初的 Rust 参考实现（MIT，见 `THIRD_PARTY_NOTICES.md`），不直接对照 Web 版；本仓库不包含上游应用代码。
 
 主题是数据：`danmo-ui-core/assets/theme.json` 提供系统蓝的 palette 与 light / dark token。默认主题是 `system-blue`（系统蓝），亮色与暗色各一套。token 可以是 `#rrggbbaa` 字面量，也可以引用 palette（`grey-1100`、`alpha-light-6`），首次读取时解析。
 
@@ -44,7 +45,7 @@ shell-egui  markdown   code-view    image      webview    office
 
 `Theme::named(id, mode)` 把主题解析成 `Palette` 与圆角等度量；`all_themes()` / `theme_info(id)` 列出内置主题，`ThemeInfo::swatch(dark)` 给出五段预览色，供主题选择器使用。应用只需保存主题 id 与明暗模式，不依赖 CSS 变量。
 
-`danmo_ui_egui::apply_theme(ctx, &theme)` 同时设置 egui 的 Dark/Light style 并写入 context，组件通过 `ThemeExt::danmo_theme()` 读取。
+`danmo_ui_egui::apply_theme(ctx, &theme)` 同时设置 egui 的 Dark/Light style 并写入 context，组件通过 `ThemeExt::danmo_theme()` 读取。`follow_system_theme` 可选地跟随系统亮暗；`window_active` 反映窗口是否处于活动状态。
 
 字体安装：
 
@@ -178,11 +179,11 @@ pulldown-cmark events
 
 `danmo_ui_egui::motion` 提供 `ease_bool` / `hover` / `press` / `toggle` / `appear` / `forget` / `spring` / `spring_bool` / `pulse_dot`，状态存在 `Context` 中；设置 `set_reduce_motion(ctx, true)` 或环境变量 `DANMO_REDUCE_MOTION=1` 时所有缓动、弹簧、旋转和脉冲立即落到目标值且不请求重绘。动效只作用于 opacity、颜色与位移，不做弹跳；Loader / Skeleton / TextShimmer 以 30fps 采样。
 
-强调色直接取主题的 `text-text-accent`；pressed 在 OKLCH 空间下调亮度，半透明 tint / surface / border 由 accent 派生，on-accent 文字按相对亮度选择；语义徽标用 `Palette::ink_on(fill)` 按相对亮度选前景，中性面与语义色全部来自主题 token。`contrast_chip` 提供 contrast 表面上的低透明度 chip 底色。
+强调色直接取主题的 `text-text-accent`；pressed 在 OKLCH 空间下调亮度，`accent_text`、`accent_fill`、`accent_tint` 与 on-accent 文字来自主题 token，其余半透明派生色由 accent 生成；语义徽标用 `Palette::ink_on(fill)` 按相对亮度选前景，中性面与语义色全部来自主题 token。
 
 ## 11. 应用外壳
 
-`AppBar` 提供全宽标题栏：leading 插槽、标题 / 副标题、右侧动作区，底部发丝线；高度与内边距来自组件常量，颜色来自 theme。
+`AppBar` 提供全宽标题栏：leading 插槽、标题 / 副标题、右侧动作区，底部分隔线；高度与内边距来自组件常量，颜色来自 theme。`ToolbarGroup` 把相关图标按钮收进同一个容器。
 
 `Tooltip` 挂在任意 `Response` 上，复用 egui 的悬停延迟与定位，文本、快捷键提示和最大宽度由设计系统控制。
 

@@ -47,11 +47,11 @@ impl<'a> Keycap<'a> {
         );
         let width = (galley.size().x + 4.0).max(14.0);
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 14.0), Sense::hover());
-        let radius = egui::CornerRadius::same(2);
+        let radius = egui::CornerRadius::same(theme.radius.xs);
         let painter = ui.painter();
         match self.tone {
             KeycapTone::Neutral => {
-                painter.rect_filled(rect, radius, p.fill_tertiary);
+                painter.rect_filled(rect, radius, p.control_fill);
             }
             KeycapTone::Ghost => {}
             KeycapTone::Selected => {

@@ -184,7 +184,7 @@ fn select_focused_option_does_not_scroll_every_frame() {
     }
     assert_eq!(
         settled.top(),
-        235.0,
+        237.0,
         "the last option rests at the list boundary"
     );
 }

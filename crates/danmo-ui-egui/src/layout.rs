@@ -2,7 +2,7 @@
 
 use egui::{Color32, CornerRadius, Rect, Response, Sense, Stroke, Ui, Vec2};
 
-use danmo_ui_core::{Icon, TextRole, Theme};
+use danmo_ui_core::{spec, Elevation, Icon, TextRole, Theme};
 
 use crate::{rich_text, theme, ThemeExt};
 
@@ -80,10 +80,10 @@ impl WorkspacePane {
     pub fn frame(self, theme: &Theme) -> egui::Frame {
         let mut frame = egui::Frame::new()
             .fill(self.fill.unwrap_or(if self.floating {
-                theme.palette.bg_elevated
+                theme.palette.bg_popover
             } else {
-                // Content panels sit on the canvas. Chrome columns use
-                // `bg_elevated`; inputs and menus use the raised `bg_base`.
+                // Content panels sit on the canvas. Chrome columns pass
+                // `bg_elevated` through `fill`.
                 theme.palette.bg_page
             }))
             .corner_radius(CornerRadius::same(if self.column {
@@ -106,8 +106,6 @@ impl WorkspacePane {
                 self.outer_margin
             });
         if self.border {
-            // Elevated surfaces carry the reference's 0.5px outer ring rather
-            // than a plain hairline; flat cards keep the subtle border.
             frame = frame.stroke(Stroke::new(
                 1.0,
                 if self.floating {
@@ -118,13 +116,7 @@ impl WorkspacePane {
             ));
         }
         if self.floating {
-            // `--v2-elevation-floating`: far drop at y=8 / blur=16.
-            frame = frame.shadow(egui::Shadow {
-                offset: [0, 8],
-                blur: 16,
-                spread: 0,
-                color: theme.palette.shadow_far,
-            });
+            frame = frame.shadow(theme.elevation(Elevation::Floating).far);
         }
         frame
     }
@@ -203,11 +195,11 @@ impl<'a> Card<'a> {
     ) -> egui::InnerResponse<R> {
         let theme = theme(ui.ctx());
         let mut frame = egui::Frame::new()
-            .fill(self.fill.unwrap_or(theme.palette.bg_base))
+            .fill(self.fill.unwrap_or(theme.palette.bg_group))
             .corner_radius(CornerRadius::same(theme.radius.card))
             .inner_margin(egui::Margin::same(self.padding.round() as i8));
         if self.border {
-            frame = frame.stroke(Stroke::new(1.0, theme.palette.border));
+            frame = frame.stroke(Stroke::new(1.0, theme.palette.border_subtle));
         }
         frame.show(ui, |ui| {
             if let Some(width) = self.width {
@@ -219,12 +211,11 @@ impl<'a> Card<'a> {
                 ui.set_min_height(height);
             }
             if let Some(title) = self.title {
-                ui.label(rich_text(
-                    &theme,
-                    TextRole::Title,
-                    theme.palette.label_primary,
-                    title,
-                ));
+                ui.label(
+                    egui::RichText::new(title)
+                        .font(theme.heading_font(spec::HEADING_MEDIUM.size))
+                        .color(theme.palette.label_primary),
+                );
                 if let Some(subtitle) = self.subtitle {
                     ui.add_space(2.0);
                     ui.label(rich_text(
@@ -308,11 +299,10 @@ impl Divider {
     }
 }
 
-/// A horizontal action strip with a bottom hairline.
+/// A horizontal action strip on its parent's surface, with a bottom hairline.
 pub fn toolbar<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
     let theme = ui.danmo_theme();
     let inner = egui::Frame::new()
-        .fill(theme.palette.bg_base)
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -482,6 +472,15 @@ pub fn link_button(ui: &mut Ui, text: &str) -> Response {
         .show(ui)
 }
 
+/// Selection wash, unemphasized while the window is inactive.
+pub(crate) fn selection_fill(ui: &Ui, theme: &Theme) -> Color32 {
+    if crate::window_active(ui.ctx()) {
+        theme.palette.accent_tint
+    } else {
+        theme.palette.selection_inactive
+    }
+}
+
 /// Paint a rounded highlight behind a rect (used by rows and lists).
 pub(crate) fn row_background(
     ui: &Ui,
@@ -517,7 +516,7 @@ fn row_background_impl(
     neutral: bool,
     theme: &Theme,
 ) {
-    let radius = CornerRadius::same(theme.radius.button);
+    let radius = CornerRadius::same(theme.radius.row);
     let hover_t = crate::motion::hover(ui.ctx(), id.with("row-hover"), hovered, theme.motion.hover);
     let select_t = crate::motion::toggle(
         ui.ctx(),
@@ -535,9 +534,9 @@ fn row_background_impl(
     }
     if select_t > 0.0 {
         let selected_fill = if neutral {
-            theme.palette.row_active
+            theme.palette.selection_inactive
         } else {
-            theme.palette.accent_tint
+            selection_fill(ui, theme)
         };
         painter.rect_filled(rect, radius, crate::paint::fade(selected_fill, select_t));
     }

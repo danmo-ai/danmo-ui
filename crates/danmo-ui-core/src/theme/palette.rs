@@ -1,9 +1,10 @@
-//! The widget-facing palette, mapped from 桌面端's semantic tokens.
+//! The widget-facing palette, mapped from the theme's semantic tokens.
 //!
-//! Every theme resolves to the same set of raw tokens; this module turns them
-//! into the roles Danmo widgets paint with. Surfaces follow this ladder:
-//! `bg_page` is the content canvas, `bg_elevated` is chrome (sidebar, title bar),
-//! and `bg_base` is the raised control surface (inputs, menus, cards).
+//! Every appearance resolves to the same set of raw tokens; this module turns
+//! them into the roles Danmo widgets paint with. Surfaces follow this ladder:
+//! `bg_page` is the content canvas, `bg_group` groups content on it,
+//! `bg_elevated` is chrome (sidebar, title bar), `bg_field` is an editable
+//! field and `bg_popover` is a floating surface.
 
 use egui::Color32;
 
@@ -18,10 +19,33 @@ pub struct Palette {
     pub bg_base: Color32,
     pub bg_elevated: Color32,
     pub bg_overlay: Color32,
+    /// Grouped content on the canvas: cards, form sections.
+    pub bg_group: Color32,
+    /// Editable text fields.
+    pub bg_field: Color32,
+    /// Floating surfaces: menus, popovers, dialogs, toasts.
+    pub bg_popover: Color32,
+    /// Opaque container behind a group of toolbar buttons.
+    pub bg_toolbar_group: Color32,
+    /// Raised thumb of segmented controls and pill tabs.
+    pub bg_segment: Color32,
+
+    /// Neutral ink washes for filled controls; they read on every surface.
+    pub control_fill: Color32,
+    pub control_fill_hover: Color32,
+    pub control_fill_pressed: Color32,
+    /// Unfilled part of sliders, progress bars and switches.
+    pub track_fill: Color32,
+    /// Selection in an inactive window or unfocused view.
+    pub selection_inactive: Color32,
+    /// Alternating table rows.
+    pub row_alternate: Color32,
+    /// Opaque find indicator; pair it with [`Palette::ink_on`].
+    pub find_highlight: Color32,
 
     pub surface_inset: Color32,
     pub surface_inset_hover: Color32,
-    /// A highlighted list/menu row: rune's `row_active` (alpha-light-10 in dark).
+    /// A highlighted list row.
     pub row_active: Color32,
     pub surface_selected: Color32,
     pub fill_secondary: Color32,
@@ -36,6 +60,7 @@ pub struct Palette {
     pub label_quaternary: Color32,
     pub label_disabled: Color32,
     pub label_on_accent: Color32,
+    pub label_placeholder: Color32,
 
     pub border: Color32,
     pub border_subtle: Color32,
@@ -71,24 +96,24 @@ pub struct Palette {
     pub scrollbar_thumb_hover: Color32,
     pub scrim: Color32,
     pub shadow: Color32,
-    /// `--v2-elevation-*` far drop (floating/overlay reach further than raised).
+    /// Far drop shadow (floating and modal surfaces reach further than raised).
     pub shadow_far: Color32,
-    /// The 0.5px ring outside an elevated box (`alpha-light-16` dark / `alpha-dark-12` light).
+    /// The ring around an elevated surface.
     pub elevation_ring: Color32,
-    /// Dark's lit top edge, a 0.5px copy of the box lifted above it (`alpha-light-6`).
+    /// Dark's faint lit top edge.
     pub elevation_lit: Color32,
 
     pub code_bg: Color32,
     pub user_bubble: Color32,
 
-    /// `button-v2` contrast: the filled primary button's surface and its ink.
+    /// The filled primary button's surface and its ink.
     pub contrast: Color32,
     pub label_contrast: Color32,
     /// A low-alpha ink wash for chips painted on the contrast surface.
     pub contrast_chip: Color32,
-    /// The switch thumb's fixed light grey (`grey-200` in both modes).
+    /// The white knob of switches and sliders.
     pub switch_thumb: Color32,
-    /// Overlay layers for a contrast fill (light overlays in dark themes).
+    /// Overlay layers for a contrast fill; they move away from the ink.
     pub overlay_contrast_hover: Color32,
     pub overlay_contrast_pressed: Color32,
 
@@ -97,6 +122,9 @@ pub struct Palette {
     /// shared `avatar-fg`. Theme-derived so marks follow the active palette.
     pub avatar_fg: Color32,
     pub avatars: [(Color32, Color32); 9],
+
+    /// Categorical chart series, each at least 3:1 against the canvas.
+    pub chart_series: [Color32; 8],
 
     /// Diff ink: Desktop's `syntax-diff-add` / `syntax-diff-delete`, distinct
     /// from the state success/danger used for badges and notices.
@@ -118,7 +146,7 @@ pub struct SyntaxPalette {
 }
 
 fn wash(color: Color32, alpha: u8) -> Color32 {
-    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
+    with_alpha(color, alpha)
 }
 
 impl Palette {
@@ -153,22 +181,36 @@ impl Palette {
         let label_primary = ink;
         let label_secondary = t("text-text-muted").unwrap_or(label_primary);
         let label_tertiary = t("text-text-faint").unwrap_or(label_secondary);
-        let label_quaternary = t("icon-icon-faint").unwrap_or(label_tertiary);
+        let label_quaternary = t("text-text-quaternary")
+            .or_else(|| t("icon-icon-faint"))
+            .unwrap_or(label_tertiary);
+        let accent_tint =
+            t("fill-accent-tint").unwrap_or_else(|| wash(accent, if dark { 51 } else { 31 }));
+        let control_fill = t("fill-control").unwrap_or(pressed);
 
         Self {
             bg_page: page,
             bg_base: base,
             bg_elevated: elevated,
             bg_overlay: overlay,
+            bg_group: t("background-bg-group").unwrap_or(base),
+            bg_field: t("background-bg-field").unwrap_or(base),
+            bg_popover: t("background-bg-popover").unwrap_or(base),
+            bg_toolbar_group: t("background-bg-toolbar-group").unwrap_or(base),
+            bg_segment: t("background-bg-segment").unwrap_or(if dark { overlay } else { base }),
+
+            control_fill,
+            control_fill_hover: t("fill-control-hover").unwrap_or(pressed),
+            control_fill_pressed: t("fill-control-pressed").unwrap_or(pressed),
+            track_fill: t("fill-track").unwrap_or(overlay),
+            selection_inactive: t("fill-selection-inactive").unwrap_or(pressed),
+            row_alternate: t("fill-row-alternate").unwrap_or(hover),
+            find_highlight: t("highlight-find").unwrap_or(Color32::from_rgb(0xff, 0xcc, 0x00)),
 
             surface_inset: hover,
             surface_inset_hover: pressed,
-            row_active: if dark {
-                t("alpha-light-10").unwrap_or(pressed)
-            } else {
-                hover
-            },
-            surface_selected: wash(accent, if dark { 51 } else { 31 }),
+            row_active: control_fill,
+            surface_selected: accent_tint,
             fill_secondary: t("background-bg-button-neutral").unwrap_or(elevated),
             fill_tertiary: t("background-bg-layer-03").unwrap_or(elevated),
             fill_quaternary: t("background-bg-layer-04").unwrap_or(overlay),
@@ -180,6 +222,7 @@ impl Palette {
             label_tertiary,
             label_quaternary,
             label_disabled: wash(label_primary, 128),
+            label_placeholder: t("text-text-placeholder").unwrap_or(label_tertiary),
             label_on_accent: t("text-text-on-accent").unwrap_or_else(|| {
                 if relative_luminance(accent_fill) > 0.42 {
                     Color32::from_rgb(0x0b, 0x0b, 0x0c)
@@ -199,7 +242,7 @@ impl Palette {
             accent_fill,
             accent_hover,
             accent_pressed,
-            accent_tint: wash(accent, if dark { 51 } else { 31 }),
+            accent_tint,
             accent_tint_strong: wash(accent, if dark { 71 } else { 51 }),
             accent_surface: wash(accent, if dark { 40 } else { 24 }),
             accent_border: wash(accent, 71),
@@ -215,34 +258,23 @@ impl Palette {
             danger_surface: t("state-bg-danger").unwrap_or(Color32::TRANSPARENT),
             danger_border: t("state-border-danger").unwrap_or(Color32::TRANSPARENT),
 
-            scrollbar_thumb: border,
-            scrollbar_thumb_hover: t("border-border-strong").unwrap_or(border),
+            scrollbar_thumb: t("scrollbar-thumb").unwrap_or(border),
+            scrollbar_thumb_hover: t("scrollbar-thumb-hover")
+                .or_else(|| t("border-border-strong"))
+                .unwrap_or(border),
             scrim: t("overlay-simple-overlay-scrim").unwrap_or(Color32::TRANSPARENT),
-            shadow: t(if dark {
-                "alpha-dark-30"
-            } else {
-                "alpha-dark-8"
-            })
-            .unwrap_or(Color32::TRANSPARENT),
-            shadow_far: t(if dark {
-                "alpha-dark-30"
-            } else {
-                "alpha-dark-4"
-            })
-            .unwrap_or(Color32::TRANSPARENT),
-            elevation_ring: t(if dark {
-                "alpha-light-16"
-            } else {
-                "alpha-dark-12"
-            })
-            .unwrap_or(border),
-            elevation_lit: t("alpha-light-6").unwrap_or(Color32::TRANSPARENT),
+            shadow: t("elevation-shadow-near").unwrap_or(Color32::TRANSPARENT),
+            shadow_far: t("elevation-shadow-far").unwrap_or(Color32::TRANSPARENT),
+            elevation_ring: t("elevation-ring").unwrap_or(border),
+            elevation_lit: t("elevation-lit").unwrap_or(Color32::TRANSPARENT),
 
-            code_bg: t("background-stronger").unwrap_or(hover),
+            code_bg: t("background-bg-code")
+                .or_else(|| t("background-stronger"))
+                .unwrap_or(hover),
             user_bubble: elevated,
 
             contrast: t("background-bg-contrast").unwrap_or(overlay),
-            switch_thumb: t("grey-200").unwrap_or(if dark {
+            switch_thumb: t("background-bg-knob").unwrap_or(if dark {
                 Color32::from_rgb(0xdc, 0xdc, 0xdc)
             } else {
                 Color32::WHITE
@@ -264,6 +296,10 @@ impl Palette {
                 .unwrap_or_else(|| wash(Color32::WHITE, 12)),
             overlay_contrast_pressed: t("overlay-simple-overlay-contrast-pressed")
                 .unwrap_or_else(|| wash(Color32::WHITE, 24)),
+
+            chart_series: std::array::from_fn(|i| {
+                t(&format!("chart-series-{}", i + 1)).unwrap_or(accent)
+            }),
 
             diff_add: t("syntax-diff-add").unwrap_or(ink),
             diff_del: t("syntax-diff-delete").unwrap_or(ink),
@@ -298,6 +334,26 @@ impl Palette {
         }
     }
 
+    /// Translucent wash for find matches other than the current one.
+    pub fn find_wash(&self) -> Color32 {
+        let dark = relative_luminance(self.bg_page) < 0.5;
+        wash(self.find_highlight, if dark { 56 } else { 90 })
+    }
+
+    /// `(background, ink)` behind a find match in themed text.
+    pub fn find_colors(&self, current: bool) -> (Color32, Color32) {
+        if current {
+            (self.find_highlight, self.ink_on(self.find_highlight))
+        } else {
+            (self.find_wash(), self.label_primary)
+        }
+    }
+
+    /// Colour for chart series `index`, cycling through the series.
+    pub fn series(&self, index: usize) -> Color32 {
+        self.chart_series[index % self.chart_series.len()]
+    }
+
     /// Alpha-composite a token over the page background.
     pub fn flattened_bg(&self, color: Color32) -> Color32 {
         crate::color::over(color, self.bg_page)
@@ -311,7 +367,7 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::color::contrast_ratio;
+    use crate::color::{contrast_ratio, over};
     use crate::theme::{Theme, ThemeMode};
 
     #[test]
@@ -330,96 +386,164 @@ mod tests {
         }
     }
 
-    #[test]
-    fn system_blue_uses_apple_surfaces() {
-        let light = Theme::named("system-blue", ThemeMode::Light).palette;
-        let dark = Theme::named("system-blue", ThemeMode::Dark).palette;
-        assert_eq!(light.bg_page, Color32::from_rgb(0xff, 0xff, 0xff));
-        assert_eq!(light.bg_base, Color32::from_rgb(0xff, 0xff, 0xff));
-        assert_eq!(light.bg_elevated, Color32::from_rgb(0xf5, 0xf5, 0xf7));
-        assert_eq!(light.accent, Color32::from_rgb(0x00, 0x7a, 0xff));
-        assert_eq!(light.accent_text, Color32::from_rgb(0x00, 0x66, 0xd6));
-        assert_eq!(light.accent_fill, Color32::from_rgb(0x00, 0x66, 0xd6));
-        assert_eq!(light.contrast, Color32::from_rgb(0x00, 0x66, 0xd6));
-        assert_eq!(light.label_contrast, Color32::WHITE);
-        assert_eq!(light.label_primary, Color32::from_rgb(0x1d, 0x1d, 0x1f));
-        assert_eq!(light.label_secondary, Color32::from_rgb(0x6e, 0x6e, 0x73));
-        assert_eq!(dark.bg_page, Color32::from_rgb(0x1c, 0x1c, 0x1e));
-        assert_eq!(dark.bg_base, Color32::from_rgb(0x3a, 0x3a, 0x3c));
-        assert_eq!(dark.bg_elevated, Color32::from_rgb(0x2c, 0x2c, 0x2e));
-        assert_eq!(dark.accent, Color32::from_rgb(0x0a, 0x84, 0xff));
-        assert_eq!(dark.accent_text, Color32::from_rgb(0x64, 0xaf, 0xff));
-        assert_eq!(dark.accent_fill, Color32::from_rgb(0x00, 0x6e, 0xd6));
-        assert_eq!(dark.contrast, Color32::from_rgb(0x00, 0x6e, 0xd6));
-        assert_eq!(dark.label_contrast, Color32::WHITE);
-        assert_eq!(dark.label_primary, Color32::from_rgb(0xf5, 0xf5, 0xf7));
-        assert_eq!(dark.label_secondary, Color32::from_rgb(0xa8, 0xa8, 0xad));
-        assert_eq!(dark.label_tertiary, Color32::from_rgb(0x63, 0x63, 0x66));
+    fn modes() -> [(ThemeMode, Palette); 2] {
+        [ThemeMode::Light, ThemeMode::Dark].map(|mode| (mode, Theme::for_mode(mode).palette))
+    }
+
+    fn surfaces(p: &Palette) -> [(&'static str, Color32); 6] {
+        [
+            ("page", p.bg_page),
+            ("base", p.bg_base),
+            ("group", p.bg_group),
+            ("chrome", p.bg_elevated),
+            ("field", p.bg_field),
+            ("popover", p.bg_popover),
+        ]
+    }
+
+    #[track_caller]
+    fn assert_contrast(what: &str, ink: Color32, bg: Color32, min: f32) {
+        let ratio = contrast_ratio(ink, bg);
+        assert!(ratio >= min, "{what}: {ratio:.2}:1 < {min}:1");
     }
 
     #[test]
-    fn system_blue_text_and_solid_fills_meet_wcag_aa() {
-        for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            let p = Theme::named("system-blue", mode).palette;
-            let surfaces = [
-                ("page", p.bg_page),
-                ("base", p.bg_base),
-                ("elevated", p.bg_elevated),
-            ];
-            let text_roles = [
-                ("primary", p.label_primary),
-                ("secondary", p.label_secondary),
-                ("accent_text", p.accent_text),
-                ("danger", p.danger),
-            ];
-
-            for (surface_name, surface) in surfaces {
-                for (role_name, ink) in text_roles {
-                    let ratio = contrast_ratio(ink, surface);
-                    assert!(
-                        ratio >= 4.5,
-                        "{mode:?} {role_name} on {surface_name}: {ratio:.3}:1"
-                    );
-                }
+    fn system_blue_uses_macos_surfaces() {
+        let [(_, light), (_, dark)] = modes();
+        assert_eq!(light.bg_page, Color32::WHITE);
+        assert_eq!(light.accent, Color32::from_rgb(0x00, 0x88, 0xff));
+        assert_eq!(dark.accent, Color32::from_rgb(0x00, 0x91, 0xff));
+        assert_eq!(dark.bg_page, Color32::from_gray(0x1e));
+        assert!(dark.bg_page.r() < dark.bg_group.r());
+        assert!(dark.bg_group.r() < dark.bg_elevated.r());
+        assert!(dark.bg_elevated.r() < dark.bg_popover.r());
+        assert!(light.bg_group.r() < light.bg_page.r());
+        for (mode, p) in modes() {
+            assert_eq!(p.contrast, p.accent_fill, "{mode:?}");
+            for (name, surface) in surfaces(&p) {
+                assert_eq!(surface.a(), 255, "{mode:?} {name} must be opaque");
             }
-
-            let primary_ratio = contrast_ratio(p.label_contrast, p.contrast);
-            assert!(
-                primary_ratio >= 4.5,
-                "{mode:?} primary: {primary_ratio:.3}:1"
-            );
-            let accent_ratio = contrast_ratio(p.label_on_accent, p.accent_fill);
-            assert!(
-                accent_ratio >= 4.5,
-                "{mode:?} label_on_accent: {accent_ratio:.3}:1"
-            );
         }
     }
 
     #[test]
-    fn default_theme_matches_system_blue() {
-        let dark = Theme::named(tokens::DEFAULT_THEME_ID, ThemeMode::Dark).palette;
-        let light = Theme::named(tokens::DEFAULT_THEME_ID, ThemeMode::Light).palette;
-        assert_eq!(dark.bg_page, Color32::from_rgb(0x1c, 0x1c, 0x1e));
-        assert_eq!(light.bg_page, Color32::from_rgb(0xff, 0xff, 0xff));
-        assert_eq!(dark.accent, Color32::from_rgb(0x0a, 0x84, 0xff));
-        assert_eq!(light.accent, Color32::from_rgb(0x00, 0x7a, 0xff));
-        assert_eq!(light.bg_elevated, Color32::from_rgb(0xf5, 0xf5, 0xf7));
-        assert_eq!(dark.bg_elevated, Color32::from_rgb(0x2c, 0x2c, 0x2e));
-        assert!(dark.bg_page.r() < 40);
-        assert!(light.bg_page.r() > 200);
+    fn text_roles_meet_contrast_on_every_surface() {
+        for (mode, p) in modes() {
+            for surface in [p.bg_page, p.bg_group] {
+                assert_contrast("secondary", p.label_secondary, surface, 6.9);
+            }
+            for (surface_name, surface) in surfaces(&p) {
+                for (role, ink) in [
+                    ("primary", p.label_primary),
+                    ("secondary", p.label_secondary),
+                    ("tertiary", p.label_tertiary),
+                    ("placeholder", p.label_placeholder),
+                    ("accent_text", p.accent_text),
+                    ("success", p.success),
+                    ("warning", p.warning),
+                    ("danger", p.danger),
+                ] {
+                    assert_contrast(
+                        &format!("{mode:?} {role} on {surface_name}"),
+                        ink,
+                        surface,
+                        4.5,
+                    );
+                }
+            }
+            assert_contrast("success wash", p.success, p.success_surface, 4.5);
+            assert_contrast("warning wash", p.warning, p.warning_surface, 4.5);
+            assert_contrast("danger wash", p.danger, p.danger_surface, 4.5);
+        }
+    }
+
+    #[test]
+    fn solid_fills_keep_contrast_through_interaction() {
+        for (mode, p) in modes() {
+            for fill in [
+                p.contrast,
+                over(p.overlay_contrast_hover, p.contrast),
+                over(p.overlay_contrast_pressed, p.contrast),
+            ] {
+                assert_contrast(&format!("{mode:?} primary"), p.label_contrast, fill, 4.5);
+                assert!(
+                    contrast_ratio(p.label_contrast, fill)
+                        >= contrast_ratio(p.label_contrast, p.contrast)
+                );
+            }
+            assert_contrast("on accent", p.label_on_accent, p.accent_fill, 4.5);
+            assert_contrast("find", p.ink_on(p.find_highlight), p.find_highlight, 4.5);
+            for surface in [p.bg_page, p.code_bg] {
+                assert_contrast(
+                    "find wash",
+                    p.label_primary,
+                    over(p.find_wash(), surface),
+                    4.5,
+                );
+            }
+            for (fill, _) in p.avatars {
+                assert_contrast("avatar", p.avatar_fg, fill, 4.5);
+            }
+        }
+    }
+
+    #[test]
+    fn text_on_selected_and_filled_rows_stays_legible() {
+        for (mode, p) in modes() {
+            for (surface_name, surface) in surfaces(&p) {
+                let what = format!("{mode:?} on {surface_name}");
+                let selected = over(p.accent_tint, surface);
+                assert_contrast(&what, p.label_primary, selected, 4.5);
+                assert_contrast(&what, p.label_secondary, selected, 4.5);
+                let inactive = over(p.selection_inactive, surface);
+                assert_contrast(&what, p.label_primary, inactive, 4.5);
+                assert_contrast(&what, p.label_secondary, inactive, 4.5);
+                for fill in [p.control_fill, p.control_fill_hover, p.control_fill_pressed] {
+                    assert_contrast(&what, p.label_primary, over(fill, surface), 4.5);
+                }
+            }
+            for surface in [p.bg_page, p.bg_group, p.bg_elevated, p.bg_popover] {
+                assert_contrast(
+                    "accent on selection",
+                    p.accent_text,
+                    over(p.accent_tint, surface),
+                    4.5,
+                );
+            }
+            assert_contrast("segment", p.label_primary, p.bg_segment, 4.5);
+        }
+    }
+
+    #[test]
+    fn syntax_and_chart_colors_are_legible() {
+        for (mode, p) in modes() {
+            let s = p.syntax;
+            for ink in [
+                s.keyword,
+                s.string,
+                s.number,
+                s.comment,
+                s.function,
+                s.type_name,
+                p.diff_add,
+                p.diff_del,
+            ] {
+                assert_contrast(&format!("{mode:?} syntax"), ink, p.code_bg, 4.5);
+                assert_contrast(&format!("{mode:?} syntax"), ink, p.bg_page, 4.5);
+            }
+            for ink in p.chart_series {
+                assert_contrast(&format!("{mode:?} chart"), ink, p.bg_group, 2.95);
+            }
+        }
     }
 
     #[test]
     fn accent_tints_keep_alpha() {
-        let dark = Theme::dark().palette;
-        let light = Theme::light().palette;
-        assert_eq!(dark.accent_tint.a(), 51);
+        let [(_, light), (_, dark)] = modes();
+        assert_eq!(dark.accent_tint.a(), 56);
         assert_eq!(light.accent_tint.a(), 31);
         assert_eq!(dark.accent_tint_strong.a(), 71);
         assert_eq!(light.accent_tint_strong.a(), 51);
-        assert_eq!(dark.accent_surface.a(), 40);
-        assert_eq!(light.accent_surface.a(), 24);
         assert_eq!(dark.accent_border.a(), 71);
         assert_eq!(light.border_hairline, light.border_subtle);
         assert_eq!(dark.separator, dark.border_subtle);

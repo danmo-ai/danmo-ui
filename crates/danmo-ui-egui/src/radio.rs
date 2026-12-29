@@ -1,6 +1,6 @@
-//! Radio group, following the v2 `radio-v2.css` spec.
+//! Radio group.
 
-use egui::{CursorIcon, Sense, Stroke, Ui, Vec2, WidgetInfo};
+use egui::{CursorIcon, Sense, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{spec, TextRole};
 
@@ -97,7 +97,8 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                     .max(description.as_ref().map_or(0.0, |g| g.size().x));
                 let text_h = label_h + description.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
                 let row_h = text_h.max(20.0);
-                let width = 16.0 + 8.0 + text_w + if self.horizontal { 16.0 } else { 0.0 };
+                let side = spec::choice::BOX;
+                let width = side + 8.0 + text_w + if self.horizontal { 16.0 } else { 0.0 };
                 let sense = if enabled {
                     Sense::click()
                 } else {
@@ -110,10 +111,9 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                     changed = true;
                     response.mark_changed();
                 }
-                let hovered = enabled && response.hovered();
                 let circle = egui::Rect::from_center_size(
-                    egui::Pos2::new(rect.left() + 8.0, rect.center().y),
-                    Vec2::splat(16.0),
+                    egui::Pos2::new(rect.left() + side / 2.0, rect.center().y),
+                    Vec2::splat(side),
                 );
                 let painter = ui.painter();
                 let select_t = if enabled {
@@ -126,74 +126,15 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                 } else {
                     f32::from(selected)
                 };
-                let hover_t = if enabled {
-                    motion::hover(
-                        ui.ctx(),
-                        response.id.with("hover"),
-                        hovered && !selected,
-                        theme.motion.hover,
-                    )
-                } else {
-                    0.0
-                };
-                let press_t = if enabled {
-                    motion::press(
-                        ui.ctx(),
-                        response.id.with("press"),
-                        response.is_pointer_button_down_on(),
-                        theme.motion.press,
-                    )
-                } else {
-                    0.0
-                };
-                let base = if enabled {
-                    crate::core::mix(palette.bg_base, palette.accent_fill, select_t)
-                } else {
-                    crate::core::mix(
-                        paint::dim(palette.bg_base),
-                        paint::dim(palette.accent_fill),
-                        select_t,
-                    )
-                };
-                painter.circle_filled(circle.center(), 8.0, base);
-                if hover_t > 0.0 {
-                    painter.circle_filled(
-                        circle.center(),
-                        8.0,
-                        paint::fade(palette.surface_inset, hover_t * (1.0 - press_t)),
-                    );
-                }
-                if press_t > 0.0 {
-                    painter.circle_filled(
-                        circle.center(),
-                        8.0,
-                        paint::fade(palette.surface_inset_hover, press_t),
-                    );
-                }
-                let ring_color = if enabled {
-                    crate::core::mix(palette.border_strong, palette.accent_fill, select_t)
-                } else {
-                    paint::dim(palette.border_strong)
-                };
-                painter.circle_stroke(circle.center(), 7.5, Stroke::new(1.0, ring_color));
+                let state = paint::Interaction::of(ui, &response, enabled, &theme);
+                let radius = paint::capsule(circle);
+                let ink =
+                    paint::choice_body(painter, circle, radius, &theme, state, select_t, enabled);
                 if select_t > 0.0 {
-                    let dot = if enabled {
-                        palette.switch_thumb
-                    } else {
-                        paint::dim(palette.switch_thumb)
-                    };
-                    painter.circle_filled(
-                        circle.center(),
-                        3.0 * select_t,
-                        paint::fade(dot, select_t),
-                    );
+                    painter.circle_filled(circle.center(), 3.0 * select_t, ink);
                 }
                 if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
-                    painter.circle_stroke(
-                        circle.center(),
-                        9.0,
-                        Stroke::new(spec::control::FOCUS_WIDTH, palette.focus_ring),
-                    );
+                    paint::focus_ring(painter, circle, radius, &theme);
                 }
                 let top = rect.center().y - text_h / 2.0;
                 painter.galley(

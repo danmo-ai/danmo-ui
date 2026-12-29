@@ -107,10 +107,11 @@ License: SIL OFL 1.1
 
 ## opencode-rune UI reference
 
-`docs/design-system.md`, `crates/danmo-ui-core/src/theme/spec.rs` and the
-component metrics in `danmo-ui-egui` are derived from opencode-rune's Rust UI
-(`crates/opencode-ui`, `crates/session-view`, `apps/desktop`): type scale,
-control sizes, radii, elevation and component states. Rune is a Rust
+The type scale and control heights in `docs/design-system.md`,
+`crates/danmo-ui-core/src/theme/spec.rs` and `danmo-ui-egui` are derived from
+opencode-rune's Rust UI (`crates/opencode-ui`, `crates/session-view`,
+`apps/desktop`). Radii, elevation and component styling now follow the
+direction described in `docs/design-research.md`. Rune is a Rust
 implementation of OpenCode's design language; OpenCode is credited as the
 upstream design source. Only token and metric definitions are referenced; no
 application code is copied.

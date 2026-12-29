@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use egui::{CornerRadius, CursorIcon, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{CornerRadius, CursorIcon, Sense, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{Icon, TextRole};
 
@@ -74,7 +74,7 @@ impl Default for TreeState {
     fn default() -> Self {
         Self {
             expanded: HashSet::new(),
-            row_height: 28.0,
+            row_height: danmo_ui_core::spec::row::HEIGHT,
             indent: 21.5,
         }
     }
@@ -242,16 +242,16 @@ impl TreeState {
         if press_t > 0.0 {
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::same(theme.radius.button),
+                CornerRadius::same(theme.radius.row),
                 crate::paint::fade(theme.palette.surface_inset_hover, press_t),
             );
         }
         if crate::focus::ring_visible(ui, focused) {
-            ui.painter().rect_stroke(
+            crate::paint::focus_ring_inside(
+                ui.painter(),
                 rect,
-                CornerRadius::same(theme.radius.button),
-                Stroke::new(2.0, theme.palette.focus_ring),
-                StrokeKind::Inside,
+                CornerRadius::same(theme.radius.row),
+                &theme,
             );
         }
 
@@ -322,21 +322,24 @@ impl TreeState {
             let g = ui.painter().layout_no_wrap(
                 badge.clone(),
                 theme.font_id(TextRole::Caption),
-                theme.palette.label_tertiary,
+                theme.palette.label_secondary,
             );
             let chip = egui::Rect::from_min_size(
                 egui::Pos2::new(rect.right() - g.size().x - 18.0, rect.center().y - 8.0),
                 Vec2::new(g.size().x + 10.0, 16.0),
             );
-            ui.painter()
-                .rect_filled(chip, CornerRadius::same(8), theme.palette.surface_inset);
+            ui.painter().rect_filled(
+                chip,
+                crate::paint::capsule(chip),
+                theme.palette.control_fill,
+            );
             ui.painter().galley(
                 egui::Pos2::new(
                     chip.center().x - g.size().x / 2.0,
                     chip.center().y - g.size().y / 2.0,
                 ),
                 g,
-                theme.palette.label_tertiary,
+                theme.palette.label_secondary,
             );
         }
 

@@ -1,12 +1,11 @@
-use egui::{Key, Modifiers, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{Key, Modifiers, Response, Sense, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::{Icon, TextRole};
+use danmo_ui_core::{spec, Icon, TextRole};
 
 use super::field::field_chrome;
 use crate::{motion, paint, theme};
 
-/// A labelled dropdown, following the reference select list and trigger
-/// math (`popup/menu.rs`, `composer/mod.rs`).
+/// A labelled dropdown that shares its popup with menus.
 pub struct Select<'a, T> {
     value: &'a mut T,
     options: &'a [(T, &'a str)],
@@ -80,13 +79,12 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
         });
         let mut changed = false;
         let inline = self.ghost;
-        // The reference composer ghost: 28 tall, 6 corners, 11 / 7 in, 4 gap, 16 chevron.
-        // The boxed form control uses the same shell as its 28 pt TextInput.
-        let (height, radius, pad_l, pad_r, gap, chevron) = if inline {
-            (28.0, 6, 11.0, 7.0, 4.0, 16.0)
+        let (pad_l, pad_r, chevron) = if inline {
+            (spec::control::PAD, 7.0, spec::control::ICON)
         } else {
-            (28.0, 6, 8.0, 6.0, 4.0, 20.0)
+            (spec::field::INSET_X + 2.0, spec::field::ICON_GAP, 20.0)
         };
+        let (height, gap) = (spec::control::HEIGHT, theme.spacing.xs);
         let font = theme.font_id(TextRole::Body);
         let text_color = if inline {
             p.label_secondary
@@ -129,97 +127,19 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             response.request_focus();
         }
         let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-        let hovered = enabled && response.hovered();
-        let hover_t = if enabled {
-            motion::hover(
-                ui.ctx(),
-                response.id.with("hover"),
-                hovered,
-                theme.motion.hover,
-            )
-        } else {
-            0.0
-        };
-        let press_t = if enabled {
-            motion::press(
-                ui.ctx(),
-                response.id.with("press"),
-                response.is_pointer_button_down_on(),
-                theme.motion.press,
-            )
-        } else {
-            0.0
-        };
+        let mut state = paint::Interaction::of(ui, &response, enabled, theme);
         let open_t = motion::ease_bool(ui.ctx(), popup_id.with("open"), open, theme.motion.overlay);
+        state.press = state.press.max(open_t);
         let painter = ui.painter();
-        let corners = egui::CornerRadius::same(radius);
-        if inline {
-            if hover_t > 0.0 {
-                painter.rect_filled(
-                    rect,
-                    corners,
-                    paint::fade(p.surface_inset, hover_t * (1.0 - open_t) * (1.0 - press_t)),
-                );
-            }
-            if open_t > 0.0 {
-                painter.rect_filled(rect, corners, paint::fade(p.surface_inset_hover, open_t));
-            }
+        let corners = egui::CornerRadius::same(spec::control::RADIUS);
+        let fill = if inline {
+            state.ghost_fill(theme)
         } else {
-            if enabled {
-                paint::near_shadow(painter, rect, corners, theme);
-            }
-            painter.rect_filled(
-                rect,
-                corners,
-                if enabled {
-                    p.bg_base
-                } else {
-                    paint::dim(p.bg_base)
-                },
-            );
-            if hover_t > 0.0 {
-                painter.rect_filled(
-                    rect,
-                    corners,
-                    paint::fade(p.surface_inset, hover_t * (1.0 - press_t)),
-                );
-            }
-            if press_t > 0.0 {
-                painter.rect_filled(rect, corners, paint::fade(p.surface_inset_hover, press_t));
-            }
-            if enabled {
-                paint::lit_top_for_theme(theme, painter, rect, corners, p.elevation_lit);
-            }
-            painter.rect_stroke(
-                rect,
-                corners,
-                Stroke::new(
-                    1.0,
-                    if enabled {
-                        p.border_strong
-                    } else {
-                        paint::dim(p.border_strong)
-                    },
-                ),
-                StrokeKind::Inside,
-            );
-        }
-        let focus_t = motion::ease_bool(
-            ui.ctx(),
-            response.id.with("focus"),
-            enabled && response.has_focus() && !open,
-            theme.motion.fast,
-        );
-        if focus_t > 0.0 {
-            painter.rect_stroke(
-                rect,
-                corners,
-                Stroke::new(
-                    if inline { 1.5 } else { 1.0 },
-                    paint::fade(p.focus_ring, focus_t),
-                ),
-                StrokeKind::Inside,
-            );
+            paint::enabled_or_dim(state.control_fill(theme), enabled)
+        };
+        painter.rect_filled(rect, corners, fill);
+        if crate::focus::ring_visible(ui, enabled && response.has_focus() && !open) {
+            paint::focus_ring(painter, rect, corners, theme);
         }
         painter.galley(
             egui::Pos2::new(rect.left() + pad_l, rect.center().y - galley.size().y / 2.0),
@@ -241,19 +161,9 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             open_t * std::f32::consts::PI,
         );
 
-        // The reference select content: layer-01, radius 8 (4 inset + 4 row), 4 in,
-        // rows 2 apart, 28 tall, at most 192 tall, right-aligned to the trigger.
-        let frame = egui::Frame::new()
-            .fill(p.bg_base)
-            .stroke(Stroke::new(1.0, p.elevation_ring))
-            .corner_radius(egui::CornerRadius::same(8))
-            .inner_margin(egui::Margin::same(4))
-            .shadow(egui::epaint::Shadow {
-                offset: [0, 8],
-                blur: 16,
-                spread: 0,
-                color: p.shadow_far,
-            });
+        // At most 192 pt of rows, right-aligned to the trigger.
+        const MAX_LIST: f32 = 192.0;
+        let column = spec::control::ICON + spec::menu::GAP;
         let option_font = theme.font_id(TextRole::Body);
         let longest = self
             .options
@@ -265,14 +175,15 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
                     .x
             })
             .fold(0.0_f32, f32::max);
-        let popup_width = (longest + 12.0 + 24.0 + 14.0)
-            .clamp(160.0, 360.0)
+        let popup_width = (longest + spec::menu::PAD_X * 2.0 + column + 20.0)
+            .clamp(spec::menu::MIN_WIDTH, 360.0)
             .max(width);
         let appear_id = popup_id.with("appear");
         let pending_focus_key = popup_id.with("focus-pending");
         let mut refocus_trigger = false;
         if !open {
             motion::forget(ui.ctx(), appear_id);
+            ui.data_mut(|data| data.remove::<usize>(popup_id.with("hover-index")));
             ui.data_mut(|data| data.insert_temp(pending_focus_key, true));
         }
         if !enabled && open {
@@ -282,130 +193,142 @@ impl<'a, T: Clone + PartialEq> Select<'a, T> {
             egui::Popup::menu(&response)
                 .id(popup_id)
                 .width(popup_width)
-                .gap(2.0)
+                .gap(4.0)
                 .align(egui::RectAlign::BOTTOM_END)
-                .frame(frame)
+                .frame(egui::Frame::NONE)
                 .show(|ui| {
-                    let appear = motion::appear(ui.ctx(), appear_id, theme.motion.overlay);
-                    ui.set_opacity(appear);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    let len = self.options.len();
-                    let pending_focus = ui
-                        .data(|data| data.get_temp::<bool>(pending_focus_key))
-                        .unwrap_or(false);
-                    if pending_focus {
-                        ui.data_mut(|data| data.insert_temp(pending_focus_key, false));
-                    }
-                    let jump = if len > 0 {
-                        ui.input_mut(|input| {
-                            if input.consume_key(Modifiers::NONE, Key::Home) {
-                                Some(0usize)
-                            } else if input.consume_key(Modifiers::NONE, Key::End) {
-                                Some(len - 1)
-                            } else {
-                                None
-                            }
-                        })
-                    } else {
-                        None
-                    };
-                    let close_popup =
-                        ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
-                    let focus_index_id = popup_id.with("focus-index");
-                    let previous_focus = ui.data(|data| data.get_temp::<usize>(focus_index_id));
-                    let mut focused_now = None;
-                    egui::ScrollArea::vertical()
-                        .max_height(192.0)
-                        .show(ui, |ui| {
-                            for (index, (value, label)) in self.options.iter().enumerate() {
-                                // Floating scrollbar overlays the right edge; keep rows clear.
-                                let row_w = (ui.available_width() - 8.0).max(48.0);
-                                let (_, row_rect) = ui.allocate_space(Vec2::new(row_w, 28.0));
-                                let row_id =
-                                    ui.make_persistent_id((self.id_salt, "select-option", index));
-                                let row = ui.interact(row_rect, row_id, Sense::click());
-                                if (pending_focus && index == selected_index) || jump == Some(index)
-                                {
-                                    row.request_focus();
-                                    ui.scroll_to_rect(row_rect, Some(egui::Align::Center));
+                    crate::menu::popup_body(ui, theme, appear_id, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let len = self.options.len();
+                        let pending_focus = ui
+                            .data(|data| data.get_temp::<bool>(pending_focus_key))
+                            .unwrap_or(false);
+                        if pending_focus {
+                            ui.data_mut(|data| data.insert_temp(pending_focus_key, false));
+                        }
+                        let jump = if len > 0 {
+                            ui.input_mut(|input| {
+                                if input.consume_key(Modifiers::NONE, Key::Home) {
+                                    Some(0usize)
+                                } else if input.consume_key(Modifiers::NONE, Key::End) {
+                                    Some(len - 1)
+                                } else {
+                                    None
                                 }
-                                let row_hover = motion::hover(
-                                    ui.ctx(),
-                                    row.id.with("hover"),
-                                    row.hovered(),
-                                    theme.motion.hover,
-                                );
-                                let focused = row.has_focus();
-                                if focused {
-                                    focused_now = Some(index);
-                                    if previous_focus != Some(index) {
+                            })
+                        } else {
+                            None
+                        };
+                        let close_popup =
+                            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+                        let focus_index_id = popup_id.with("focus-index");
+                        let previous_focus = ui.data(|data| data.get_temp::<usize>(focus_index_id));
+                        let mut focused_now = None;
+                        let list_h = len as f32 * spec::menu::ROW_HEIGHT;
+                        let gutter = if list_h > MAX_LIST { 8.0 } else { 0.0 };
+                        let hover_key = popup_id.with("hover-index");
+                        let hovered_row = ui.data(|data| data.get_temp::<usize>(hover_key));
+                        let mut hovering = None;
+                        egui::ScrollArea::vertical()
+                            .max_height(MAX_LIST)
+                            .show(ui, |ui| {
+                                for (index, (value, label)) in self.options.iter().enumerate() {
+                                    // Floating scrollbar overlays the right edge; keep rows clear.
+                                    let row_w = (ui.available_width() - gutter).max(48.0);
+                                    let (_, row_rect) =
+                                        ui.allocate_space(Vec2::new(row_w, spec::menu::ROW_HEIGHT));
+                                    let row_id = ui.make_persistent_id((
+                                        self.id_salt,
+                                        "select-option",
+                                        index,
+                                    ));
+                                    let row = ui.interact(row_rect, row_id, Sense::click());
+                                    if (pending_focus && index == selected_index)
+                                        || jump == Some(index)
+                                    {
+                                        row.request_focus();
                                         ui.scroll_to_rect(row_rect, Some(egui::Align::Center));
                                     }
-                                }
-                                if row_hover > 0.0 {
-                                    ui.painter().rect_filled(
-                                        row_rect,
-                                        egui::CornerRadius::same(4),
-                                        paint::fade(p.row_active, row_hover),
-                                    );
-                                }
-                                if focused {
-                                    ui.painter().rect_stroke(
-                                        row_rect,
-                                        egui::CornerRadius::same(4),
-                                        Stroke::new(2.0, p.focus_ring),
-                                        StrokeKind::Inside,
-                                    );
-                                }
-                                let selected = value == self.value;
-                                let row_galley = crate::list::truncate_galley(
-                                    ui.painter(),
-                                    label,
-                                    &option_font,
-                                    p.label_primary,
-                                    (row_w - 12.0 - 24.0).max(24.0),
-                                );
-                                ui.painter().galley(
-                                    egui::Pos2::new(
-                                        row_rect.left() + 12.0,
-                                        row_rect.center().y - row_galley.size().y / 2.0,
-                                    ),
-                                    row_galley,
-                                    p.label_primary,
-                                );
-                                if selected {
-                                    Icon::Check.paint(
-                                        ui.painter(),
-                                        egui::Rect::from_center_size(
-                                            egui::Pos2::new(
-                                                row_rect.right() - 6.0 - 8.0,
-                                                row_rect.center().y,
-                                            ),
-                                            Vec2::splat(16.0),
-                                        ),
-                                        p.label_primary,
-                                    );
-                                }
-                                row.widget_info(|| {
-                                    WidgetInfo::selected(egui::Role::Button, true, selected, *label)
-                                });
-                                if row.clicked() {
-                                    if !selected {
-                                        *self.value = value.clone();
-                                        changed = true;
+                                    let focused = row.has_focus();
+                                    if focused {
+                                        focused_now = Some(index);
+                                        if previous_focus != Some(index) {
+                                            ui.scroll_to_rect(row_rect, Some(egui::Align::Center));
+                                        }
                                     }
-                                    refocus_trigger = true;
-                                    ui.close();
+                                    if row.hovered() {
+                                        hovering = Some(index);
+                                    }
+                                    // One highlight at a time: the pointer wins over focus.
+                                    let highlighted = match hovered_row {
+                                        Some(over) => over == index,
+                                        None => focused,
+                                    };
+                                    let ink = crate::menu::popup_row(
+                                        ui,
+                                        row_rect,
+                                        &row,
+                                        theme,
+                                        true,
+                                        false,
+                                        highlighted,
+                                    )
+                                    .label;
+                                    let selected = value == self.value;
+                                    let x = row_rect.left() + spec::menu::PAD_X;
+                                    if selected {
+                                        crate::menu::popup_check(ui, row_rect, x, ink);
+                                    }
+                                    let row_galley = crate::list::truncate_galley(
+                                        ui.painter(),
+                                        label,
+                                        &option_font,
+                                        ink,
+                                        (row_w - spec::menu::PAD_X * 2.0 - column).max(24.0),
+                                    );
+                                    ui.painter().galley(
+                                        egui::Pos2::new(
+                                            x + column,
+                                            row_rect.center().y - row_galley.size().y / 2.0,
+                                        ),
+                                        row_galley,
+                                        ink,
+                                    );
+                                    row.widget_info(|| {
+                                        WidgetInfo::selected(
+                                            egui::Role::Button,
+                                            true,
+                                            selected,
+                                            *label,
+                                        )
+                                    });
+                                    if row.clicked() {
+                                        if !selected {
+                                            *self.value = value.clone();
+                                            changed = true;
+                                        }
+                                        refocus_trigger = true;
+                                        ui.close();
+                                    }
                                 }
-                            }
-                        });
-                    if let Some(index) = focused_now {
-                        ui.data_mut(|data| data.insert_temp(focus_index_id, index));
-                    }
-                    if close_popup {
-                        refocus_trigger = true;
-                        ui.close();
-                    }
+                            });
+                        if hovering != hovered_row {
+                            ui.data_mut(|data| match hovering {
+                                Some(index) => {
+                                    data.insert_temp(hover_key, index);
+                                }
+                                None => data.remove::<usize>(hover_key),
+                            });
+                            ui.ctx().request_repaint();
+                        }
+                        if let Some(index) = focused_now {
+                            ui.data_mut(|data| data.insert_temp(focus_index_id, index));
+                        }
+                        if close_popup {
+                            refocus_trigger = true;
+                            ui.close();
+                        }
+                    })
                 });
         }
         if refocus_trigger {

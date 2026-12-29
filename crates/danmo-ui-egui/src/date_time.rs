@@ -3,7 +3,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use egui::{CornerRadius, Key, Layout, Response, Sense, Stroke, TextEdit, Ui, Vec2, WidgetInfo};
+use egui::{Key, Layout, Response, Sense, TextEdit, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{Icon, TextRole};
 
@@ -134,155 +134,161 @@ impl<'a> DateTimeField<'a> {
                 .fade_in(false)
                 .fixed_pos(popup_pos)
                 .show(ui.ctx(), |ui| {
-                    egui::Frame::popup(&ui.ctx().global_style())
-                        .fill(theme.palette.bg_elevated)
-                        .stroke(Stroke::new(1.0, theme.palette.border))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(egui::Margin::same(10))
-                        .show(ui, |ui| {
-                            ui.set_width(236.0);
-                            ui.spacing_mut().item_spacing = Vec2::new(2.0, 4.0);
-                            let selected_date = parse_date(self.value);
-                            let days = month_days(state.year, state.month);
-                            let first = weekday(state.year, state.month, 1);
-                            let mut picked = None;
+                    let level = danmo_ui_core::Elevation::Floating;
+                    let frame = crate::paint::elevated_frame(&theme, level, theme.radius.menu)
+                        .inner_margin(egui::Margin::same(12));
+                    crate::paint::show_elevated(ui, frame, &theme, level, 1.0, |ui| {
+                        ui.set_width(7.0 * 32.0 + 6.0 * 2.0);
+                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 4.0);
+                        let selected_date = parse_date(self.value);
+                        let days = month_days(state.year, state.month);
+                        let first = weekday(state.year, state.month, 1);
+                        let mut picked = None;
 
-                            ui.horizontal(|ui| {
-                                if IconButton::new(Icon::ChevronLeft, "上个月")
-                                    .size(ControlSize::Small)
-                                    .show(ui)
-                                    .clicked()
-                                {
-                                    step_month(&mut state, -1);
-                                }
-                                ui.with_layout(
-                                    Layout::centered_and_justified(egui::Direction::LeftToRight),
-                                    |ui| {
-                                        ui.label(rich_text(
-                                            &theme,
-                                            TextRole::Nav,
-                                            theme.palette.label_primary,
-                                            format!("{} 年 {} 月", state.year, state.month),
-                                        ));
-                                    },
+                        ui.horizontal(|ui| {
+                            if IconButton::new(Icon::ChevronLeft, "上个月")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                step_month(&mut state, -1);
+                            }
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(ui.available_width() - 26.0, 24.0),
+                                Layout::centered_and_justified(egui::Direction::LeftToRight),
+                                |ui| {
+                                    ui.label(rich_text(
+                                        &theme,
+                                        TextRole::Nav,
+                                        theme.palette.label_primary,
+                                        format!("{} 年 {} 月", state.year, state.month),
+                                    ));
+                                },
+                            );
+                            if IconButton::new(Icon::ChevronRight, "下个月")
+                                .size(ControlSize::Small)
+                                .show(ui)
+                                .clicked()
+                            {
+                                step_month(&mut state, 1);
+                            }
+                        });
+                        ui.add_space(6.0);
+
+                        ui.horizontal(|ui| {
+                            for name in ["一", "二", "三", "四", "五", "六", "日"] {
+                                let (rect, _) =
+                                    ui.allocate_exact_size(Vec2::new(32.0, 18.0), Sense::hover());
+                                ui.painter().text(
+                                    rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    name,
+                                    theme.font_id(TextRole::Caption),
+                                    theme.palette.label_tertiary,
                                 );
-                                if IconButton::new(Icon::ChevronRight, "下个月")
-                                    .size(ControlSize::Small)
-                                    .show(ui)
-                                    .clicked()
-                                {
-                                    step_month(&mut state, 1);
-                                }
-                            });
-                            ui.add_space(6.0);
+                            }
+                        });
 
+                        for week in 0..6 {
                             ui.horizontal(|ui| {
-                                for name in ["一", "二", "三", "四", "五", "六", "日"] {
-                                    let (rect, _) = ui
-                                        .allocate_exact_size(Vec2::new(30.0, 18.0), Sense::hover());
+                                for index in 0..7 {
+                                    let cell = week * 7 + index;
+                                    let day = cell as i64 - first as i64 + 1;
+                                    if day < 1 || day > days as i64 {
+                                        ui.allocate_exact_size(
+                                            Vec2::new(32.0, 28.0),
+                                            Sense::hover(),
+                                        );
+                                        continue;
+                                    }
+                                    let day = day as u32;
+                                    let (rect, response) = ui
+                                        .allocate_exact_size(Vec2::new(32.0, 28.0), Sense::click());
+                                    let mark = egui::Rect::from_center_size(
+                                        rect.center(),
+                                        Vec2::splat(26.0),
+                                    );
+                                    let round = crate::paint::capsule(mark);
+                                    let is_selected =
+                                        selected_date == Some((state.year, state.month, day));
+                                    let select_t = crate::motion::toggle(
+                                        ui.ctx(),
+                                        response.id.with("selected"),
+                                        is_selected,
+                                        theme.motion.control,
+                                    );
+                                    let hover_t = crate::motion::hover(
+                                        ui.ctx(),
+                                        response.id.with("hover"),
+                                        response.hovered() && !is_selected,
+                                        theme.motion.hover,
+                                    );
+                                    if is_selected || select_t > 0.0 {
+                                        let fill = if is_selected {
+                                            theme.palette.accent_fill
+                                        } else {
+                                            theme.palette.accent_fill.gamma_multiply(select_t)
+                                        };
+                                        ui.painter().rect_filled(mark, round, fill);
+                                    }
+                                    if hover_t > 0.0 {
+                                        ui.painter().rect_filled(
+                                            mark,
+                                            round,
+                                            theme
+                                                .palette
+                                                .surface_inset_hover
+                                                .gamma_multiply(hover_t),
+                                        );
+                                    }
+                                    if crate::focus::ring_visible(ui, response.has_focus()) {
+                                        crate::paint::focus_ring_inside(
+                                            ui.painter(),
+                                            mark,
+                                            round,
+                                            &theme,
+                                        );
+                                    }
                                     ui.painter().text(
                                         rect.center(),
                                         egui::Align2::CENTER_CENTER,
-                                        name,
+                                        day.to_string(),
                                         theme.font_id(TextRole::Caption),
-                                        theme.palette.label_quaternary,
+                                        if is_selected {
+                                            theme.palette.label_on_accent
+                                        } else {
+                                            theme.palette.label_primary
+                                        },
                                     );
+                                    let label =
+                                        format!("{:04}-{:02}-{:02}", state.year, state.month, day);
+                                    response.widget_info(|| {
+                                        WidgetInfo::selected(
+                                            egui::Role::Button,
+                                            true,
+                                            is_selected,
+                                            label.clone(),
+                                        )
+                                    });
+                                    if response.clicked() {
+                                        picked = Some((state.year, state.month, day));
+                                    }
                                 }
                             });
+                        }
 
-                            for week in 0..6 {
-                                ui.horizontal(|ui| {
-                                    for index in 0..7 {
-                                        let cell = week * 7 + index;
-                                        let day = cell as i64 - first as i64 + 1;
-                                        if day < 1 || day > days as i64 {
-                                            ui.add_space(28.0);
-                                            continue;
-                                        }
-                                        let day = day as u32;
-                                        let (rect, response) = ui.allocate_exact_size(
-                                            Vec2::new(28.0, 26.0),
-                                            Sense::click(),
-                                        );
-                                        let is_selected =
-                                            selected_date == Some((state.year, state.month, day));
-                                        let select_t = crate::motion::toggle(
-                                            ui.ctx(),
-                                            response.id.with("selected"),
-                                            is_selected,
-                                            theme.motion.control,
-                                        );
-                                        let hover_t = crate::motion::hover(
-                                            ui.ctx(),
-                                            response.id.with("hover"),
-                                            response.hovered() && !is_selected,
-                                            theme.motion.hover,
-                                        );
-                                        if is_selected || select_t > 0.0 {
-                                            let fill = if is_selected {
-                                                theme.palette.accent_fill
-                                            } else {
-                                                theme.palette.accent_fill.gamma_multiply(select_t)
-                                            };
-                                            ui.painter().rect_filled(
-                                                rect,
-                                                CornerRadius::same(theme.radius.button),
-                                                fill,
-                                            );
-                                        }
-                                        if hover_t > 0.0 {
-                                            ui.painter().rect_filled(
-                                                rect,
-                                                CornerRadius::same(theme.radius.button),
-                                                theme
-                                                    .palette
-                                                    .surface_inset_hover
-                                                    .gamma_multiply(hover_t),
-                                            );
-                                        }
-                                        ui.painter().text(
-                                            rect.center(),
-                                            egui::Align2::CENTER_CENTER,
-                                            day.to_string(),
-                                            theme.font_id(TextRole::Caption),
-                                            if is_selected {
-                                                theme.palette.label_on_accent
-                                            } else {
-                                                theme.palette.label_secondary
-                                            },
-                                        );
-                                        let label = format!(
-                                            "{:04}-{:02}-{:02}",
-                                            state.year, state.month, day
-                                        );
-                                        response.widget_info(|| {
-                                            WidgetInfo::selected(
-                                                egui::Role::Button,
-                                                true,
-                                                is_selected,
-                                                label.clone(),
-                                            )
-                                        });
-                                        if response.clicked() {
-                                            picked = Some((state.year, state.month, day));
-                                        }
-                                    }
-                                });
-                            }
-
-                            if let Some((year, month, day)) = picked {
-                                let date = format!("{year:04}-{month:02}-{day:02}");
-                                *self.value = match self.kind {
-                                    DateTimeKind::Date => date,
-                                    DateTimeKind::DateTime => {
-                                        let (hour, minute) =
-                                            parse_time(self.value).unwrap_or((0, 0));
-                                        format!("{date} {hour:02}:{minute:02}")
-                                    }
-                                };
-                                state.open = false;
-                            }
-                        });
+                        if let Some((year, month, day)) = picked {
+                            let date = format!("{year:04}-{month:02}-{day:02}");
+                            *self.value = match self.kind {
+                                DateTimeKind::Date => date,
+                                DateTimeKind::DateTime => {
+                                    let (hour, minute) = parse_time(self.value).unwrap_or((0, 0));
+                                    format!("{date} {hour:02}:{minute:02}")
+                                }
+                            };
+                            state.open = false;
+                        }
+                    });
                 });
 
             let popup_rect = popup.response.rect;

@@ -4,7 +4,7 @@ use egui::epaint::{CornerRadius, Margin, Shadow};
 use egui::style::{Selection, WidgetVisuals};
 use egui::{Stroke, Style, TextStyle, Vec2};
 
-use danmo_ui_core::{TextRole, Theme};
+use danmo_ui_core::{spec, Elevation, TextRole, Theme};
 
 pub fn make_style(theme: &Theme) -> Style {
     let mut style = Style {
@@ -20,40 +20,42 @@ pub fn make_style(theme: &Theme) -> Style {
     let radius = CornerRadius::same(theme.radius.button);
 
     let noninteractive = WidgetVisuals {
-        bg_fill: p.bg_base,
-        weak_bg_fill: p.bg_base,
-        bg_stroke: Stroke::new(1.0, p.border_subtle),
+        bg_fill: p.bg_group,
+        weak_bg_fill: p.bg_group,
+        // egui draws panel separators in a gap outside the panel fill, so a
+        // translucent stroke would show the window's clear colour.
+        bg_stroke: Stroke::new(1.0, danmo_ui_core::over(p.border, p.bg_elevated)),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_secondary),
         expansion: 0.0,
     };
     let inactive = WidgetVisuals {
-        bg_fill: p.fill_secondary,
-        weak_bg_fill: p.fill_secondary,
+        bg_fill: p.control_fill,
+        weak_bg_fill: p.control_fill,
         bg_stroke: Stroke::new(1.0, p.border_subtle),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_primary),
         expansion: 0.0,
     };
     let hovered = WidgetVisuals {
-        bg_fill: p.fill_tertiary,
-        weak_bg_fill: p.fill_tertiary,
+        bg_fill: p.control_fill_hover,
+        weak_bg_fill: p.control_fill_hover,
         bg_stroke: Stroke::new(1.0, p.border),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_primary),
-        expansion: 1.0,
+        expansion: 0.0,
     };
     let active = WidgetVisuals {
-        bg_fill: p.fill_quaternary,
-        weak_bg_fill: p.fill_quaternary,
+        bg_fill: p.control_fill_pressed,
+        weak_bg_fill: p.control_fill_pressed,
         bg_stroke: Stroke::new(1.0, p.border),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_primary),
         expansion: 0.0,
     };
     let open = WidgetVisuals {
-        bg_fill: p.fill_tertiary,
-        weak_bg_fill: p.fill_tertiary,
+        bg_fill: p.control_fill_pressed,
+        weak_bg_fill: p.control_fill_pressed,
         bg_stroke: Stroke::new(1.0, p.border),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_primary),
@@ -62,8 +64,13 @@ pub fn make_style(theme: &Theme) -> Style {
 
     let visuals = &mut style.visuals;
     visuals.dark_mode = theme.mode.is_dark();
+    if theme.mode.is_dark() {
+        // Gentler than egui's default boost, which thickens dense CJK glyphs.
+        visuals.text_options.color_transfer_function =
+            egui::epaint::FontColorTransferFunction::Gamma(0.7);
+    }
     visuals.override_text_color = Some(p.label_primary);
-    visuals.weak_text_color = Some(p.label_tertiary);
+    visuals.weak_text_color = Some(p.label_placeholder);
     visuals.widgets.noninteractive = noninteractive;
     visuals.widgets.inactive = inactive;
     visuals.widgets.hovered = hovered;
@@ -78,28 +85,19 @@ pub fn make_style(theme: &Theme) -> Style {
         stroke: Stroke::new(1.0, p.accent),
     };
     visuals.hyperlink_color = p.accent_text;
-    visuals.faint_bg_color = p.surface_inset;
-    visuals.extreme_bg_color = p.bg_base;
-    visuals.text_edit_bg_color = Some(p.fill_secondary);
+    visuals.faint_bg_color = p.row_alternate;
+    visuals.extreme_bg_color = p.bg_field;
+    visuals.text_edit_bg_color = Some(p.bg_field);
     visuals.warn_fg_color = p.warning;
     visuals.error_fg_color = p.danger;
-    visuals.window_fill = p.bg_elevated;
-    visuals.window_stroke = Stroke::new(1.0, p.border);
+    let modal = theme.elevation(Elevation::Modal);
+    visuals.window_fill = p.bg_popover;
+    visuals.window_stroke = Stroke::new(1.0, modal.ring);
     visuals.window_corner_radius = CornerRadius::same(theme.radius.card);
-    visuals.window_shadow = Shadow {
-        offset: [0, 12],
-        blur: 32,
-        spread: 0,
-        color: p.shadow,
-    };
+    visuals.window_shadow = modal.far;
     visuals.menu_corner_radius = CornerRadius::same(theme.radius.menu);
     visuals.panel_fill = p.bg_page;
-    visuals.popup_shadow = Shadow {
-        offset: [0, 8],
-        blur: 24,
-        spread: 0,
-        color: p.shadow,
-    };
+    visuals.popup_shadow = theme.elevation(Elevation::Floating).far;
     visuals.window_highlight_topmost = false;
 
     style.spacing.item_spacing = Vec2::new(theme.spacing.sm, theme.spacing.sm);
@@ -107,7 +105,7 @@ pub fn make_style(theme: &Theme) -> Style {
         theme.spacing.control_padding_x,
         theme.spacing.control_padding_y,
     );
-    style.spacing.menu_margin = Margin::same(6);
+    style.spacing.menu_margin = Margin::same(spec::menu::INSET as i8);
     style.spacing.indent = 16.0;
     style.spacing.slider_width = 160.0;
     style.spacing.combo_width = 180.0;
@@ -155,10 +153,5 @@ pub fn hairline(theme: &Theme) -> Stroke {
 }
 
 pub fn card_shadow(theme: &Theme) -> Shadow {
-    Shadow {
-        offset: [0, 6],
-        blur: 18,
-        spread: 0,
-        color: theme.palette.shadow,
-    }
+    theme.elevation(Elevation::Floating).far
 }

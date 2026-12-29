@@ -1,35 +1,171 @@
 //! Menu button, context menu, grouped rows and themed menu items.
 //!
-//! Metrics follow the reference `MENU` look (`popover/mod.rs`):
-//! 2 pt inset, 6 pt surface corners, 28 pt rows with 4 pt corners, 12 / 6
-//! horizontal padding, an 8 pt gap and a 16 pt check column.
+//! Metrics come from `spec::menu`. The popup surface is shared with `Select`.
 
-use egui::{
-    Color32, CornerRadius, CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-};
+use egui::{Color32, CornerRadius, CursorIcon, Id, Rect, Response, Sense, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::{spec, Icon, Keybinding, Theme};
+use danmo_ui_core::{spec, Elevation, Icon, Keybinding, Theme};
 
 use crate::{motion, paint, theme, Button, ButtonVariant, ControlSize, IconButton};
 
-const MENU_MIN_W: f32 = 160.0;
-const ROW_H: f32 = 28.0;
-const PAD_L: f32 = 12.0;
-const PAD_R: f32 = 6.0;
-const GAP: f32 = 8.0;
+const MENU_MIN_W: f32 = spec::menu::MIN_WIDTH;
+const ROW_H: f32 = spec::menu::ROW_HEIGHT;
+const PAD: f32 = spec::menu::PAD_X;
+const GAP: f32 = spec::menu::GAP;
+const COLUMN: f32 = spec::control::ICON + GAP;
 
-fn menu_frame(theme: &Theme) -> egui::Frame {
-    egui::Frame::new()
-        .fill(theme.palette.bg_base)
-        .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(egui::Margin::same(2))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 8],
-            blur: 16,
-            spread: 0,
-            color: theme.palette.shadow_far,
-        })
+/// Leading columns shared by the rows of one menu.
+#[derive(Clone, Default)]
+struct Columns {
+    pass: u64,
+    group: usize,
+    last_bottom: Option<f32>,
+    /// Any checkable row in the menu.
+    check: bool,
+    /// Per group: whether any row has an icon.
+    icons: Vec<bool>,
+    /// What the previous pass found.
+    seen_check: bool,
+    seen_icons: Vec<bool>,
+}
+
+fn with_columns<R>(ui: &Ui, f: impl FnOnce(&mut Columns) -> R) -> R {
+    let key = ui.make_persistent_id("danmo-menu-columns");
+    let pass = ui.ctx().cumulative_pass_nr();
+    ui.data_mut(|data| {
+        let columns = data.get_temp_mut_or_default::<Columns>(key);
+        if columns.pass != pass {
+            columns.pass = pass;
+            columns.group = 0;
+            columns.last_bottom = None;
+            columns.seen_check = std::mem::take(&mut columns.check);
+            columns.seen_icons = std::mem::take(&mut columns.icons);
+        }
+        f(columns)
+    })
+}
+
+/// Allocate a menu row flush with the previous one.
+fn allocate_row(ui: &mut Ui, size: Vec2, sense: Sense) -> (Rect, Response) {
+    let spacing = ui.spacing().item_spacing.y;
+    let top = ui.cursor().top();
+    let flush = ui.layout().is_vertical()
+        && with_columns(ui, |c| c.last_bottom)
+            .is_some_and(|bottom| (top - bottom - spacing).abs() < 0.5);
+    if flush && spacing > 0.0 {
+        ui.add_space(-spacing);
+    }
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    with_columns(ui, |c| c.last_bottom = Some(rect.bottom()));
+    (rect, response)
+}
+
+fn next_group(ui: &Ui) {
+    with_columns(ui, |c| {
+        if c.icons.len() > c.group {
+            c.group += 1;
+        }
+    });
+}
+
+/// Reserve `(check, icon)` columns for a row.
+fn reserve_columns(ui: &Ui, check: bool, icon: bool) -> (bool, bool) {
+    let (columns, grew) = with_columns(ui, |c| {
+        let group = c.group;
+        if c.icons.len() <= group {
+            c.icons.resize(group + 1, false);
+        }
+        let seen_icon = c.seen_icons.get(group).copied().unwrap_or(false);
+        let grew = (check && !c.seen_check) || (icon && !seen_icon);
+        c.check |= check;
+        c.icons[group] |= icon;
+        ((c.check || c.seen_check, c.icons[group] || seen_icon), grew)
+    });
+    if grew {
+        ui.ctx().request_discard("danmo menu columns");
+    }
+    columns
+}
+
+/// Ink for a popup row.
+pub(crate) struct RowInk {
+    pub label: Color32,
+    pub muted: Color32,
+}
+
+/// Paint the highlight of a menu or select row and return its ink. Pointer
+/// hover and keyboard focus share one solid accent highlight.
+pub(crate) fn popup_row(
+    ui: &Ui,
+    rect: Rect,
+    response: &Response,
+    theme: &Theme,
+    enabled: bool,
+    danger: bool,
+    highlighted: bool,
+) -> RowInk {
+    let p = &theme.palette;
+    if !enabled {
+        return RowInk {
+            label: paint::dim(p.label_primary),
+            muted: paint::dim(p.label_tertiary),
+        };
+    }
+    let radius = CornerRadius::same(spec::menu::ROW_RADIUS);
+    if highlighted {
+        let pressed = response.is_pointer_button_down_on();
+        let (fill, ink) = if danger {
+            (p.danger, p.ink_on(p.danger))
+        } else {
+            (p.accent_fill, p.label_on_accent)
+        };
+        let fill = if pressed && !danger {
+            danmo_ui_core::over(p.overlay_contrast_pressed, fill)
+        } else {
+            fill
+        };
+        ui.painter().rect_filled(rect, radius, fill);
+        return RowInk {
+            label: ink,
+            muted: ink,
+        };
+    }
+    RowInk {
+        label: if danger { p.danger } else { p.label_primary },
+        muted: if danger { p.danger } else { p.label_tertiary },
+    }
+}
+
+/// Paint the check mark in a row's leading column.
+pub(crate) fn popup_check(ui: &Ui, rect: Rect, x: f32, color: Color32) {
+    Icon::Check.paint(
+        ui.painter(),
+        Rect::from_center_size(
+            egui::pos2(x + spec::control::ICON / 2.0, rect.center().y),
+            Vec2::splat(spec::control::ICON),
+        ),
+        color,
+    );
+}
+
+/// Show popup content inside the shared elevated surface.
+pub(crate) fn popup_body<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    appear_id: Id,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let appear = motion::appear(ui.ctx(), appear_id, theme.motion.overlay);
+    ui.set_opacity(appear);
+    paint::show_elevated(
+        ui,
+        paint::popup_frame(theme),
+        theme,
+        Elevation::Floating,
+        1.0,
+        add,
+    )
+    .inner
 }
 
 pub struct MenuButton<'a> {
@@ -110,13 +246,13 @@ impl<'a> MenuButton<'a> {
         if self.enabled && ui.is_enabled() {
             egui::Popup::menu(&response)
                 .id(popup_id)
-                .frame(menu_frame(&theme))
+                .frame(egui::Frame::NONE)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                 .show(|ui| {
-                    let appear = motion::appear(ui.ctx(), appear_id, theme.motion.overlay);
-                    ui.set_opacity(appear);
-                    ui.set_min_width(self.width);
-                    add(ui);
+                    popup_body(ui, &theme, appear_id, |ui| {
+                        ui.set_min_width(self.width);
+                        add(ui);
+                    });
                 });
         }
         response
@@ -138,13 +274,13 @@ pub fn context_menu(response: &Response, add: impl FnOnce(&mut Ui)) -> Response 
     }
     egui::Popup::context_menu(response)
         .id(popup_id)
-        .frame(menu_frame(&theme))
+        .frame(egui::Frame::NONE)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
         .show(|ui| {
-            let appear = motion::appear(ui.ctx(), appear_id, theme.motion.overlay);
-            ui.set_opacity(appear);
-            ui.set_min_width(MENU_MIN_W);
-            add(ui);
+            popup_body(ui, &theme, appear_id, |ui| {
+                ui.set_min_width(MENU_MIN_W);
+                add(ui);
+            });
         });
     response.clone()
 }
@@ -182,8 +318,7 @@ pub fn menu_item_checked(
     menu_row(ui, label, icon, shortcut, enabled, false, Some(checked))
 }
 
-/// A radio menu row: checked rows carry the check, unchecked rows keep no
-/// check column (matching the reference `opt` rows).
+/// A radio menu row. Every row of the menu reserves the leading check column.
 pub fn menu_item_radio(
     ui: &mut Ui,
     label: &str,
@@ -204,52 +339,29 @@ fn menu_row(
     checked: Option<bool>,
 ) -> Response {
     let theme = theme(ui.ctx());
-    let palette = theme.palette;
     let enabled = enabled && ui.is_enabled();
+    let (check_column, icon_column) = reserve_columns(ui, checked.is_some(), icon.is_some());
     let painter = ui.painter();
-    let label_color = if !enabled {
-        paint::dim(if danger {
-            palette.danger
-        } else {
-            palette.label_primary
-        })
-    } else if danger {
-        palette.danger
-    } else {
-        palette.label_primary
-    };
     let label_galley = painter.layout_no_wrap(
         label.to_owned(),
         theme.font_id(danmo_ui_core::TextRole::Body),
-        label_color,
+        Color32::PLACEHOLDER,
     );
     let shortcut_text = shortcut.map(|binding| binding.current_platform());
     let shortcut_galley = shortcut_text.as_ref().map(|text| {
         painter.layout_no_wrap(
             text.clone(),
             theme.medium_font(spec::UI_MICRO.size),
-            if enabled {
-                palette.label_tertiary
-            } else {
-                paint::dim(palette.label_tertiary)
-            },
+            Color32::PLACEHOLDER,
         )
     });
-    let icon_w = if icon.is_some() {
-        spec::control::ICON + GAP
-    } else {
-        0.0
-    };
+    let icon_w = if icon_column { COLUMN } else { 0.0 };
+    let check_w = if check_column { COLUMN } else { 0.0 };
     let shortcut_w = shortcut_galley
         .as_ref()
-        .map(|g| GAP + g.size().x)
+        .map(|g| GAP * 2.0 + g.size().x)
         .unwrap_or(0.0);
-    let check_w = if checked == Some(true) {
-        GAP + spec::control::ICON
-    } else {
-        0.0
-    };
-    let natural = PAD_L + icon_w + label_galley.size().x + shortcut_w + check_w + PAD_R;
+    let natural = PAD * 2.0 + icon_w + label_galley.size().x + shortcut_w + check_w;
     // Every row in one menu takes the width of the widest one, so the menu
     // shrink-wraps and the hover washes line up.
     let width_key = ui.make_persistent_id("danmo-menu-width");
@@ -263,102 +375,41 @@ fn menu_row(
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_H), sense);
+    let (rect, response) = allocate_row(ui, Vec2::new(width, ROW_H), sense);
+    let highlighted = response.hovered() || response.has_focus();
+    let ink = popup_row(ui, rect, &response, &theme, enabled, danger, highlighted);
     let painter = ui.painter();
-    let radius = CornerRadius::same(4);
 
-    let hover_t = if enabled {
-        motion::hover(
-            ui.ctx(),
-            response.id.with("hover"),
-            response.hovered(),
-            theme.motion.hover,
-        )
-    } else {
-        0.0
-    };
-    let press_t = if enabled {
-        motion::press(
-            ui.ctx(),
-            response.id.with("press"),
-            response.is_pointer_button_down_on(),
-            theme.motion.press,
-        )
-    } else {
-        0.0
-    };
-    if hover_t > 0.0 {
-        painter.rect_filled(
-            rect,
-            radius,
-            paint::fade(palette.row_active, hover_t * (1.0 - press_t)),
-        );
-    }
-    if press_t > 0.0 {
-        painter.rect_filled(
-            rect,
-            radius,
-            paint::fade(palette.surface_inset_hover, press_t),
-        );
-    }
-    if enabled && response.has_focus() {
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(2.0, palette.focus_ring),
-            StrokeKind::Inside,
-        );
-    }
-
-    let mut x = rect.left() + PAD_L;
-    let mut right = rect.right() - PAD_R;
+    let mut x = rect.left() + PAD;
     if checked == Some(true) {
-        right -= spec::control::ICON;
-        Icon::Check.paint(
-            painter,
-            egui::Rect::from_center_size(
-                egui::Pos2::new(right + spec::control::ICON / 2.0, rect.center().y),
-                Vec2::splat(spec::control::ICON),
-            ),
-            if enabled {
-                palette.label_primary
-            } else {
-                paint::dim(palette.label_primary)
-            },
-        );
-        right -= GAP;
+        popup_check(ui, rect, x, ink.label);
     }
-    if let Some(galley) = &shortcut_galley {
-        right -= galley.size().x;
-        painter.galley(
-            egui::Pos2::new(right, rect.center().y - galley.size().y / 2.0),
-            galley.clone(),
-            palette.label_tertiary,
-        );
-        right -= GAP;
-    }
-    let _ = right;
+    x += check_w;
     if let Some(icon) = icon {
         icon.paint(
             painter,
-            egui::Rect::from_center_size(
-                egui::Pos2::new(x + spec::control::ICON / 2.0, rect.center().y),
+            Rect::from_center_size(
+                egui::pos2(x + spec::control::ICON / 2.0, rect.center().y),
                 Vec2::splat(spec::control::ICON),
             ),
-            if danger {
-                label_color
-            } else if enabled {
-                palette.label_tertiary
-            } else {
-                paint::dim(palette.label_tertiary)
-            },
+            ink.muted,
         );
-        x += icon_w;
+    }
+    x += icon_w;
+    if let Some(galley) = shortcut_galley {
+        painter.galley(
+            egui::pos2(
+                rect.right() - PAD - galley.size().x,
+                rect.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            ink.muted,
+        );
     }
     painter.galley(
-        egui::Pos2::new(x, rect.center().y - label_galley.size().y / 2.0),
+        egui::pos2(x, rect.center().y - label_galley.size().y / 2.0),
         label_galley,
-        label_color,
+        ink.label,
     );
 
     let mut response = response;
@@ -381,7 +432,8 @@ fn menu_row(
 /// A group label inside a menu: 28 pt row, 11/530, faint (group title).
 pub fn menu_group_label(ui: &mut Ui, label: &str) {
     let theme = theme(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H), Sense::hover());
+    next_group(ui);
+    let (rect, _) = allocate_row(ui, Vec2::new(ui.available_width(), ROW_H), Sense::hover());
     let painter = ui.painter();
     let galley = painter.layout_no_wrap(
         label.to_owned(),
@@ -389,7 +441,7 @@ pub fn menu_group_label(ui: &mut Ui, label: &str) {
         theme.palette.label_tertiary,
     );
     painter.galley(
-        egui::Pos2::new(rect.left() + PAD_L, rect.center().y - galley.size().y / 2.0),
+        egui::Pos2::new(rect.left() + PAD, rect.center().y - galley.size().y / 2.0),
         galley,
         theme.palette.label_tertiary,
     );
@@ -402,10 +454,13 @@ pub fn menu_separator(ui: &mut Ui) {
         .data(|data| data.get_temp::<f32>(width_key))
         .unwrap_or(MENU_MIN_W)
         .max(MENU_MIN_W);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width + 4.0, 1.0), Sense::hover());
-    ui.painter()
-        .rect_filled(rect, CornerRadius::ZERO, theme.palette.border_subtle);
-    ui.add_space(2.0);
+    next_group(ui);
+    let (rect, _) = allocate_row(ui, Vec2::new(width, 9.0), Sense::hover());
+    ui.painter().hline(
+        rect.x_range().shrink(PAD),
+        rect.center().y,
+        egui::Stroke::new(1.0, theme.palette.separator),
+    );
 }
 
 /// Kept for callers that painted a custom row: a plain 28 pt line.
@@ -415,7 +470,7 @@ pub fn menu_hint(ui: &mut Ui, text: &str, color: Color32) -> Response {
     let font = theme(ui.ctx()).small_font();
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
     ui.painter().galley(
-        egui::Pos2::new(rect.left() + PAD_L, rect.center().y - galley.size().y / 2.0),
+        egui::Pos2::new(rect.left() + PAD, rect.center().y - galley.size().y / 2.0),
         galley,
         color,
     );

@@ -55,17 +55,12 @@ impl<'a> StatusChip<'a> {
         let theme = theme(ui.ctx());
         let palette = theme.palette;
         let (_, _, fg) = crate::feedback::tone_colors(&theme, self.tone);
-        let frame = egui::Frame::new()
-            .fill(palette.bg_elevated)
-            .stroke(Stroke::new(1.0, palette.border_subtle))
-            .corner_radius(CornerRadius::same(8))
-            .shadow(egui::epaint::Shadow {
-                offset: [0, 4],
-                blur: 8,
-                spread: 0,
-                color: palette.shadow_far,
-            })
-            .inner_margin(Margin::symmetric(10, 6));
+        let frame = paint::elevated_frame(
+            &theme,
+            danmo_ui_core::Elevation::Raised,
+            theme.radius.control,
+        )
+        .inner_margin(Margin::symmetric(10, 6));
         let inner = frame.show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -126,9 +121,17 @@ impl<'a> StatusChip<'a> {
             if hover_t > 0.0 {
                 ui.painter().rect_stroke(
                     response.rect,
-                    CornerRadius::same(8),
+                    CornerRadius::same(theme.radius.control),
                     Stroke::new(1.0, paint::fade(palette.border_strong, hover_t)),
                     egui::StrokeKind::Inside,
+                );
+            }
+            if crate::focus::ring_visible(ui, response.has_focus()) {
+                paint::focus_ring(
+                    ui.painter(),
+                    response.rect,
+                    CornerRadius::same(theme.radius.control),
+                    &theme,
                 );
             }
             response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, self.label));

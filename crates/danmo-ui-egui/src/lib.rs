@@ -6,6 +6,7 @@
 
 pub mod action_card;
 pub mod app_bar;
+pub mod appearance;
 pub mod avatar;
 pub mod button;
 pub mod chart;
@@ -27,7 +28,7 @@ pub mod list;
 pub mod menu;
 pub mod motion;
 pub mod number;
-pub(crate) mod paint;
+pub mod paint;
 pub mod radio;
 pub mod range_slider;
 pub mod ribbon;
@@ -46,7 +47,11 @@ pub mod virtual_list;
 use egui::Context;
 
 pub use action_card::ActionCard;
-pub use app_bar::{AppBar, APP_BAR_HEIGHT};
+pub use app_bar::{AppBar, ToolbarGroup, APP_BAR_HEIGHT};
+pub use appearance::{
+    follow_system_theme, follows_system_theme, set_inactive_window_style, system_theme_mode,
+    window_active,
+};
 pub use avatar::{Avatar, AvatarKind, AvatarSize};
 pub use button::{Button, ButtonVariant, ControlSize, IconButton};
 pub use chart::{BarChart, ChartPoint, LineChart, Sparkline, StackedBarChart, StackedPoint};
@@ -61,6 +66,7 @@ pub use feedback::{
     Badge, CountBadge, DiffChanges, Notice, Progress, ProgressCircle, Spinner, StatusDot,
     TextShimmer, Tone,
 };
+pub use focus::focus_ring_visible;
 pub use grid::{ColSpan, Row};
 pub use input::{Checkbox, Field, InlineInput, Select, Switch, TextArea, TextInput};
 pub use keycap::{Keycap, KeycapTone, Keycaps};
@@ -102,6 +108,11 @@ pub fn install(ctx: &Context) {
 
 /// Apply a theme to the whole context and remember it for widgets.
 pub fn apply_theme(ctx: &Context, theme: &Theme) {
+    appearance::stop_following(ctx);
+    install_theme(ctx, theme);
+}
+
+fn install_theme(ctx: &Context, theme: &Theme) {
     let egui_theme = if theme.mode.is_dark() {
         egui::Theme::Dark
     } else {

@@ -26,17 +26,18 @@ pub use danmo_ui_core::{
     TestId, TextRole, Theme, ThemeInfo, ThemeMode, ThemeSwatch, DEFAULT_THEME, DEFAULT_THEME_ID,
 };
 pub use danmo_ui_egui::{
-    apply_theme, context_menu, field_row, install, menu_button, menu_group_label, menu_item,
-    menu_item_checked, menu_item_danger, menu_item_radio, menu_separator, pulse_dot, theme,
-    virtual_list, ActionCard, AppBar, Avatar, AvatarKind, AvatarSize, Badge, BarChart, Button,
+    apply_theme, context_menu, field_row, follow_system_theme, follows_system_theme, install,
+    menu_button, menu_group_label, menu_item, menu_item_checked, menu_item_danger, menu_item_radio,
+    menu_separator, pulse_dot, set_inactive_window_style, system_theme_mode, theme, virtual_list,
+    window_active, ActionCard, AppBar, Avatar, AvatarKind, AvatarSize, Badge, BarChart, Button,
     ButtonVariant, Card, ChartPoint, Checkbox, CheckboxGroup, ColSpan, Collapse, ColorPicker,
     ControlSize, CountBadge, DateTimeField, DateTimeKind, Dialog, DialogSize, Divider, Drawer,
     DrawerSide, EmptyState, Field, IconButton, InlineInput, InputNumber, LineChart, ListRow,
     MenuButton, Notice, PillTabs, PillTabsSize, Progress, RadioGroup, RangeSlider, RangeValue, Row,
     SectionTabs, Segmented, Select, Skeleton, Slider, Sparkline, Spinner, SplitPane, Stack,
     StackDirection, StackedBarChart, StackedPoint, StatusChip, StatusDot, Switch, TabItem, Table,
-    TableColumn, Tabs, TextArea, TextInput, ThemeExt, ToastHost, Tone, Tooltip, TreeItem,
-    TreeState, WorkspacePane,
+    TableColumn, Tabs, TextArea, TextInput, ThemeExt, ToastHost, Tone, ToolbarGroup, Tooltip,
+    TreeItem, TreeState, WorkspacePane,
 };
 
 /// Charts backed by `egui_plot`, themed with Danmo tokens.
@@ -60,8 +61,8 @@ pub mod prelude {
         RangeSlider, RangeValue, Row, SectionTabs, Segmented, Select, SheetView, Skeleton, Slider,
         SlidesView, Sparkline, SplitPane, Stack, StackDirection, StackedBarChart, StackedPoint,
         StatusChip, Switch, TabItem, Table, TableColumn, Tabs, TextArea, TextInput, TextRole,
-        Theme, ThemeExt, ThemeInfo, ThemeMode, ThemeSwatch, ToastHost, Tone, Tooltip, TreeItem,
-        TreeState, WordView, WorkspacePane,
+        Theme, ThemeExt, ThemeInfo, ThemeMode, ThemeSwatch, ToastHost, Tone, ToolbarGroup, Tooltip,
+        TreeItem, TreeState, WordView, WorkspacePane,
     };
 }
 

@@ -3916,7 +3916,7 @@ impl SheetView {
                         let (fill, stroke) = if selected {
                             (theme.palette.accent_tint, theme.palette.border_hairline)
                         } else if search_hit {
-                            (theme.palette.warning_surface, theme.palette.border_hairline)
+                            (theme.palette.find_wash(), theme.palette.border_hairline)
                         } else if let Some(custom) = cell_style.fill {
                             (custom, theme.palette.border_hairline)
                         } else if row % 2 == 1 {
