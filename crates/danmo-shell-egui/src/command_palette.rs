@@ -58,24 +58,41 @@ impl<'a> CommandPalette<'a> {
         let fade_id = Id::unique("danmo-command-palette-fade");
         let previous_focus_key = fade_id.with("previous-focus");
         let was_open_key = fade_id.with("was-open");
+        let search_id_key = fade_id.with("search-id");
+        let restore_key = fade_id.with("restore-focus");
         let was_open = ctx
             .data(|data| data.get_temp::<bool>(was_open_key))
             .unwrap_or(false);
         let theme = theme(ctx);
         // Keep rendering while the close transition settles. Focus returns only
-        // after the modal has actually left the screen.
+        // after the modal has actually left the screen, and only if the command
+        // did not already move focus somewhere else.
         let fade = motion::ease_bool(ctx, fade_id, self.state.open, theme.motion.overlay);
         if !self.state.open && fade <= 0.0 {
             if was_open {
                 let previous = ctx
                     .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
                     .flatten();
-                if let Some(previous) = previous {
-                    ctx.memory_mut(|memory| memory.request_focus(previous));
+                let restore = ctx
+                    .data(|data| data.get_temp::<bool>(restore_key))
+                    .unwrap_or(true);
+                let search_id = ctx.data(|data| data.get_temp::<Id>(search_id_key));
+                let current = ctx.memory(|memory| memory.focused());
+                let palette_still_holds_focus = match (current, search_id) {
+                    (None, _) => true,
+                    (Some(current), Some(search_id)) => current == search_id,
+                    (Some(current), None) => previous == Some(current),
+                };
+                if restore && palette_still_holds_focus {
+                    if let Some(previous) = previous {
+                        ctx.memory_mut(|memory| memory.request_focus(previous));
+                    }
                 }
                 ctx.data_mut(|data| {
                     data.insert_temp(was_open_key, false);
                     data.insert_temp(previous_focus_key, None::<Id>);
+                    data.remove::<Id>(search_id_key);
+                    data.remove::<bool>(restore_key);
                 });
             }
             return None;
@@ -139,6 +156,8 @@ impl<'a> CommandPalette<'a> {
         }
         if close {
             self.state.open = false;
+            // Escape restores the opener. A chosen command keeps whatever focus it sets.
+            ctx.data_mut(|data| data.insert_temp(restore_key, chosen.is_none()));
         }
 
         let frame = paint::elevated_frame(&theme, Elevation::Modal, theme.radius.dialog)
@@ -155,7 +174,8 @@ impl<'a> CommandPalette<'a> {
         modal.area = egui::Modal::default_area(Id::unique("danmo-command-palette-area"))
             .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 110.0));
 
-        let modal = modal.show(ctx, |ui| {
+        let palette_open = self.state.open;
+        let mut paint_palette = |ui: &mut Ui| {
             paint::show_elevated(ui, frame, &theme, Elevation::Modal, fade, |ui| {
                 ui.set_opacity(fade);
                 if !self.state.open {
@@ -163,6 +183,7 @@ impl<'a> CommandPalette<'a> {
                 }
                 ui.set_width(560.0_f32.min(ctx.content_rect().width() - 48.0).max(240.0));
                 let search_id = ui.make_persistent_id("danmo-command-palette-search");
+                ctx.data_mut(|data| data.insert_temp(search_id_key, search_id));
                 let just_opened = self.state.just_opened;
                 let search_frame = egui::Frame::new()
                     .fill(theme.palette.control_fill)
@@ -211,7 +232,10 @@ impl<'a> CommandPalette<'a> {
                             Vec2::new(ui.available_width(), 34.0),
                             egui::Sense::click(),
                         );
-                        if response.hovered() {
+                        // A resting pointer must not override keyboard selection.
+                        let pointer_moved =
+                            ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
+                        if self.state.open && response.hovered() && pointer_moved {
                             self.state.selected = index;
                         }
                         let selected = index == self.state.selected;
@@ -288,6 +312,7 @@ impl<'a> CommandPalette<'a> {
                         if response.clicked() {
                             chosen = Some(command.id.clone());
                             self.state.open = false;
+                            ctx.data_mut(|data| data.insert_temp(restore_key, false));
                         }
                         response.widget_info(|| {
                             egui::WidgetInfo::selected(
@@ -311,10 +336,25 @@ impl<'a> CommandPalette<'a> {
                     ));
                 });
             });
-        });
+        };
 
-        if self.state.open && modal.backdrop_response.clicked() {
-            self.state.open = false;
+        if palette_open {
+            let modal = modal.show(ctx, |ui| paint_palette(ui));
+            if self.state.open && modal.backdrop_response.clicked() {
+                self.state.open = false;
+                ctx.data_mut(|data| data.insert_temp(restore_key, true));
+            }
+        } else {
+            // Release the modal lock while the palette fades out so a chosen
+            // command can move focus before the exit finishes.
+            if let Some(search_id) = ctx.data(|data| data.get_temp::<Id>(search_id_key)) {
+                ctx.memory_mut(|memory| memory.surrender_focus(search_id));
+            }
+            egui::Area::new(Id::unique("danmo-command-palette-exit"))
+                .order(egui::Order::Foreground)
+                .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 110.0))
+                .interactable(false)
+                .show(ctx, |ui| paint_palette(ui));
         }
         chosen
     }
