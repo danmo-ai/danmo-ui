@@ -1324,11 +1324,15 @@ impl PdfView {
                         let base = page_hit_base(&self.page_hits, index);
                         if let Some(matches) = self.page_matches.get(index) {
                             for (local_index, range) in matches.iter().enumerate() {
-                                let fill = if base + local_index == self.hit_index {
-                                    theme.palette.accent_tint_strong
-                                } else {
-                                    theme.palette.warning_surface
-                                };
+                                // Painted over the page raster, so keep it translucent.
+                                let fill = danmo_ui_core::with_alpha(
+                                    theme.palette.find_highlight,
+                                    if base + local_index == self.hit_index {
+                                        150
+                                    } else {
+                                        80
+                                    },
+                                );
                                 paint_glyph_range(
                                     ui,
                                     page_rect,
@@ -1358,7 +1362,7 @@ impl PdfView {
                     let label = ui.painter().layout_no_wrap(
                         format!("{}", index + 1),
                         theme.font_id(TextRole::Caption),
-                        theme.palette.label_quaternary,
+                        theme.palette.label_tertiary,
                     );
                     ui.painter().galley(
                         egui::Pos2::new(
@@ -1366,7 +1370,7 @@ impl PdfView {
                             page_rect.bottom() - label.size().y,
                         ),
                         label,
-                        theme.palette.label_quaternary,
+                        theme.palette.label_tertiary,
                     );
                 }
                 let mut scrolled_to = None;

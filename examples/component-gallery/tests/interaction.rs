@@ -242,3 +242,19 @@ fn responsive_grid_and_pref_pane_render() {
     harness.run_steps(3);
     assert!(harness.query_all_by_label("偏好表单").next().is_some());
 }
+
+#[test]
+fn gallery_dialogs_open_and_close() {
+    let (mut harness, _app) = harness();
+    harness.run_steps(3);
+    harness.get_by_label("浮层").click();
+    harness.run_steps(3);
+    harness.get_by_label("删除会话").click();
+    harness.run_steps(20);
+    harness.get_by_label("取消").click();
+    harness.run_steps(30);
+    assert!(harness.query_by_label("取消").is_none());
+    harness.get_by_label("重命名会话").click();
+    harness.run_steps(20);
+    assert!(harness.query_by_label("完成").is_some());
+}

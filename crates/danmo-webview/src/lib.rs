@@ -874,7 +874,7 @@ impl WebViewPanel {
         let mut zoom_request: Option<f64> = None;
 
         egui::Frame::new()
-            .fill(theme.palette.bg_base)
+            .fill(theme.palette.bg_elevated)
             .inner_margin(egui::Margin::symmetric(8, 5))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {

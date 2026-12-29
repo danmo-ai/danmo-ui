@@ -647,13 +647,7 @@ fn paint_surface(
         fill = mix(fill, wash, selected_t);
     }
     if !enabled {
-        if fill.a() > 0 {
-            painter.rect_filled(
-                rect,
-                radius,
-                paint::disabled_on(fill, Color32::TRANSPARENT, p.bg_page),
-            );
-        }
+        painter.rect_filled(rect, radius, paint::dim(fill));
         return;
     }
     let primary = look.variant == ButtonVariant::Primary;

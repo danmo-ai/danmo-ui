@@ -425,19 +425,16 @@ impl Workbench {
             )
             .show(root, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(rect, CornerRadius::same(8), palette.accent);
-                    Icon::FileText.paint_with(
-                        ui.painter(),
-                        rect.shrink(5.0),
-                        Stroke::new(1.6, palette.label_on_accent),
-                    );
-                    ui.add_space(10.0);
+                    if IconButton::new(Icon::Sidebar, "切换文件栏")
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.toggle_files(can_dock_files);
+                    }
+                    ui.add_space(4.0);
                     ui.label(
                         RichText::new("Danmo Workbench")
-                            .size(14.0)
-                            .strong()
+                            .font(theme.heading_font(danmo_ui::core::spec::HEADING_SMALL.size))
                             .color(palette.label_primary),
                     );
                     ui.label(
@@ -456,6 +453,7 @@ impl Workbench {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if Button::new("命令")
                             .icon(Icon::Command)
+                            .capsule(true)
                             .shortcut(Keybinding::key(Key::K).command())
                             .show(ui)
                             .clicked()
@@ -470,7 +468,15 @@ impl Workbench {
                             .show(ui, |ui| {
                                 ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                                     for info in all_themes() {
-                                        if menu_item(ui, info.name, None, None, true).clicked() {
+                                        if danmo_ui::menu_item_radio(
+                                            ui,
+                                            info.name,
+                                            None,
+                                            info.id == self.theme_id,
+                                            true,
+                                        )
+                                        .clicked()
+                                        {
                                             self.set_theme(ctx, info.id);
                                         }
                                     }
@@ -483,14 +489,6 @@ impl Workbench {
                             .clicked()
                         {
                             self.toggle_inspector(can_dock_inspector);
-                        }
-                        ui.add_space(4.0);
-                        if IconButton::new(Icon::Sidebar, "切换文件栏")
-                            .selected(dock_files || self.files_drawer)
-                            .show(ui)
-                            .clicked()
-                        {
-                            self.toggle_files(can_dock_files);
                         }
                     });
                 });
@@ -588,7 +586,7 @@ impl Workbench {
                             }
                         } else if searchable {
                             let response = TextInput::new(&mut self.search)
-                                .icon(Icon::Search)
+                                .search(true)
                                 .placeholder("搜索文档…")
                                 .accessible_name("搜索文档")
                                 .id_salt("wb-search")
@@ -938,6 +936,7 @@ impl Workbench {
             };
             if ListRow::new(title)
                 .icon(icon)
+                .sidebar(true)
                 .trailing(kind)
                 .selected(index == self.active)
                 .show(ui)
@@ -1059,7 +1058,7 @@ impl Workbench {
                         ui.label(
                             RichText::new("策略不允许写回")
                                 .size(11.0)
-                                .color(theme(ui.ctx()).palette.label_quaternary),
+                                .color(theme(ui.ctx()).palette.label_tertiary),
                         );
                     }
                     if Button::new("另存副本")
@@ -1086,7 +1085,7 @@ impl Workbench {
                         ui.label(
                             RichText::new("目录已隐藏")
                                 .size(12.0)
-                                .color(theme(ui.ctx()).palette.label_quaternary),
+                                .color(theme(ui.ctx()).palette.label_tertiary),
                         );
                     }
                 });

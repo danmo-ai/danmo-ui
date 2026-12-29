@@ -2631,7 +2631,7 @@ impl SlidesView {
                             ui.label(
                                 RichText::new("本页没有批注")
                                     .font(theme.small_font())
-                                    .color(theme.palette.label_quaternary),
+                                    .color(theme.palette.label_tertiary),
                             );
                         }
                         for comment in &comments {

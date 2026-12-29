@@ -5,17 +5,27 @@
 //! bundle stays small and avoids PDF / Office / tree-sitter dependencies.
 
 use danmo_ui_core::{
-    all_themes, motion, theme_info, Icon, Keybinding, Theme, ThemeMode, DEFAULT_THEME_ID,
+    all_themes, motion, theme_info, Icon, Keybinding, TextRole, Theme, ThemeMode, DEFAULT_THEME_ID,
 };
 use danmo_ui_egui::{
     apply_theme, fonts, theme, virtual_list, ActionCard, AppBar, Badge, Button, ButtonVariant,
     Card, CheckboxGroup, ColSpan, Collapse, ColorPicker, ControlSize, CountBadge, DateTimeField,
     Drawer, IconButton, InputNumber, ListRow, Notice, PillTabs, Progress, RadioGroup, RangeSlider,
-    RangeValue, Row, SectionTabs, Select, Skeleton, Slider, Stack, StackedBarChart, StackedPoint,
-    StatusChip, Switch, TabItem, Table, TableColumn, Tabs, TextInput, ToastHost, Tone, Tooltip,
-    TreeItem, TreeState,
+    RangeValue, Row, SectionTabs, Skeleton, Slider, Stack, StackedBarChart, StackedPoint,
+    StatusChip, Switch, TabItem, Table, TableColumn, Tabs, TextInput, ToastHost, Tone,
+    ToolbarGroup, Tooltip, TreeItem, TreeState,
 };
 use egui::{Align, Color32, Context, Layout, Margin, RichText, ScrollArea, Sense, Vec2};
+
+const NAV_ICONS: [Icon; 7] = [
+    Icon::Sparkles,
+    Icon::Palette,
+    Icon::Command,
+    Icon::Keyboard,
+    Icon::Alert,
+    Icon::List,
+    Icon::Sidebar,
+];
 
 const WEB_FONT: &[u8] = include_bytes!("../assets/DanmoSansSC.ttf");
 const WEB_FONT_SEMIBOLD: &[u8] = include_bytes!("../assets/DanmoSansSC-SemiBold.ttf");
@@ -207,7 +217,7 @@ impl WebDemo {
             section_tab: 0,
             table_selected: None,
             range: RangeValue::new(20.0, 80.0),
-            accent: Color32::from_rgb(0x0a, 0x84, 0xff),
+            accent: Color32::from_rgb(0x00, 0x91, 0xff),
             date_value: "2026-12-08 09:30".to_owned(),
             virtual_tree: TreeState::new(),
             virtual_selected: None,
@@ -286,7 +296,7 @@ impl WebDemo {
             "Native 设计系统的浏览器演示：同一套 Token 与组件，也可以编译为 WebAssembly。",
         );
         let theme = theme(ui.ctx());
-        Card::new().fill(theme.palette.bg_base).padding(24.0).show(ui, |ui| {
+        Card::new().padding(24.0).show(ui, |ui| {
             ui.horizontal(|ui| {
                 Badge::new("WebAssembly").show(ui);
                 Badge::new("egui 0.38").show(ui);
@@ -494,6 +504,7 @@ impl WebDemo {
                 Button::new("Small").size(ControlSize::Small).show(ui);
                 Button::new("Medium").show(ui);
                 Button::new("Large").size(ControlSize::Large).show(ui);
+                Button::primary("Capsule").capsule(true).show(ui);
                 Button::primary("加载中").loading(true).show(ui);
                 Button::new("禁用").enabled(false).show(ui);
                 Button::new("快捷键")
@@ -581,7 +592,7 @@ impl WebDemo {
                 ColorPicker::new("web-accent", &mut self.accent)
                     .label("强调色")
                     .swatches(&[
-                        Color32::from_rgb(0x0a, 0x84, 0xff),
+                        Color32::from_rgb(0x00, 0x91, 0xff),
                         Color32::from_rgb(0xa9, 0x6b, 0xff),
                         Color32::from_rgb(0x32, 0xd7, 0x4b),
                         Color32::from_rgb(0xff, 0x9f, 0x0a),
@@ -666,6 +677,7 @@ impl WebDemo {
                         &points,
                         &[("输入", Tone::Accent), ("输出", Tone::Neutral)],
                     )
+                    .categorical(true)
                     .height(130.0)
                     .show(ui);
                 });
@@ -848,16 +860,17 @@ impl WebDemo {
         AppBar::new("Danmo Work")
             .subtitle("项目 / 重构方案")
             .leading(|ui| {
-                IconButton::new(Icon::ChevronLeft, "返回")
-                    .size(ControlSize::Small)
-                    .show(ui);
+                IconButton::new(Icon::ChevronLeft, "返回").show(ui);
             })
             .actions(|ui| {
-                IconButton::new(Icon::Search, "搜索").show(ui);
                 Button::primary("运行")
                     .icon(Icon::Play)
-                    .size(ControlSize::Small)
+                    .capsule(true)
                     .show(ui);
+                ToolbarGroup::new("视图").show(ui, |ui| {
+                    IconButton::new(Icon::PanelRight, "面板").show(ui);
+                    IconButton::new(Icon::Search, "搜索").show(ui);
+                });
             })
             .show(ui);
         ui.add_space(18.0);
@@ -909,11 +922,16 @@ impl WebDemo {
             .width(300.0)
             .show(ctx, |ui| {
                 ListRow::new("概览")
+                    .sidebar(true)
                     .icon(Icon::Sparkles)
                     .selected(true)
                     .show(ui);
-                ListRow::new("会话").icon(Icon::FileText).show(ui);
+                ListRow::new("会话")
+                    .sidebar(true)
+                    .icon(Icon::FileText)
+                    .show(ui);
                 ListRow::new("轨迹")
+                    .sidebar(true)
                     .icon(Icon::GitBranch)
                     .trailing("3")
                     .show(ui);
@@ -961,98 +979,51 @@ impl eframe::App for WebDemo {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         let theme = Theme::named(self.theme_id, self.mode);
-        let spacing = theme.spacing;
-
+        let can_dock = ctx.content_rect().width() >= 200.0 + danmo_ui_core::spec::layout::COMPACT;
+        let (mut toggle_nav, mut toggle_mode) = (false, false);
+        let (icon, label) = if self.mode.is_dark() {
+            (Icon::Sun, "切换到浅色")
+        } else {
+            (Icon::Moon, "切换到深色")
+        };
         egui::Panel::top("web-top")
-            .exact_size(52.0)
-            .frame(
-                egui::Frame::new()
-                    .fill(theme.palette.bg_elevated)
-                    .inner_margin(Margin::symmetric(14, 0)),
-            )
+            .exact_size(danmo_ui_egui::APP_BAR_HEIGHT)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(theme.palette.bg_elevated))
             .show(root, |ui| {
-                ui.horizontal_centered(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                    ui.painter().rect_filled(
-                        rect,
-                        egui::CornerRadius::same(8),
-                        theme.palette.accent,
-                    );
-                    Icon::Sparkles.paint_with(
-                        ui.painter(),
-                        rect.shrink(5.0),
-                        egui::Stroke::new(1.6, theme.palette.label_on_accent),
-                    );
-                    ui.add_space(10.0);
-                    ui.label(
-                        RichText::new("Danmo UI")
-                            .size(14.0)
-                            .strong()
-                            .color(theme.palette.label_primary),
-                    );
-                    ui.label(
-                        RichText::new("/")
-                            .size(13.0)
-                            .color(theme.palette.label_quaternary),
-                    );
-                    ui.label(
-                        RichText::new("Web 演示")
-                            .size(13.0)
-                            .color(theme.palette.label_tertiary),
-                    );
-                    ui.add_space(8.0);
-                    Badge::new("wasm32").bordered(false).show(ui);
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let mut current = self.theme_id;
-                        let options: Vec<(&'static str, &'static str)> = all_themes()
-                            .iter()
-                            .map(|info| (info.id, info.name))
-                            .collect();
-                        if Select::new("web-theme", &mut current, &options)
-                            .width(150.0)
+                AppBar::new("Web 演示")
+                    .subtitle("wasm32")
+                    .leading(|ui| {
+                        toggle_nav = IconButton::new(Icon::Sidebar, "切换导航")
                             .show(ui)
-                            .changed()
-                        {
-                            self.set_theme(&ctx, current);
-                        }
-                        let (icon, label) = if self.mode.is_dark() {
-                            (Icon::Sun, "切换到浅色")
-                        } else {
-                            (Icon::Moon, "切换到深色")
-                        };
-                        if IconButton::new(icon, label).show(ui).clicked() {
-                            self.set_mode(&ctx, self.mode.toggled());
-                        }
-                        if IconButton::new(Icon::Code, "查看源码").show(ui).clicked() {
-                            ctx.open_url(egui::OpenUrl::new_tab(
-                                "https://github.com/danmo-ai/danmo-ui",
-                            ));
-                        }
-                        if IconButton::new(Icon::Sidebar, "切换导航")
-                            .selected(self.nav_open || self.nav_drawer)
-                            .show(ui)
-                            .clicked()
-                        {
-                            let docked = ctx.content_rect().width()
-                                >= 200.0 + danmo_ui_core::spec::layout::COMPACT;
-                            if docked {
-                                self.nav_open = !self.nav_open;
-                                self.nav_drawer = false;
-                            } else if self.nav_drawer {
-                                self.nav_drawer = false;
-                                self.nav_open = false;
-                            } else {
-                                self.nav_drawer = true;
-                                self.nav_open = true;
+                            .clicked();
+                    })
+                    .actions(|ui| {
+                        ToolbarGroup::new("Danmo UI").show(ui, |ui| {
+                            toggle_mode = IconButton::new(icon, label).show(ui).clicked();
+                            if IconButton::new(Icon::Code, "查看源码").show(ui).clicked() {
+                                ctx.open_url(egui::OpenUrl::new_tab(
+                                    "https://github.com/danmo-ai/danmo-ui",
+                                ));
                             }
-                        }
-                    });
-                });
+                        });
+                    })
+                    .show(ui);
             });
+        if toggle_mode {
+            self.set_mode(&ctx, self.mode.toggled());
+        }
+        if toggle_nav {
+            if can_dock {
+                self.nav_open = !self.nav_open;
+                self.nav_drawer = false;
+            } else {
+                self.nav_drawer = !self.nav_drawer;
+                self.nav_open = self.nav_drawer;
+            }
+        }
 
-        let dock_nav = self.nav_open
-            && ctx.content_rect().width() >= 200.0 + danmo_ui_core::spec::layout::COMPACT;
+        let dock_nav = self.nav_open && can_dock;
         if dock_nav {
             egui::Panel::left("web-nav")
                 .exact_size(200.0)
@@ -1063,24 +1034,19 @@ impl eframe::App for WebDemo {
                         .inner_margin(Margin::symmetric(10, 14)),
                 )
                 .show(root, |ui| {
-                    ui.label(
-                        RichText::new("组件")
-                            .size(12.0)
-                            .color(theme.palette.label_tertiary),
-                    );
-                    ui.add_space(8.0);
-                    let icons = [
-                        Icon::Sparkles,
-                        Icon::Palette,
-                        Icon::Command,
-                        Icon::Keyboard,
-                        Icon::Alert,
-                        Icon::List,
-                        Icon::Sidebar,
-                    ];
-                    for (index, ((_, label), icon)) in SECTIONS.iter().zip(icons).enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("组件")
+                                .font(theme.font_id(TextRole::Caption))
+                                .color(theme.palette.label_tertiary),
+                        );
+                    });
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (index, ((_, label), icon)) in SECTIONS.iter().zip(NAV_ICONS).enumerate() {
                         if ListRow::new(label)
                             .icon(icon)
+                            .sidebar(true)
                             .selected(self.section == index)
                             .show(ui)
                             .clicked()
@@ -1093,12 +1059,12 @@ impl eframe::App for WebDemo {
                         ui.label(
                             RichText::new("WebAssembly · glow")
                                 .size(11.0)
-                                .color(theme.palette.label_quaternary),
+                                .color(theme.palette.label_tertiary),
                         );
                         ui.label(
                             RichText::new("桌面仍为原生 eframe + wgpu")
                                 .size(11.0)
-                                .color(theme.palette.label_quaternary),
+                                .color(theme.palette.label_tertiary),
                         );
                     });
                 });
@@ -1127,8 +1093,11 @@ impl eframe::App for WebDemo {
             Drawer::left("web-nav-drawer", &mut open)
                 .title("组件")
                 .show(&ctx, |ui| {
-                    for (index, (_, label)) in SECTIONS.iter().enumerate() {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (index, ((_, label), icon)) in SECTIONS.iter().zip(NAV_ICONS).enumerate() {
                         if ListRow::new(label)
+                            .icon(icon)
+                            .sidebar(true)
                             .selected(self.section == index)
                             .show(ui)
                             .clicked()
@@ -1145,7 +1114,6 @@ impl eframe::App for WebDemo {
 
         self.show_drawers(&ctx);
         self.show_toast(&ctx);
-        let _ = spacing;
     }
 }
 

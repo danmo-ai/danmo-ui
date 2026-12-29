@@ -1323,7 +1323,7 @@ impl RenderState {
                     ui.label(rich_text(
                         &theme,
                         TextRole::Caption,
-                        theme.palette.label_quaternary,
+                        theme.palette.label_tertiary,
                         kind,
                     ));
                 } else {
@@ -1655,7 +1655,7 @@ impl RenderState {
                             ui.label(rich_text(
                                 &theme,
                                 TextRole::Caption,
-                                theme.palette.label_quaternary,
+                                theme.palette.label_tertiary,
                                 message,
                             ));
                             if can_retry {
@@ -1802,12 +1802,7 @@ impl RenderState {
                     contains_current = true;
                 }
                 let mut highlight = format.clone();
-                highlight.background = if is_current {
-                    theme.palette.accent_tint_strong
-                } else {
-                    theme.palette.warning_surface
-                };
-                highlight.color = theme.palette.label_primary;
+                (highlight.background, highlight.color) = theme.palette.find_colors(is_current);
                 job.append(&span.text[start..end], 0.0, highlight);
                 cursor = end;
             }

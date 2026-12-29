@@ -334,6 +334,21 @@ impl Palette {
         }
     }
 
+    /// Translucent wash for find matches other than the current one.
+    pub fn find_wash(&self) -> Color32 {
+        let dark = relative_luminance(self.bg_page) < 0.5;
+        wash(self.find_highlight, if dark { 56 } else { 90 })
+    }
+
+    /// `(background, ink)` behind a find match in themed text.
+    pub fn find_colors(&self, current: bool) -> (Color32, Color32) {
+        if current {
+            (self.find_highlight, self.ink_on(self.find_highlight))
+        } else {
+            (self.find_wash(), self.label_primary)
+        }
+    }
+
     /// Colour for chart series `index`, cycling through the series.
     pub fn series(&self, index: usize) -> Color32 {
         self.chart_series[index % self.chart_series.len()]
@@ -458,6 +473,14 @@ mod tests {
             }
             assert_contrast("on accent", p.label_on_accent, p.accent_fill, 4.5);
             assert_contrast("find", p.ink_on(p.find_highlight), p.find_highlight, 4.5);
+            for surface in [p.bg_page, p.code_bg] {
+                assert_contrast(
+                    "find wash",
+                    p.label_primary,
+                    over(p.find_wash(), surface),
+                    4.5,
+                );
+            }
             for (fill, _) in p.avatars {
                 assert_contrast("avatar", p.avatar_fg, fill, 4.5);
             }

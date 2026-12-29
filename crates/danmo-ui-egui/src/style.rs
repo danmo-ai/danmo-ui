@@ -62,6 +62,11 @@ pub fn make_style(theme: &Theme) -> Style {
 
     let visuals = &mut style.visuals;
     visuals.dark_mode = theme.mode.is_dark();
+    if theme.mode.is_dark() {
+        // Gentler than egui's default boost, which thickens dense CJK glyphs.
+        visuals.text_options.color_transfer_function =
+            egui::epaint::FontColorTransferFunction::Gamma(0.7);
+    }
     visuals.override_text_color = Some(p.label_primary);
     visuals.weak_text_color = Some(p.label_placeholder);
     visuals.widgets.noninteractive = noninteractive;

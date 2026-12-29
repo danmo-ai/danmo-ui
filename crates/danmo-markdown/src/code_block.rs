@@ -87,12 +87,7 @@ pub(crate) fn job(
                 if is_current {
                     contains_current = true;
                 }
-                format.background = if is_current {
-                    theme.palette.accent_tint_strong
-                } else {
-                    theme.palette.warning_surface
-                };
-                format.color = theme.palette.label_primary;
+                (format.background, format.color) = theme.palette.find_colors(is_current);
             } else {
                 format.color = token_color;
             }
@@ -162,11 +157,11 @@ mod tests {
         assert!(job
             .sections
             .iter()
-            .any(|section| section.format.background == theme.palette.accent_tint_strong));
+            .any(|section| section.format.background == theme.palette.find_highlight));
         assert!(job
             .sections
             .iter()
-            .any(|section| section.format.background == theme.palette.warning_surface));
+            .any(|section| section.format.background == theme.palette.find_wash()));
         let rebuilt: String = job
             .sections
             .iter()

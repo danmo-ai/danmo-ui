@@ -19,11 +19,12 @@ from fontTools.ttLib import TTFont
 root = Path(".")
 chars = set()
 for path in list((root / "examples/web-demo/src").glob("*.rs")) + list(
-    (root / "crates/danmo-ui-egui/src").glob("*.rs")
-) + list((root / "crates/danmo-ui-core/src").glob("*.rs")):
+    (root / "crates/danmo-ui-egui/src").rglob("*.rs")
+) + list((root / "crates/danmo-ui-core/src").rglob("*.rs")):
     chars.update(path.read_text(errors="ignore"))
 chars.update(chr(c) for c in range(0x20, 0x7F))
 chars.update("•·—…↑↓←→⇧⌘×✓")
+chars.update(map(chr, TTFont(root / "examples/web-demo/assets/DanmoSansSC.ttf").getBestCmap()))
 text = "".join(sorted(c for c in chars if c not in "\n\r\t"))
 
 def fetch(weight):
