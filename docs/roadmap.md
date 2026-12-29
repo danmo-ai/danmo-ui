@@ -4,6 +4,7 @@
 
 ## 已完成（当前分支）
 
+- macOS 27 风格主题与组件：不透明表面阶梯、同心圆角、统一 elevation、窗口失焦样式、工具栏分组、侧栏行与分组表单，见 `docs/design-research.md`
 - Phase 0 基础：workspace、CI、示例宿主、设计令牌、组件测试
 - 设计规范：`docs/design-system.md` 以 Rust 参考实现为唯一基准；统一 Inter 440/530/600、28pt 控件、surface / ring / elevation 与焦点规则；中英文 README 同步
 - 通用组件按规范重写：Button / Select / Field / TextInput / TextArea / Checkbox / Radio / Switch / Menu / Dialog / Toast / Tooltip / Tabs / Badge / Keycap / Avatar
@@ -164,6 +165,7 @@
 2. **IME 矩阵**：Windows / macOS / Linux 中文输入法、候选框位置、滚动跟随。
 3. **Office 引擎能力跟进**：当前层已覆盖段落 / 字体 / 列表 / 表格 / 页面 / 页眉页脚 / 脚注尾注 / 批注修订以及 Sheet / Slides 主要编辑路径；行列隐藏与移动、筛选执行、图表创建、复杂形状旋转等需等待 BetterOffice 开放对应 API 后再接入。
 4. **WebView 真机回归**：Windows WebView2 与 Linux WebKitGTK 实机验证与窗口集成细节。
+5. **高对比度外观**：在现有令牌上增加高对比度和显示边框选项。
 
 ## 明确不在本仓库
 

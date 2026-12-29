@@ -258,3 +258,16 @@ fn gallery_dialogs_open_and_close() {
     harness.run_steps(20);
     assert!(harness.query_by_label("完成").is_some());
 }
+
+#[test]
+fn narrow_drawer_closes_after_picking_a_section() {
+    let (mut harness, app) = harness();
+    harness.set_size(egui::vec2(640.0, 860.0));
+    harness.run_steps(3);
+    harness.get_by_label("切换导航").click();
+    harness.run_steps(30);
+    harness.get_by_label("按钮").click();
+    harness.run_steps(30);
+    assert_eq!(section(&app), 2);
+    assert!(harness.query_by_label("关闭抽屉").is_none());
+}

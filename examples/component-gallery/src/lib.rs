@@ -317,31 +317,36 @@ impl Gallery {
 
         if !dock_nav {
             let mut open = self.nav_drawer;
+            let mut picked = false;
             Drawer::left("gallery-nav-drawer", &mut open)
                 .title("组件")
                 .show(ctx, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     if nav_rows(ui, &mut self.section) {
-                        self.nav_drawer = false;
+                        picked = true;
                     }
                 });
-            self.nav_drawer = open;
+            self.nav_drawer = open && !picked;
         } else {
             self.nav_drawer = false;
         }
 
         self.show_drawers(ctx);
         let mut renamed = false;
-        danmo_ui::Dialog::new("gallery-rename", "重命名会话").show(ctx, &mut self.dialog_open, |ui| {
-            TextInput::new(&mut self.dialog_name)
-                .label("会话名称")
-                .placeholder("输入新名称")
-                .show(ui);
-            ui.add_space(16.0);
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                renamed = Button::primary("完成").show(ui).clicked();
-            });
-        });
+        danmo_ui::Dialog::new("gallery-rename", "重命名会话").show(
+            ctx,
+            &mut self.dialog_open,
+            |ui| {
+                TextInput::new(&mut self.dialog_name)
+                    .label("会话名称")
+                    .placeholder("输入新名称")
+                    .show(ui);
+                ui.add_space(16.0);
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    renamed = Button::primary("完成").show(ui).clicked();
+                });
+            },
+        );
         if renamed {
             self.dialog_open = false;
             self.notify(ctx, "已重命名（示例）");

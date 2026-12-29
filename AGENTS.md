@@ -40,9 +40,10 @@ cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
 ## Boundaries
 
 - `danmo-ui-core` owns all tokens. Never hardcode colours or font sizes in widgets.
-- The visual baseline is the Rust reference UI (MIT; attribution is recorded
-  in `THIRD_PARTY_NOTICES.md`). Do not adjust
-  metrics against the Web build. Type, control geometry and component status
+- The visual direction follows macOS 27 structure and hierarchy on opaque
+  surfaces (`docs/design-research.md`); type sizes and control heights come
+  from the original Rust reference UI (MIT; `THIRD_PARTY_NOTICES.md`). Do not
+  adjust metrics against the Web build. Type, control geometry and component status
   live in `docs/design-system.md` and `danmo_ui_core::spec`.
 - Component crates must not depend on product/domain crates.
 - Document surfaces do not share a content model; only the host protocol in

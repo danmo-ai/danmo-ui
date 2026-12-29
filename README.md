@@ -188,6 +188,7 @@ PNG 输出在仓库根目录的 `target/` 下。
 - 颜色、字体、间距、圆角只来自 `danmo-ui-core`，不在组件里硬编码。
 - 动效只动 opacity、位置和颜色，不做弹跳；缓动 / 弹簧与时长统一从 `motion` 模块与主题 `Motion` 读取，Reduce Motion 下瞬时切换且不请求重绘。
 - 主题使用 JSON token：`theme.json` 提供系统蓝亮色 / 暗色，`danmo-ui-core` 解析成 Native `Palette`，不依赖 CSS。
+- 视觉对齐 macOS 27 的结构与层级：不透明表面、同心圆角、通栏侧栏、工具栏分组和窗口失焦样式；可读文字对比度不低于 4.5:1。
 - 组件不感知会话、项目、Agent、数据库等产品概念。Agent 工作流原语（MessageBubble / Composer / ToolCard）与页面组合位于 `danmo-work/native`。
 - 文档 Surface 各自实现，不构建统一文档模型；共享的只有生命周期、能力声明、不透明快照和保存策略。
 - 无法安全写回的文档只允许阅读或另存副本；Agent 编辑前必须创建快照。
@@ -213,6 +214,7 @@ PNG 输出在仓库根目录的 `target/` 下。
 
 - [架构与实现说明](docs/architecture.md)
 - [设计规范](docs/design-system.md)
+- [设计调研](docs/design-research.md)
 - [无头 Office 封装](docs/office.md)
 - [路线图与阶段边界](docs/roadmap.md)
 - [CHANGELOG](CHANGELOG.md)

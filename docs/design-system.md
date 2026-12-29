@@ -10,12 +10,12 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **不在本仓库**：Composer、ToolCard、MessageBubble、会话时间线、模型选择、Terminal、审批 dock、产品 FileTree，以及任何带会话 / 项目 / Agent / 数据库语义的页面组合。这些属于 **danmo-work**。
 - 基础组件不允许感知产品概念；产品页面只通过组合通用组件和文档 Surface 实现。
 
-视觉基准是**本项目的 Rust 参考实现**，不直接对照 Web 版；许可与归属见 `THIRD_PARTY_NOTICES.md`。
+视觉方向对齐 **macOS 27 的结构与层级**，表面保持不透明；字号和控件高度沿用本项目最初的 Rust 参考实现。来源与取舍见 `docs/design-research.md`，许可与归属见 `THIRD_PARTY_NOTICES.md`。不直接对照 Web 版。
 
 ## 2. 设计原则
 
 1. **内容优先**：界面用留白、层级和字重建立结构，不靠装饰、渐变和花哨动效。
-2. **一个表面系统**：所有浮层都来自同一套 surface / ring / elevation，不在局部另画一套。
+2. **一个表面系统**：所有浮层都来自同一套不透明 surface / ring / elevation，不在局部另画一套。
 3. **状态克制**：悬停和按下用半透明 overlay；选中用 accent；危险用语义红；不用大面积高饱和底色。
 4. **CJK 一等公民**：Inter 永远带 CJK fallback；中文和拉丁混排的字号、行高、截断规则一致。
 5. **原生密度**：控件以 24 / 28 / 32 三个高度为主，默认 28；行高默认 20，紧凑行 16。
@@ -30,27 +30,46 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 | 角色 | 用途 |
 | --- | --- |
-| `bg_page` / `bg_base` / `bg_elevated` / `bg_overlay` | 内容画布、浮起控件面、铬层（侧栏/标题栏）、更上一层 |
-| `label_primary/secondary/tertiary/quaternary/disabled` | 四级文本 + 禁用 |
-| `border` / `border_subtle` / `border_strong` / `border_hairline` | 描边；hairline / separator 用 subtle 做栏间发丝线；strong 做输入和次按钮轮廓 |
-| `surface_inset` / `surface_inset_hover` / `row_active` | overlay 悬停、按下；列表悬停仍可用 `row_active` |
-| `accent` / `accent_text` / `accent_fill` / `accent_tint` / `accent_border` | 图形强调、表面上的可访问强调文字、实心选中、选中淡洗 |
-| `contrast` / `label_contrast` / `contrast_chip` / `overlay_contrast_*` | 主按钮实心表面、其上文字与低透明度 chip |
+| `bg_page` / `bg_group` / `bg_elevated` / `bg_field` / `bg_popover` | 内容画布、分组容器、外壳（侧栏/标题栏）、输入框、浮层。`bg_base` 与 `bg_group` 同值，供既有调用方使用 |
+| `bg_toolbar_group` / `bg_segment` | 工具栏分组容器、分段控件滑块 |
+| `label_primary/secondary/tertiary/quaternary/disabled/placeholder` | 三级可读文本、装饰色、禁用和占位 |
+| `border` / `border_subtle` / `border_strong` / `border_hairline` | 描边；hairline / separator 用 subtle |
+| `control_fill` / `control_fill_hover` / `control_fill_pressed` / `track_fill` | 按墨色叠加的中性填充，用于次按钮、选择器和轨道。`fill_secondary` 等旧角色保持不透明 |
+| `surface_inset` / `surface_inset_hover` | 幽灵控件和行的悬停、按下 |
+| `accent` / `accent_text` / `accent_fill` / `accent_tint` / `accent_border` | 图形强调、可读强调文字、实心填充、选中淡洗 |
+| `selection_inactive` / `row_alternate` / `find_highlight` | 非强调选中、交替行、查找高亮 |
+| `contrast` / `label_contrast` / `overlay_contrast_*` | 主按钮表面、其上文字与交互叠加 |
 | `success/warning/danger` + `*_surface/*_border` | 语义状态 |
+| `chart_series` | 8 色图表序列，用 `Palette::series(i)` 取 |
 | `diff_add` / `diff_del` | 代码 diff 的增删色 |
 | `avatars` / `avatar_fg` | 项目与账号标识 |
 | `elevation_ring` / `elevation_lit` / `shadow` / `shadow_far` | 表面 ring、暗色顶光、近/远阴影 |
 
+内置主题只有 `system-blue`（系统蓝），未知主题 id 回落到它。
+
+| 角色 | 亮色 | 暗色 |
+| --- | --- | --- |
+| `bg_page` | `#FFFFFF` | `#1E1E1E` |
+| `bg_group` | `#F7F7F7` | `#262626` |
+| `bg_elevated` | `#F2F2F2` | `#282828` |
+| `bg_field` | `#FFFFFF` | `#1A1A1A` |
+| `bg_popover` | `#FFFFFF` | `#2E2E2E` |
+| `accent` | `#0088FF` | `#0091FF` |
+| `accent_text` | `#0063BE` | `#6CB3FF` |
+| `accent_fill` / `contrast` | `#0073DA` | `#0075D1` |
+
 规则：
 
-- 内置主题只有 `system-blue`（系统蓝）的亮色与暗色。亮色画布 `#FFFFFF`、铬层 `#F5F5F7`、浮起面 `#FFFFFF`；暗色画布 `#1C1C1E`、铬层 `#2C2C2E`、浮起面 `#3A3A3C`。图形强调色亮 `#007AFF`、暗 `#0A84FF`；表面强调文字亮 `#0066D6`、暗 `#64AFFF`；实心主按钮/source selection 亮 `#0066D6`、暗 `#006ED6`，白字对比度不低于 4.5:1。未知主题 id 回落到 `system-blue`。
-- 同一页只用一套角色：画布放文档和主内容，铬层放侧栏/标题栏/检查器，浮起面放输入、菜单、对话框。
-- 悬停 overlay 用 `surface_inset`；按下用 `surface_inset_hover`。
-- 列表、树的选中用 `accent_tint` 淡洗加主文字，不画选中竖条，不铺高饱和色块。
-- 分段控件和 PillTabs 用内凹灰轨加浮起选中块：亮色轨 `bg_overlay`、块 `bg_base`；暗色轨 `bg_elevated`、块 `bg_overlay`。选中靠表面层级和主文字，不铺强调色淡洗。
-- 强调色只用于焦点、链接、当前选中和每个区域最多一个主按钮。版本号、技术标签、普通能力说明走中性色。
-- 禁用态优先整体 50% 透明度，而不是换一套灰色。
-- 语义实心徽标（CountBadge 的 danger / warning / success）前景用 `Palette::ink_on(fill)` 按相对亮度选择，不用裸白色。
+- 所有表面不透明。
+- 图形色取 HIG 系统色。需要承载文字的颜色保持色相，只在 OKLCH 中调明度（`color::ensure_contrast`）。
+- 对比度由测试保证：`label_secondary` 在画布和分组容器上约 7:1；`label_primary` 到 `label_tertiary`、`accent_text` 和语义色在所有表面上不低于 4.5:1；实心按钮在悬停和按下后仍不低于 4.5:1；图表序列不低于 3:1。
+- `label_quaternary` 只用于装饰和次要图形，不用于需要阅读的文字。
+- 普通列表、树、表格的选中用 `accent_tint` 淡洗加主文字，不画选中竖条。
+- 强调色只用于焦点、链接、当前选中、侧栏图标和每个区域最多一个主按钮。版本号、技术标签、普通能力说明走中性色。
+- 查找命中用 `Palette::find_colors`：当前命中为实心黄，其余为淡黄。
+- 禁用态按 50% 处理并去掉强调色；叠在填充上的文字先合成再淡化。
+- 语义实心徽标前景用 `Palette::ink_on(fill)`。
+- 宿主可调用 `follow_system_theme` 跟随系统亮暗；`install` 默认仍是暗色，`apply_theme` 会停止跟随。
 
 ### 3.2 排版
 
@@ -58,14 +77,15 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 | 角色 | 字号 / 行高 / 字重 | 用途 |
 | --- | --- | --- |
-| `TextRole::Caption` / `spec::UI_MICRO` | 11 / 16 / 530 | 元信息、tooltip、keycap、分组标题、徽标 |
+| `TextRole::Caption` / `spec::UI_MICRO` | 11 / 16 / 530 | 元信息、keycap、分组标题、徽标 |
 | `TextRole::Nav` / `spec::UI_MEDIUM` | 13 / 20 / 530 | 按钮、标签、选中项 |
 | `TextRole::Body` / `spec::UI` | 13 / 20 / 440 | 正文、输入值、选择器值、菜单行 |
 | `TextRole::Prose` / `spec::PROSE` | 14 / 22.4 / 440 | 长段落、Markdown |
+| `spec::HEADING_MEDIUM` | 15 / 24 / 600 | 卡片和对话框标题 |
 | `TextRole::Title` / `spec::HEADING_LARGE` | 17 / 24 / 600 | 页面/区块标题 |
 | `TextRole::Display` | 20 / 28 / 600 | 大标题 |
 | `TextRole::Mono` / `spec::MONO` | 14 / 21 / 440 | 代码、路径、数字 |
-| `TextRole::MonoSmall` | 12 / 18 / 440 | 代码元信息、次要快捷键 |
+| `TextRole::MonoSmall` | 12 / 18 / 440 | 代码元信息 |
 
 规则：
 
@@ -73,35 +93,47 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 强调靠 530 / 600 字重，不靠更大字号。
 - 标签、按钮、菜单行禁止使用 14 pt 正文尺寸。
 - 文档正文可用 14 / 22.4；UI 正文保持 13 / 20。
+- CJK 字重：530 链使用系统的 500 字重（没有时用常规），600 链使用 600–700 字重，可来自同目录的独立文件或可变字体。
+- `FontTweak` 把汉字的视觉中心对齐到拉丁大写字母，并让等宽字体的 x 高与 Inter 一致。暗色文字使用 gamma 0.7。
 
 ### 3.3 间距
 
 基础刻度：2 / 4 / 8 / 12 / 16 / 24 / 32 / 48。
 
-- 控件内部横向：按钮 9 / 11 / 15；输入 8；列表行 12 / 6。
+- 控件内部横向：按钮 9 / 11 / 15；输入 8；列表行 8；菜单行 10。
 - 控件之间默认 8；紧密组 4；区块之间 16 / 24。
-- 表单 label 与控件 8；控件与 hint/error 8；选项行之间 2（菜单）或 8（表单）。
+- 表单 label 与控件 8；控件与 hint/error 8；菜单行之间 0，表单选项行之间 8。
 
 ### 3.4 圆角
 
+唯一来源是 `spec::radius`，`Theme.radius` 映射同一张表。
+
 | 值 | 用途 |
 | --- | --- |
-| 2 | Badge / Keycap |
-| 4 | 小按钮、菜单行、Checkbox、Avatar 小 |
-| 6 | 按钮、输入框、Select、Menu 表面、Tabs、Notice |
-| 8 | 紧凑面板、Skeleton、Select 弹层（4 inset + 4 row） |
-| 10 | Card / 面板 |
-| 12 | Dialog / Command palette |
-| pill | 仅限圆形/胶囊语义（头像、开关被明确替代前的兼容） |
+| 4 | Badge、Keycap、Checkbox |
+| 6 | 按钮、输入框、Select |
+| 8 | 列表 / 树 / 菜单行、大号控件、Notice、Tooltip |
+| 12 | Card、菜单、弹层、Toast |
+| 16 | Dialog、Command palette |
+| pill | 开关、滑块、搜索框、PillTabs、工具栏分组、可选的胶囊按钮 |
+
+嵌套形状用 `spec::radius::concentric(outer, inset, min)`：内圆角 = 外圆角 − 内缩，且不小于最小值。
 
 ### 3.5 表面与 elevation
 
-- 浮动表面（菜单/选择器）：`bg_base` + 1px `elevation_ring` + `shadow_far`（0 8 16）。
-- 模态（Dialog）：`bg_base` + 12 圆角 + `shadow_far`（0 16 32）。
-- 卡片/面板：`bg_base` 或 `bg_elevated` + `border`；只有浮起时才加 elevation。亮色卡片和画布同为白色时，靠边框把分组看清。
-- 主工作区外壳用通栏：侧栏、标题栏、检查器、状态栏用 `bg_elevated`，内容 `bg_page`，列之间一条 `border_hairline`。不要给每列再套圆角卡片。输入框和菜单用 `bg_base`，避免和铬层同色。
-- 文档工具栏和 Ribbon 不另铺底色，图标直接放在所在面板上；栏下用 `border_hairline` 分开内容。Ghost 选中只改图标和文字颜色，不铺 `accent_tint` 色块。
-- 暗色模式在表面顶部画 0.5px `elevation_lit`，不额外加描边。
+`Theme::elevation(level)` 给出近阴影、远阴影和 ring。组件通过 `paint::elevated_frame` 与 `paint::show_elevated` 使用。
+
+| 级别 | 近阴影 | 远阴影 | 用途 |
+| --- | --- | --- | --- |
+| Raised | 0 1 2 | 0 1 4 | 滑块、Tooltip、StatusChip |
+| Floating | 0 1 3 | 0 8 24 | 菜单、弹层、Toast |
+| Modal | 0 2 6 | 0 16 48 | Dialog、Command palette、Drawer |
+
+- 浮层一律用 `bg_popover`。
+- 卡片和分组容器用 `bg_group` + `border_subtle`，不加阴影。
+- 主工作区外壳用通栏：侧栏、标题栏、检查器、状态栏用 `bg_elevated`，内容 `bg_page`，列之间一条分隔线。不要给每列再套圆角卡片。
+- 面板内工具栏和 Ribbon 不另铺底色，栏下用分隔线分开内容。
+- 窗口失焦时，主按钮、侧栏图标、`AppBar` 标题和选中行转为非强调样式，内容区不变。焦点状态未知时按活动处理；嵌入子视图的宿主可用 `set_inactive_window_style(ctx, false)` 关闭。
 
 ### 3.6 动效
 
@@ -139,7 +171,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 | 可用宽度 | 布局 |
 | --- | --- |
-| `< 768` | 单列。侧栏改抽屉或折叠。次要统计可隐藏。搜索可收成图标再展开。文字动作保留同名图标按钮。Ribbon 整条横滚，不裁掉末尾分组。 |
+| `< 768` | 单列。侧栏改抽屉或折叠。次要统计可隐藏。搜索可收成图标再展开。文字动作保留同名图标按钮。Ribbon 把放不下的分组收进溢出菜单。 |
 | `768–991` | 主列 + 可折叠辅列。栅格按 `sm` 换列。 |
 | `992–1199` | 常规双栏或三栏。检查器可并排。 |
 | `≥ 1200` | 宽布局。正文仍受阅读栏宽限制，不把一行拉满整窗。 |
@@ -154,7 +186,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - `SplitPane` 和并排辅栏保住两侧最小宽度。空间不够时收起或改抽屉，不把任一侧挤到最小宽度以下。
 - 对话框宽度不超过窗口。
 - 正文、Markdown、设置说明走 `Theme.spacing.reading_width`（默认 760）。超宽窗口里居中或 leading 对齐这条栏。
-- 工具栏和 Ribbon 在宽度不足时横滚并显示标准滚动条，末尾分组仍然能到达。
+- Ribbon 在宽度不足时把末尾分组收进溢出菜单；其他工具栏可横滚并显示标准滚动条。
 - 背景图按比例铺满，窗口比例变化时保持原图比例。
 - 布局改动至少核对窄面板与宽窗口，再看中间档。查裁切、重叠、焦点环被切、末尾控件消失。
 
@@ -164,21 +196,24 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 | 尺寸 | 高度 | 横向内边距 | 圆角 |
 | --- | --- | --- | --- |
-| Small | 24 | 9 | 4 |
+| Small | 24 | 9 | 6 |
 | Normal | 28 | 11 | 6 |
-| Large | 32 | 15 | 6 |
+| Large | 32 | 15 | 8 |
 
-- 悬停：overlay 4–6%；按下：overlay 8–10%；选中：accent tint 以 `control` 时长淡入淡出。悬停/按下按 3.6 节缓动交叉淡入。
-- 禁用：整体 50% 透明，保留布局尺寸，不产生点击、键盘激活或焦点；组件向无障碍树公开 disabled。加载按钮保持正常表面与稳定尺寸，但不可重复激活。
-- 焦点：按钮 2px 外环、offset 2.5；输入类 1px 内环；菜单行 2px 内环。分段控件和页签的焦点环只在键盘聚焦时出现，鼠标点选后只保留选中态。
+- 悬停和按下在静止、悬停、按下三色之间交叉淡入。
+- 禁用：50% 处理，保留布局尺寸，不产生点击、键盘激活或焦点；组件向无障碍树公开 disabled。加载按钮保持正常表面与稳定尺寸，但不可重复激活。
+- 焦点：2px 同心环，默认在控件外 1px；行、页签和工具栏分组内的控件画在内侧。输入类用 1px 描边加 3px 柔和外晕。除输入类和弹层外，焦点环只在键盘聚焦时出现。
 
 ### 4.2 Button
 
-- 变体：contrast（主）、neutral（次）、ghost、ghost-muted、danger、link。
+- 变体：Primary、Secondary、Ghost、Danger、Link。
 - 字体 13/530；图标 16；图标与文字 gap 6。
-- 主按钮用 `contrast` 实心（默认主题为可访问系统蓝变体）加 `label_contrast`，暗色可保留 lit top 与对比阴影。快捷键 chip 使用同一 `label_contrast` 角色。
-- 次按钮和 danger 用 `fill_secondary` + `border_strong`，不加重阴影。Ghost 选中只改图标和文字颜色。
-- 蓝色只做主操作、焦点、链接和选中，不当装饰底。
+- Primary 用 `contrast` 实心加 `label_contrast`，悬停和按下加深；快捷键 chip 用同一文字色。
+- Secondary 用 `control_fill`，无描边；选中时换 `accent_tint` 加 `accent_text`。
+- Danger 用 `danger_surface` 加 `danger` 文字。
+- Ghost 选中只改图标和文字颜色。
+- 禁用的 Primary 和 Danger 显示为中性。
+- 默认圆角矩形；`capsule(true)` 用于少数突出的动作。同一组按钮形状一致。
 
 ### 4.2.1 产品页动作规范（宿主）
 
@@ -195,67 +230,80 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ### 4.3 输入类
 
-- `TextInput`：28 / 32 高，13/440，`bg_base` + top light + `border_strong`；focus 1px `focus_ring`；错误 1px danger；清除按钮 20×20；`password(true)` 用于单行密钥掩码，不改变控件几何。搜索/筛选可用 `quiet(true)`：`surface_inset` + hairline、无常驻阴影，焦点反馈不变。
-- `TextArea`：最小 80 高，13/440、行高 1.35、8 内边距，随内容增高最多 12 行。
+- `TextInput`：28 / 32 高，13/440，`bg_field` + 1px 细描边；错误为 danger 色；清除按钮 20×20；`password(true)` 用于单行密钥掩码。`quiet(true)` 用 `control_fill` 且静止时无描边。`search(true)` 为胶囊搜索框，默认带搜索图标。内边距在 `spec::field`。
+- `TextArea`：最小 80 高，13/440、8 内边距、圆角 8，随内容增高最多 12 行。
 - `Field`：label 13/530；hint/error 11/440；label 与控件 8；控件与 hint/error 8。
-- `InlineInput`：28 高，可选前缀块 + 0.5 分隔线，值 13/440。
-- `Checkbox`：16×16、圆角 4、0.5 ring；标签 13/440；描述 11/440。
-- `Radio`：16 圆、0.5 ring、选中 6px 圆点；标签 13/440。
-- `Switch`：24×16、圆角 4、12px 滑块；标签 13/530、行高 16；描述 11/440。轨道/滑块带 0.5px lit top 与滑块近阴影；悬停/按下时滑块向中间拉宽 1–2px、圆角 2→3，开关动画 160ms cubic-out。
-- `Checkbox`/`Radio`：选中态 140ms 淡入（填充、边框、勾/圆点同步）；`Slider`/`RangeSlider` 滑块带近阴影，悬停/拖动时半径平滑增加，按下滑块强调色加深。RangeSlider 两个滑块均支持方向键、step、边界与不交叉约束。
-- 输入类禁止使用 14 pt、禁止用 1px 实线代替 ring + elevation。
+- `InlineInput`：28 高，可选前缀块 + 分隔线，值 13/440。
+- `Checkbox`：16×16、圆角 4；标签 13/440；描述 11/440。
+- `Radio`：16 圆、选中 6px 圆点；标签 13/440。
+- `Switch`：36×20 胶囊轨道，白色滑块，按下时拉宽 3px；标签 13/440；描述 11/440。没有可见标签时用 `accessible_name`。
+- `Slider` / `RangeSlider`：4px 轨道，20×16 白色胶囊滑块，悬停和拖动时略放大。RangeSlider 两个滑块均支持方向键、step、边界与不交叉约束。
+- 禁用的复选框、单选、开关和滑块不着色。几何在 `spec::choice`。
+- 输入类禁止使用 14 pt。
 
 ### 4.4 Select / Menu
 
-- Select 触发器：28 高 / 圆角 6；值 13/440；chevron 20（ghost 为 16）。
-- ghost 触发器：28 高 / 6 圆角 / 左 11 / 右 7 / gap 4 / 13/440。
-- 选择器弹层：半径 8、4 inset、行 28 / 4 圆角 / 行距 2、左 12 / 右 6、最大 192、右对齐。
-- Menu 表面：半径 6、2 inset、行 28 / 4 圆角 / 左 12 / 右 6 / gap 8；行文字 13/440；勾选列 16；分组和快捷键 11/530。
-- 菜单项、选择项必须有可见的悬停/焦点高亮（100ms 淡入）；Select 触发器箭头随展开旋转 180°；弹层展开时 140ms 淡入。Select 触发器聚焦后 Enter / Space 打开；弹层内方向键移动行焦点（2px 焦点环 + 自动滚入视野）、Home / End 跳到首尾、Enter / Space 选择；Escape 关闭并把焦点还给触发器。
+- Select 触发器：28 高 / 圆角 6，`control_fill`；值 13/440；chevron 20（ghost 为 16）。
+- 菜单和选择器共用弹层（`spec::menu`）：圆角 12、内缩 4、行高 28、行圆角 8、行距 0、左右 10、gap 8。选择器弹层最多 192 高，右对齐。
+- 悬停和键盘焦点共用一个 `accent_fill` 实心高亮，同一时刻只高亮一行。
+- 行文字 13/440；快捷键和分组标题 11/530。菜单里有可勾选项时，所有行在左侧保留 16px 勾选列。
+- 菜单图标只给关键动作、位置、设备和可视概念；同一组要么都有要么都没有。传入的图标照常显示，同组内对齐。
+- Select 触发器箭头随展开旋转 180°；弹层 140ms 淡入。Select 触发器聚焦后 Enter / Space 打开；弹层内方向键移动行焦点并自动滚入视野、Home / End 跳到首尾、Enter / Space 选择；Escape 关闭并把焦点还给触发器。
 
 ### 4.5 Tabs
 
 - 高度 32；左右内边距 8；文字 13/440；选中 13/530。
 - 下划线 1px（选中指示 2px，底部 2px 内缩 10）；图标 16；计数徽标 11/530。
-- 下划线、PillTabs / SectionTabs 选中块与 Segmented 滑块使用 `motion::SNAPPY` 弹簧滑动；悬停块 100ms 淡入。Segmented 与 PillTabs 使用 inset track、浮起 thumb 与 hairline，不叠加表单式 elevation，也不铺 `accent_tint`。`Segmented::quiet(true)` 与默认选中画法相同。
+- `Segmented` 用于取值：`control_fill` 轨道（圆角 8）加 `bg_segment` 浮起滑块（圆角 6）。`Segmented::quiet(true)` 仅为兼容保留。
+- `PillTabs` 用于切换视图：胶囊轨道加中性填充的选中块。
+- 下划线、PillTabs / SectionTabs 选中块与 Segmented 滑块使用 `motion::SNAPPY` 弹簧滑动；悬停块 100ms 淡入。
 - 键盘：Tabs / PillTabs / SectionTabs 与 Segmented 采用 roving focus（只有当前选中项可 Tab 聚焦），方向键循环切换、Home / End 跳到首尾，并把焦点带到新选中项。
-- PillTabs 使用同一类型与高度，不单独发明字号。
 
 ### 4.6 Dialog
 
-- 预设宽度：Normal 480 / Large 680 / XLarge 880；圆角 12；内边距 16。
-- 标题 15/530；正文 13/440；关闭按钮 20×20 / 圆角 4。
+- 预设宽度：Normal 480 / Large 680 / XLarge 880；圆角 16；内边距 16。
+- 标题 15/600；正文 13/440；关闭按钮 24×24 圆形。
 - 背景 scrim 与对话框 160ms cubic-out 同步淡入淡出；退场期间禁止重复交互，完全离场后归还焦点；Escape 关闭；点击遮罩关闭由调用方声明。
 
 ### 4.7 Toast
 
 - 右下角；默认 5s；堆叠最多 3 条；悬停暂停计时。
-- 卡片：`bg_base` + ring + floating shadow；圆角 6；内边距 12。
+- 卡片：Floating 表面；圆角 12；内边距 12。
 - 标题 13/530；描述 11/440 muted；动作按钮 small。
 - 图标随语气（success / warning / danger / accent）；不要只靠颜色。
-- 入场/退场 180ms cubic-out 淡入淡出，并带 6px 垂直 settle；堆叠位置随生命周期平滑变化；悬停暂停计时。
+- 入场/退场 180ms cubic-out 淡入淡出，并带 6px 垂直 settle；堆叠位置随生命周期平滑变化。
 
 ### 4.8 Tooltip
 
-- 11/530；行高 16；内边距 4×6；圆角 6；floating 表面；延迟 350ms。
-- 快捷键提示用 11/530 tertiary；不显示长段落。出现后 100ms 淡入。
+- 11/440；内边距 4×8；圆角 8；Raised 表面；延迟 350ms。
+- 快捷键提示用 `label_tertiary`；不显示长段落。出现后 100ms 淡入。
 - 原生子视图（WebView）永远画在 egui 之上：贴在它上方的 chrome 用 `Tooltip::above()` / `IconButton::tooltip_above()`，让提示朝上弹出，否则会被页面盖住。
 
 ### 4.9 其他通用件
 
-- **Badge**：16 高、圆角 2、内边距 4、11/530；默认中性表面 `bg_elevated`。文字保持中性，语义色只用于色点或图标；无边框语义徽章透明底，不铺整块彩底。只有失败、警告、完成这类真正状态才上语义色。
-- **Keycap**：最小 14×14、圆角 2、11/530 uppercase；多个键 gap 2。
+- **Badge**：16 高、圆角 4、内边距 5、11/530；中性底 `control_fill`。文字保持中性，语义色只用于色点或图标；无底的语义徽章透明。列表行内徽标复用同一画法。
+- **Keycap**：最小 14×14、圆角 4、11/530 uppercase；多个键 gap 2。
 - **Avatar**：16/20/28；人像圆形，项目 4/6 圆角；首字母 11/530；未读点 6。
+- **Card**：标题 15/600，内边距 16。
 - **DiffChanges**：`+N` success、`−N` danger，11/440，gap 8。
 - **Image / Frame**：`ImageView` 聚焦后 `+/- =` 缩放、`0` 原始尺寸、`F` 适应、方向键平移；可访问角色为 Image 并描述操作。`FrameView` 复用纹理绘制连续帧，暴露 `Role::Image`「实时帧 N」。
-- **Charts**：Bar / Line / Stacked 暴露 `Role::Image` 可访问摘要（类型、序列名、数据点数、最大值）；StackedBarChart 在图表下方渲染系列圆点 + 名称图例。
-- **ProgressCircle**：track `fill_quaternary`，progress `label_secondary`；默认 14 直径；进度值弹簧过渡。
+- **Charts**：Bar / Line / Stacked 暴露 `Role::Image` 可访问摘要（类型、序列名、数据点数、最大值）；StackedBarChart 在图表下方渲染系列圆点 + 名称图例。颜色取自 `chart_series`，`categorical(true)` 按序取色；坐标轴用 11/440 `label_tertiary`。
+- **Progress**：轨道 `track_fill`，默认填充 `accent`。
+- **ProgressCircle**：track `track_fill`，progress `label_secondary`；默认 14 直径；进度值弹簧过渡。
 - **TextShimmer**：13/530，透明度 0.45–1.0 平滑呼吸，30fps；Reduce Motion 固定为 0.85；流式结束立即停止。
 - **Spinner / Loader**：900ms 一圈、1/3 弧、20% 轨道、圆头端点，30fps；Reduce Motion 停在起始姿态。
 - **Skeleton**：2s 周期 1.0→0.5→1.0 呼吸，30fps；Reduce Motion 保持 1.0。
 - **Collapse**：表头 30 高、左右 12、13/440、右侧 14px chevron；内容 12 内边距。
-- **List / Tree / Table**：默认行 28（紧凑 24）；文字 13/440；选中统一 `accent_tint` 淡洗加主文字，不画重边框和选中竖条。`ListRow::neutral_selected(true)` 使用中性 `row_active` 淡洗，不铺 accent；普通列表/树选中仍使用 `accent_tint`。彩色只表达运行/等待状态。Tree / Table 行支持键盘：方向键移动行焦点并同步选中、Tree 的 Left / Right 折叠 / 展开、Enter / Space 激活，聚焦行画 2px 内焦点环；Table 可排序表头聚焦后 Enter / Space 切换排序方向，并通过 `selected` + `value` 暴露当前排序状态。
-- **Scrollbar**：4px thumb / 8px gutter；Native egui 静止 4、悬停 6（`bar_width` 同时是命中区）；悬停只换 thumb 色为 `scrollbar_thumb_hover`，不画轨道背景。
+- **List / Tree / Table**：默认行 28（双行 44），圆角 8；文字 13/440；选中统一 `accent_tint` 淡洗加主文字。`ListRow::neutral_selected(true)` 用 `selection_inactive`；`source_selected(true)` 仅在需要实心选中的列表使用。表格交替行用 `row_alternate`。Tree / Table 行支持键盘：方向键移动行焦点并同步选中、Tree 的 Left / Right 折叠 / 展开、Enter / Space 激活；Table 可排序表头聚焦后 Enter / Space 切换排序方向，并通过 `selected` + `value` 暴露当前排序状态。
+- **Scrollbar**：Native egui 静止 4、悬停 6（`bar_width` 同时是命中区）；悬停换为 `scrollbar_thumb_hover`，不画轨道背景。
+
+### 4.10 外壳
+
+- **AppBar**：52 高，`bg_elevated` 加底部 1px `border`；标题 13/600。左侧放返回或侧栏开关，右侧放动作。
+- **ToolbarGroup**：把相关图标按钮放进一个不透明胶囊，必须有可访问名称。一条工具栏最多三组；文字按钮和唯一的主操作放在组外，主操作在最右。
+- **侧栏**：通栏。行用 `ListRow::sidebar(true)`：图标为强调色，选中标题 600 字重。
+- **PrefPane / PrefForm**：分组表单。标题在容器上方，行间用分隔线，开关靠右；窄于 360 时标签和控件上下排列。
+- **CommandPalette**：Modal 表面，内部圆角与外框同心。
 
 ## 5. 文档 Surface
 
@@ -264,7 +312,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - Image：默认适应窗口；支持 10%–800% 缩放、拖拽平移、双击切换适应/原始；聚焦后可用 `+/-/=` 缩放、`0` 原始尺寸、`F` 适应与方向键平移；元信息使用 Caption，stage 使用 `surface_inset`。
 - PDF / Word / Sheet / Slides：只读优先；页面 chrome、缩放、工具栏沿用同一套控件尺寸与字体。
 - Word / Sheet / Slides 编辑工具栏统一使用 `ribbon_bar` / `ribbon_group`：28px 操作行 + 2px 间距 + 16px 组名行，组名 11/530 tertiary；Frame 横向 8、纵向 4，组间 1px hairline + 左右各 6 间距。直接动作、开关和菜单触发器都是 28×28 或标准 28 高控件。
-- Ribbon 保持 BetterOffice 的分组语义；不可用操作必须真正禁用，已打开的编辑面板或已启用的格式使用选中态。宽度不足时整条 Ribbon 横向滚动并显示标准浮动滚动条，不裁掉末尾分组，也不另造一套溢出菜单。
+- Ribbon 保持 BetterOffice 的分组语义；不可用操作必须真正禁用，已启用的格式使用带底色的选中态。宽度不足时末尾分组收进 Ribbon 自带的溢出菜单。
 - Office 顶部 Chrome 使用同一套响应式降级：面板窄于 768 时隐藏次要统计，搜索由图标展开，批注 / 备注 / 复制等文字动作保留同名图标按钮，避免控件互相覆盖。
 - 文档表面不感知产品会话；编辑写回通过 host 的 `SavePolicy`。
 - WebView：地址栏使用共享 TextInput，站点图标（HTTPS/HTTP/本地）在输入框内，提示朝上；导航/停止/复制/外部打开属于通用 chrome。注入脚本失败显示 Notice；`annotate.js` 的聚光灯 / 高亮过渡尊重 `prefers-reduced-motion`。
@@ -297,7 +345,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ## 9. 归属
 
-- 视觉基准：Rust 参考实现（MIT；`office-preview` Apache-2.0）。
+- 视觉方向：macOS 27 结构与层级，见 `docs/design-research.md`。字号与控件高度源自 Rust 参考实现（MIT；`office-preview` Apache-2.0）。
 - 上游设计来源与完整声明见 `THIRD_PARTY_NOTICES.md`；本仓库不包含上游应用代码。
 - Inter：SIL OFL 1.1。
 - 完整声明见 `THIRD_PARTY_NOTICES.md`。

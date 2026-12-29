@@ -224,7 +224,13 @@ fn preview_open_overlays_and_narrow() {
         "preview-palette-light.png",
     );
     preview_scene(8, false, 1240.0, Some("删除会话"), "preview-dialog.png");
-    preview_scene(8, true, 1240.0, Some("重命名会话"), "preview-dialog-light.png");
+    preview_scene(
+        8,
+        true,
+        1240.0,
+        Some("重命名会话"),
+        "preview-dialog-light.png",
+    );
     preview_scene(9, true, 640.0, None, "preview-narrow-light.png");
     preview_scene(
         9,

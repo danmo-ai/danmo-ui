@@ -278,14 +278,11 @@ impl<'a> Notice<'a> {
             .inner_margin(egui::Margin::symmetric(12, 10));
         let inner = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
                 if let Some(icon) = self.icon {
-                    icon.paint(
-                        ui.painter(),
-                        Rect::from_min_size(ui.cursor().min, Vec2::splat(16.0)),
-                        fg,
-                    );
-                    ui.add_space(20.0);
+                    let (slot, _) =
+                        ui.allocate_exact_size(Vec2::splat(spec::control::ICON), Sense::hover());
+                    icon.paint(ui.painter(), slot, fg);
                 }
                 ui.vertical(|ui| {
                     ui.label(

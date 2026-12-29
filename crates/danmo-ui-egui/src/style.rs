@@ -22,7 +22,9 @@ pub fn make_style(theme: &Theme) -> Style {
     let noninteractive = WidgetVisuals {
         bg_fill: p.bg_group,
         weak_bg_fill: p.bg_group,
-        bg_stroke: Stroke::new(1.0, p.border_subtle),
+        // egui draws panel separators in a gap outside the panel fill, so a
+        // translucent stroke would show the window's clear colour.
+        bg_stroke: Stroke::new(1.0, danmo_ui_core::over(p.border, p.bg_elevated)),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_secondary),
         expansion: 0.0,

@@ -1090,6 +1090,7 @@ impl eframe::App for WebDemo {
 
         if !dock_nav {
             let mut open = self.nav_drawer;
+            let mut picked = false;
             Drawer::left("web-nav-drawer", &mut open)
                 .title("组件")
                 .show(&ctx, |ui| {
@@ -1103,11 +1104,11 @@ impl eframe::App for WebDemo {
                             .clicked()
                         {
                             self.set_section(index);
-                            self.nav_drawer = false;
+                            picked = true;
                         }
                     }
                 });
-            self.nav_drawer = open;
+            self.nav_drawer = open && !picked;
         } else {
             self.nav_drawer = false;
         }

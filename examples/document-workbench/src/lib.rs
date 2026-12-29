@@ -3,8 +3,7 @@
 use std::path::PathBuf;
 
 use danmo_ui::egui::{
-    self, Align, Context, CornerRadius, Key, Layout, Margin, Modifiers, RichText, ScrollArea,
-    Sense, Stroke, Vec2,
+    self, Align, Context, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Sense, Vec2,
 };
 use danmo_ui::prelude::*;
 use danmo_ui::{theme_info, DocumentCapabilities, SavePolicy, DEFAULT_THEME_ID};
@@ -425,13 +424,6 @@ impl Workbench {
             )
             .show(root, |ui| {
                 ui.horizontal_centered(|ui| {
-                    if IconButton::new(Icon::Sidebar, "切换文件栏")
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.toggle_files(can_dock_files);
-                    }
-                    ui.add_space(4.0);
                     ui.label(
                         RichText::new("Danmo Workbench")
                             .font(theme.heading_font(danmo_ui::core::spec::HEADING_SMALL.size))
@@ -489,6 +481,16 @@ impl Workbench {
                             .clicked()
                         {
                             self.toggle_inspector(can_dock_inspector);
+                        }
+                        ui.add_space(4.0);
+                        // Stays on the trailing side so the open file drawer
+                        // does not cover it.
+                        if IconButton::new(Icon::Sidebar, "切换文件栏")
+                            .selected(dock_files || self.files_drawer)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.toggle_files(can_dock_files);
                         }
                     });
                 });
