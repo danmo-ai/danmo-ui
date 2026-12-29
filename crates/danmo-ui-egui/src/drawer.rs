@@ -20,9 +20,9 @@ pub enum DrawerSide {
 
 /// A themed overlay drawer.
 ///
-/// The drawer covers the content area with an optional scrim, animates using the
-/// theme's motion token and closes on Escape, scrim click or its close button.
-/// Call it from the update loop, not from inside a scrolling page.
+/// The drawer covers the content area with an optional scrim, animates with the
+/// `SNAPPY` spring by default and closes on Escape, scrim click or its close
+/// button. Call it from the update loop, not from inside a scrolling page.
 pub struct Drawer<'a> {
     id_salt: &'a str,
     open: &'a mut bool,
@@ -98,7 +98,7 @@ impl<'a> Drawer<'a> {
         self
     }
 
-    /// Animate with a spring preset instead of the theme's duration curve.
+    /// Animate with a spring preset instead of the default `SNAPPY` spring.
     pub fn motion(mut self, motion: SpringSpec) -> Self {
         self.motion = Some(motion);
         self
@@ -107,25 +107,19 @@ impl<'a> Drawer<'a> {
     /// Show the drawer and return its content output, or `None` when closed.
     pub fn show<R>(self, ctx: &Context, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
         let theme = theme(ctx);
+        let spring = self.motion.unwrap_or(danmo_ui_core::motion::SNAPPY);
         let anim = if crate::motion::reduce_motion(ctx) {
             if *self.open {
                 1.0
             } else {
                 0.0
             }
-        } else if let Some(motion) = self.motion {
+        } else {
             crate::motion::spring_bool(
                 ctx,
                 Id::unique(self.id_salt).with("spring"),
                 *self.open,
-                motion,
-            )
-        } else {
-            crate::motion::ease_bool(
-                ctx,
-                Id::unique(self.id_salt).with("anim"),
-                *self.open,
-                theme.motion.normal,
+                spring,
             )
         };
         let previous_focus_key = Id::unique(self.id_salt).with("previous-focus");

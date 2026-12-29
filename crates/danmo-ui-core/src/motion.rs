@@ -2,7 +2,8 @@
 //!
 //! Components accept a [`SpringSpec`] and animate towards a target with
 //! semi-implicit Euler integration. Applications can also pass a preset from
-//! this module, e.g. `Drawer::motion(motion::SNAPPY)`.
+//! this module, e.g. `Drawer::motion(motion::SMOOTH)`. The drawer default is
+//! [`SNAPPY`].
 
 /// A damped spring: stiffness, damping and mass in arbitrary units.
 #[derive(Clone, Copy, Debug, PartialEq)]

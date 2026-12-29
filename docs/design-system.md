@@ -14,13 +14,14 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ## 2. 设计原则
 
-1. **内容优先**：界面用留白、层级和字重建立结构，不靠装饰、渐变和花哨动效。
+1. **内容优先**：界面用留白、层级和字重建立结构，不靠装饰、渐变和花哨动效。工作面保持稳定，chrome 不靠悬停才出现。
 2. **一个表面系统**：所有浮层都来自同一套不透明 surface / ring / elevation，不在局部另画一套。
-3. **状态克制**：悬停和按下用半透明 overlay；选中用 accent；危险用语义红；不用大面积高饱和底色。
+3. **状态克制**：悬停和按下用半透明 overlay；选中用 accent；危险用语义红；不用大面积高饱和底色。状态同时用文字或图标，不只靠颜色或动效。
 4. **CJK 一等公民**：Inter 永远带 CJK fallback；中文和拉丁混排的字号、行高、截断规则一致。
 5. **原生密度**：控件以 24 / 28 / 32 三个高度为主，默认 28；行高默认 20，紧凑行 16。
 6. **可访问性内置**：所有交互控件有可访问名称、键盘焦点环和禁用态，不靠颜色作为唯一信息。
 7. **布局跟可用空间走**：按面板和窗口的实际宽高排布；变窄时收纳次要信息，功能保持可达。构图规则以 3.7 节为准。
+8. **命令可发现**：常用动作同时有可见入口和键盘路径；命令面板补全菜单，不替代菜单。交互规则以 3.8 节为准，动效规则以 3.6 节为准。
 
 ## 3. 基础令牌
 
@@ -137,11 +138,36 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ### 3.6 动效
 
-- 时长单一来源是 `Theme.motion`：`hover` 100ms、`press` 80ms、`overlay` 140ms、`control` 160ms、`disclosure` 180ms；缓动均为 cubic-out，widget 通过 `danmo_ui_egui::motion` 传入对应时长。指示器滑动用 `core::motion::SNAPPY` 临界阻尼弹簧。
-- 悬停与按下 overlay 交叉淡入（按下覆盖悬停），不同时叠加；只动 opacity、位移和颜色；不做弹跳。
+本节是动效的唯一规范。改动效时可用 `.cursor/skills/motion-consistency/SKILL.md` 做检查，技能与本节冲突时以本节为准。
+
+时长单一来源是 `Theme.motion`。缓动均为 cubic-out，widget 通过 `danmo_ui_egui::motion` 传入对应时长。新控件按角色选令牌，不手写毫秒。
+
+| 角色 | 时长 | 用途 |
+| --- | --- | --- |
+| `hover` | 100ms | 悬停 overlay、Tooltip 出现 |
+| `press` | 80ms | 按下 overlay |
+| `fast` | 100ms | 焦点环、分割条激活。与 `hover` 同值，角色分开 |
+| `overlay` | 140ms | 菜单、Select、CommandPalette 进退场 |
+| `control` | 160ms | 开关、勾选、单选，以及 Dialog 进退场 |
+| `disclosure` | 180ms | Collapse、Toast 进退场 |
+| `normal` / `slow` | 160ms / 240ms | 只留给 egui 内建 `animation_time` 和兼容别名。新控件不选用 |
+
+弹簧：
+
+- 指示器滑动和 Drawer 默认用 `core::motion::SNAPPY`。`Drawer::motion` 可覆盖。
+- Progress / ProgressCircle 数值变化用 `motion::SMOOTH`。
+- `GENTLE` 留给大表面，默认不用。`BOUNCY` 不用于产品控件。
+
+规则：
+
+- 悬停与按下 overlay 交叉淡入（按下覆盖悬停），不同时叠加。
+- 只动 opacity、位移和颜色。不做弹跳。
+- 退场不短于入场。同一浮层的 scrim 与面板用同一时长。
+- 动画期间可被下一次操作打断，不强迫等动画结束才能继续。
 - 折叠箭头、Select 下拉箭头、树/表格排序箭头随状态旋转；Tabs 下划线、PillTabs/SectionTabs 选中块、Segmented 滑块随选中项平滑滑动。
-- Loader/Spinner 以 900ms 周期旋转 1/3 弧（20% 轨道、圆头端点），30fps 采样；Skeleton 以 2s 周期在 1.0→0.5→1.0 间呼吸，30fps 采样；Progress/ProgressCircle 数值变化用 `motion::SMOOTH` 过渡。
+- Loader/Spinner 以 900ms 周期旋转 1/3 弧（20% 轨道、圆头端点），30fps 采样；Skeleton 以 2s 周期在 1.0→0.5→1.0 间呼吸，30fps 采样。
 - 尊重 Reduce Motion：所有缓动、弹簧、旋转和脉冲立即落到目标态，且不再请求重绘；同时把 egui 内建 Area、弹层、滚动条和滚动定位的 `animation_time` 置零。显式浮层关闭 Area 自带 fade-in，避免与主题动效叠加。
+- 动效不能作为状态的唯一载体。频繁操作只保留短反馈。
 
 ### 3.7 布局构图
 
@@ -189,6 +215,35 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - Ribbon 在宽度不足时把末尾分组收进溢出菜单；其他工具栏可横滚并显示标准滚动条。
 - 背景图按比例铺满，窗口比例变化时保持原图比例。
 - 布局改动至少核对窄面板与宽窗口，再看中间档。查裁切、重叠、焦点环被切、末尾控件消失。
+
+### 3.8 交互一致性
+
+本节是交互的唯一规范。改浮层、焦点、键盘或命令入口时可用 `.cursor/skills/interaction-consistency/SKILL.md` 做检查，技能与本节冲突时以本节为准。
+
+#### 焦点与浮层
+
+- 浮层打开后焦点进入浮层。菜单和 Select 把焦点放到当前行或首个可用行；命令面板把焦点放到搜索框；Dialog 放到关闭按钮；Drawer 放到关闭按钮。
+- Escape 关闭最上层浮层，并在完全离场后把焦点还给触发器或打开前的控件。
+- 模态层（Dialog、Drawer、CommandPalette）拦截底层指针和 Tab。退场期间禁止重复交互。
+- 同一时刻只开一个模态浮层。新的菜单或弹出层打开前，先关掉当前非模态浮层。
+- 菜单、弹出层不叠出第二层弹出层。需要更多步骤时改用 Dialog 或面板。
+
+#### 键盘
+
+- 菜单、Select、命令面板：方向键移动高亮，Home / End 到首尾可用项，Enter 执行，Esc 关闭。
+- Select 另支持 Space 打开和选择。菜单行在键盘焦点下用 Enter / Space 激活。
+- 命令面板打开后焦点留在搜索框。方向键和 Home / End 只移动结果高亮，不把焦点移进行列表。
+- Tab 顺序稳定。复合控件使用 roving focus。禁用项不进入激活，但菜单本身仍可打开，以便看到不可用命令。
+- 快捷键用 `Keybinding` 的平台文本，不写死 `⌘`。菜单行和命令面板结果在右侧显示快捷键。
+
+#### 反馈与命令
+
+- 每个可执行命令至少有一个可见入口。命令面板用于检索和加速，不作为唯一入口。
+- 命令名清楚，可带分类；不把表情符号写进命令名。
+- 禁用保留布局尺寸，去掉点击、键盘激活和焦点，并向无障碍树公开 disabled。
+- 加载中的按钮保持尺寸，不可重复激活。
+- 危险操作需要明确的文字或确认，不只靠颜色。
+- 状态、进度和差异同时给出文字或图标。次要过程放进 Collapse、菜单或侧栏，不占满主工作面。
 
 ## 4. 控件规范
 
@@ -248,7 +303,8 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 悬停和键盘焦点共用一个 `accent_fill` 实心高亮，同一时刻只高亮一行。
 - 行文字 13/440；快捷键和分组标题 11/530。菜单里有可勾选项时，所有行在左侧保留 16px 勾选列。
 - 菜单图标只给关键动作、位置、设备和可视概念；同一组要么都有要么都没有。传入的图标照常显示，同组内对齐。
-- Select 触发器箭头随展开旋转 180°；弹层 140ms 淡入。Select 触发器聚焦后 Enter / Space 打开；弹层内方向键移动行焦点并自动滚入视野、Home / End 跳到首尾、Enter / Space 选择；Escape 关闭并把焦点还给触发器。
+- Select 触发器箭头随展开旋转 180°；弹层用 `overlay` 140ms 淡入淡出。Select 触发器聚焦后 Enter / Space 打开；弹层内方向键移动行焦点并自动滚入视野、Home / End 跳到首尾、Enter / Space 选择；Escape 关闭并把焦点还给触发器。
+- 菜单打开后焦点进入首个可用行。方向键移动行焦点，Home / End 跳到首尾可用行，Enter / Space 执行当前行，Escape 关闭并把焦点还给触发器。不可用行保持可见且不可聚焦。
 
 ### 4.5 Tabs
 
@@ -263,7 +319,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 - 预设宽度：Normal 480 / Large 680 / XLarge 880；圆角 16；内边距 16。
 - 标题 15/600；正文 13/440；关闭按钮 24×24 圆形。
-- 背景 scrim 与对话框 160ms cubic-out 同步淡入淡出；退场期间禁止重复交互，完全离场后归还焦点；Escape 关闭；点击遮罩关闭由调用方声明。
+- 背景 scrim 与对话框用 `control` 160ms cubic-out 同步淡入淡出；退场期间禁止重复交互，完全离场后归还焦点；Escape 关闭；点击遮罩关闭由调用方声明。
 
 ### 4.7 Toast
 
@@ -271,7 +327,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 卡片：Floating 表面；圆角 12；内边距 12。
 - 标题 13/530；描述 11/440 muted；动作按钮 small。
 - 图标随语气（success / warning / danger / accent）；不要只靠颜色。
-- 入场/退场 180ms cubic-out 淡入淡出，并带 6px 垂直 settle；堆叠位置随生命周期平滑变化。
+- 入场/退场用 `disclosure` 180ms cubic-out 淡入淡出，并带 6px 垂直 settle；堆叠位置随生命周期平滑变化。
 
 ### 4.8 Tooltip
 
@@ -303,7 +359,8 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **ToolbarGroup**：把相关图标按钮放进一个不透明胶囊，必须有可访问名称。一条工具栏最多三组；文字按钮和唯一的主操作放在组外，主操作在最右。
 - **侧栏**：通栏。行用 `ListRow::sidebar(true)`：图标为强调色，选中标题 600 字重。
 - **PrefPane / PrefForm**：分组表单。标题在容器上方，行间用分隔线，开关靠右；窄于 360 时标签和控件上下排列。
-- **CommandPalette**：Modal 表面，内部圆角与外框同心。
+- **Drawer**：默认用 `SNAPPY` 弹簧进出；`Drawer::motion` 可覆盖。Escape、遮罩和关闭按钮可收起。打开后焦点进入抽屉，关闭并完全离场后归还先前焦点。
+- **CommandPalette**：Modal 表面，内部圆角与外框同心。打开后焦点在搜索框。方向键与 Home / End 移动结果高亮，Enter 执行当前命令，Escape 或点击遮罩关闭。结果行右侧显示平台快捷键和分类。进退场用 `overlay` 140ms；退场期间禁止重复交互，完全离场后归还焦点。
 
 ## 5. 文档 Surface
 
@@ -321,7 +378,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 ## 6. 可访问性与 CJK
 
 - 所有控件有可访问名称；图标按钮必须有 label；危险/成功不能只靠颜色。
-- 键盘：Tab 顺序稳定（复合控件使用 roving focus）；方向键 / Home / End / Enter / Space 语义符合 WAI-ARIA；Escape 关闭浮层并归还焦点；输入框、菜单行、Select 选项与 ImageView 有清晰焦点环。分段控件和页签在鼠标点选后不画焦点环，Tab 或方向键聚焦时再画。
+- 键盘：Tab 顺序稳定（复合控件使用 roving focus）；方向键 / Home / End / Enter / Space 语义符合 WAI-ARIA 与 3.8 节；Escape 关闭浮层并归还焦点；输入框、菜单行、Select 选项与 ImageView 有清晰焦点环。分段控件和页签在鼠标点选后不画焦点环，Tab 或方向键聚焦时再画。
 - CJK：Inter 永远带 CJK fallback；中文不使用 `mono`；截断使用省略号，不硬切半个字。
 - 焦点环不能被裁切；滚动容器要为焦点环留出空间。自绘控件只在键盘输入模态下画焦点环，菜单/弹层内的方向键行焦点始终可见。
 
@@ -332,6 +389,8 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 不新增第二套颜色/字号/圆角常量；需要新值时先加进 `spec` 或 `Theme`。
 - 组件必须同时提供：默认态、悬停态、按下态、焦点态、禁用态；有选中语义的补选中态。
 - 新页面或新面板的排布先按 3.7 节检查层级、分组和窄宽度降级。
+- 新浮层、菜单和命令入口先按 3.8 节检查焦点、键盘和关闭路径。
+- 新动效先按 3.6 节选角色，不手写毫秒，并覆盖 Reduce Motion。
 
 ## 8. 验证
 
@@ -339,13 +398,13 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`
 - `cargo check -p web-demo --target wasm32-unknown-unknown`
-- 键盘与动效：`cargo test -p danmo-ui-egui --test keyboard`、`cargo test -p component-gallery --test motion`。
+- 键盘与动效：`cargo test -p danmo-ui-egui --test keyboard`、`cargo test -p danmo-ui-egui --test dialog`、`cargo test -p danmo-ui-egui --test drawer`、`cargo test -p danmo-shell-egui --test command_palette`、`cargo test -p component-gallery --test motion`。
 - 视觉：`cargo test -p component-gallery --test preview_extra -- --ignored --nocapture`，再看 `target/preview-*.png`。
 - 视觉变更后更新 a11y golden 与 kit 快照（`kit_diff` 覆盖 10 深色 + 8 浅色分区）。
 
 ## 9. 归属
 
-- 视觉方向：macOS 27 结构与层级，见 `docs/design-research.md`。字号与控件高度源自 Rust 参考实现（MIT；`office-preview` Apache-2.0）。
+- 视觉方向：macOS 27 结构与层级，见 `docs/design-research.md`。字号与控件高度源自 Rust 参考实现（MIT；`office-preview` Apache-2.0）。交互和动效另吸收 Apple HIG Motion / Menus / Popovers，以及 Linear、Raycast、Figma、Zed 的可复用原则，见同一调研文档。
 - 上游设计来源与完整声明见 `THIRD_PARTY_NOTICES.md`；本仓库不包含上游应用代码。
 - Inter：SIL OFL 1.1。
 - 完整声明见 `THIRD_PARTY_NOTICES.md`。

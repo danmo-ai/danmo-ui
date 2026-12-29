@@ -342,7 +342,7 @@ pub struct Motion {
     pub hover: f32,
     /// Press-down feedback.
     pub press: f32,
-    /// Overlay, popup, tooltip and dialog entrances.
+    /// Menu, select and command palette entrances.
     pub overlay: f32,
     /// Stateful controls: switch, checkbox, radio, tab selection.
     pub control: f32,

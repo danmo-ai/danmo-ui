@@ -33,7 +33,7 @@ shell-egui  markdown   code-view    image      webview    office
 
 - `Palette`：语义色（surface / label / border / accent / success / warning / danger / syntax）。
 - `Typography`：caption 11 / nav 13 / body 13 / prose 14 / title 17 / display 20 / mono 14；Inter 440 / 530 / 600；11 pt 常规提示 / 描述文字用 `Theme::small_font()`。
-- `Spacing`、`Radius`、`Motion`（fast / normal / slow 与 hover / press / overlay / control / disclosure 语义时长）。
+- `Spacing`、`Radius`、`Motion`（`hover` / `press` / `fast` / `overlay` / `control` / `disclosure`，以及留给内建动画的 `normal` / `slow`）。
 - `spec`：字号 / 字重、唯一的圆角刻度、控件几何与焦点环。
 - `Elevation`：Raised / Floating / Modal 三级的双层阴影与 ring。
 
@@ -175,9 +175,9 @@ pulldown-cmark events
 
 ## 10. 动效与强调色
 
-`danmo-ui-core::theme::Motion` 是时长单一来源：`hover` 100ms、`press` 80ms、`overlay` 140ms、`control` 160ms、`disclosure` 180ms（另保留 `fast` / `normal` / `slow`）。`danmo-ui-core::motion` 提供临界阻尼弹簧预设：`SNAPPY`（指示器滑动、抽屉）、`SMOOTH`（进度）、`GENTLE`、`BOUNCY`，以及 `SpringSpec` / `SpringState` 半隐式 Euler 积分。
+`danmo-ui-core::theme::Motion` 是时长单一来源：`hover` 100ms、`press` 80ms、`fast` 100ms、`overlay` 140ms、`control` 160ms、`disclosure` 180ms。`normal` / `slow` 只留给 egui 内建动画和兼容别名。角色与控件归属见 [`design-system.md`](design-system.md) 第 3.6 节。`danmo-ui-core::motion` 提供临界阻尼弹簧预设：`SNAPPY`（指示器滑动、抽屉默认）、`SMOOTH`（进度）、`GENTLE`（大表面，默认不用），以及 `SpringSpec` / `SpringState` 半隐式 Euler 积分。`BOUNCY` 保留但不用于产品控件。
 
-`danmo_ui_egui::motion` 提供 `ease_bool` / `hover` / `press` / `toggle` / `appear` / `forget` / `spring` / `spring_bool` / `pulse_dot`，状态存在 `Context` 中；设置 `set_reduce_motion(ctx, true)` 或环境变量 `DANMO_REDUCE_MOTION=1` 时所有缓动、弹簧、旋转和脉冲立即落到目标值且不请求重绘。动效只作用于 opacity、颜色与位移，不做弹跳；Loader / Skeleton / TextShimmer 以 30fps 采样。
+`danmo_ui_egui::motion` 提供 `ease_bool` / `hover` / `press` / `toggle` / `appear` / `forget` / `spring` / `spring_bool` / `pulse_dot`，状态存在 `Context` 中；设置 `set_reduce_motion(ctx, true)` 或环境变量 `DANMO_REDUCE_MOTION=1` 时所有缓动、弹簧、旋转和脉冲立即落到目标值且不请求重绘。动效只作用于 opacity、颜色与位移，不做弹跳；Loader / Skeleton / TextShimmer 以 30fps 采样。交互合同见设计规范第 3.8 节。
 
 强调色直接取主题的 `text-text-accent`；pressed 在 OKLCH 空间下调亮度，`accent_text`、`accent_fill`、`accent_tint` 与 on-accent 文字来自主题 token，其余半透明派生色由 accent 生成；语义徽标用 `Palette::ink_on(fill)` 按相对亮度选前景，中性面与语义色全部来自主题 token。
 
