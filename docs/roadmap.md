@@ -30,7 +30,7 @@
 - 边界收紧：Composer / ToolCard / MessageBubble 及 Agent 页面组合已从本仓库移除，danmo-ui 只保留通用组件与文档 Surface
 - Markdown：Mermaid 基础 flowchart 与 sequenceDiagram、find 上/下一个、Host 注入的远程图片加载与缓存 / 重试
 - Row / Col 响应式栅格、PrefPane、Inspector empty / stack 组合件
-- 桌面端 JSON 主题系统（theme.json + 47 套 themes.json）；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
+- JSON 主题系统（theme.json，系统蓝亮色 / 暗色）；Slider、InputNumber、RadioGroup、CheckboxGroup、Collapse、ActionCard
 - 独立 WebAssembly 组件演示（`examples/web-demo`）
 - 中文 / 符号字体回退、单色 Noto Emoji 回退、可访问名称、kittest 交互与预览
 - 共享图像 Surface：`ImageView`（缩放 / 平移 / 键盘操作）与 `FrameView`（连续帧纹理复用）

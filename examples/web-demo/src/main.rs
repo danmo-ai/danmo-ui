@@ -379,15 +379,11 @@ impl WebDemo {
     }
 
     fn themes(&mut self, ui: &mut egui::Ui) {
-        Self::intro(
-            ui,
-            "主题",
-            "JSON token 主题：theme.json 为默认，themes.json 覆盖各自的 token。",
-        );
+        Self::intro(ui, "主题", "系统蓝主题：theme.json 提供亮色与暗色 token。");
         let theme = theme(ui.ctx());
         Card::new()
             .title("主题")
-            .subtitle("点击切换，主题与明暗状态写入 URL")
+            .subtitle("系统蓝。主题与明暗状态写入 URL")
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(12.0, 12.0);
