@@ -96,6 +96,52 @@ fn dialog_exit_transition_finishes_before_focus_returns() {
 }
 
 #[test]
+fn dialog_exit_transition_blocks_repeat_activation() {
+    let mut installed = false;
+    let mut harness = Harness::builder()
+        .with_size([720.0, 520.0])
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            move |ui, state: &mut DialogExitState| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                let ctx = ui.ctx().clone();
+                danmo_ui_egui::Dialog::new("exit-block", "设置").show(
+                    &ctx,
+                    &mut state.open,
+                    |ui| {
+                        if danmo_ui_egui::Button::new("确认").show(ui).clicked() {
+                            state.activations += 1;
+                        }
+                    },
+                );
+            },
+            DialogExitState {
+                open: true,
+                activations: 0,
+            },
+        );
+    harness.run_steps(20);
+    harness.key_press(Key::Escape);
+    harness.step();
+    assert!(
+        harness.query_by_label("确认").is_some(),
+        "the dialog remains visible during its exit transition"
+    );
+    harness.get_by_label("确认").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().activations, 0);
+}
+
+#[derive(Default)]
+struct DialogExitState {
+    open: bool,
+    activations: usize,
+}
+
+#[test]
 fn dialog_reduce_motion_skips_exit_transition() {
     let mut installed = false;
     let mut harness = Harness::builder()

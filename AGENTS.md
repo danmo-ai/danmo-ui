@@ -70,8 +70,12 @@ cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
 
 - Layout rules live in `docs/design-system.md` section 3.7. Use
   `.cursor/skills/apple-hig-layout/SKILL.md` only as the checklist when
-  changing layout. Metrics still come from `docs/design-system.md` and
-  `danmo_ui_core::spec`.
+  changing layout. Interaction rules live in section 3.8; use
+  `.cursor/skills/interaction-consistency/SKILL.md` when changing overlays,
+  focus, keyboard or command entry. Motion rules live in section 3.6; use
+  `.cursor/skills/motion-consistency/SKILL.md` when changing durations,
+  springs or Reduce Motion. Metrics still come from `docs/design-system.md`
+  and `danmo_ui_core::spec`.
 - Keep files under ~800 lines where practical; split widget modules.
 - Porting a component: update its row in `docs/design-system.md`, use `spec`
   metrics, and check `THIRD_PARTY_NOTICES.md` for attribution.

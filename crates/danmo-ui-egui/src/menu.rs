@@ -2,7 +2,10 @@
 //!
 //! Metrics come from `spec::menu`. The popup surface is shared with `Select`.
 
-use egui::{Color32, CornerRadius, CursorIcon, Id, Rect, Response, Sense, Ui, Vec2, WidgetInfo};
+use egui::{
+    Color32, CornerRadius, CursorIcon, Id, Key, Modifiers, Rect, Response, Sense, Ui, Vec2,
+    WidgetInfo,
+};
 
 use danmo_ui_core::{spec, Elevation, Icon, Keybinding, Theme};
 
@@ -24,9 +27,14 @@ struct Columns {
     check: bool,
     /// Per group: whether any row has an icon.
     icons: Vec<bool>,
+    /// Enabled rows that can take keyboard focus.
+    items: Vec<Id>,
+    /// Row under the pointer this pass.
+    hovered: Option<Id>,
     /// What the previous pass found.
     seen_check: bool,
     seen_icons: Vec<bool>,
+    seen_hovered: Option<Id>,
 }
 
 fn with_columns<R>(ui: &Ui, f: impl FnOnce(&mut Columns) -> R) -> R {
@@ -40,6 +48,8 @@ fn with_columns<R>(ui: &Ui, f: impl FnOnce(&mut Columns) -> R) -> R {
             columns.last_bottom = None;
             columns.seen_check = std::mem::take(&mut columns.check);
             columns.seen_icons = std::mem::take(&mut columns.icons);
+            columns.seen_hovered = columns.hovered.take();
+            columns.items.clear();
         }
         f(columns)
     })
@@ -243,6 +253,7 @@ impl<'a> MenuButton<'a> {
         if !open {
             motion::forget(ui.ctx(), appear_id);
         }
+        let response = response;
         if self.enabled && ui.is_enabled() {
             egui::Popup::menu(&response)
                 .id(popup_id)
@@ -252,8 +263,15 @@ impl<'a> MenuButton<'a> {
                     popup_body(ui, &theme, appear_id, |ui| {
                         ui.set_min_width(self.width);
                         add(ui);
+                        finish_menu_keyboard(ui, popup_id);
                     });
                 });
+        }
+        let still_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+        if open && !still_open {
+            ui.ctx()
+                .data_mut(|data| data.remove::<bool>(popup_id.with("kbd-open")));
+            response.request_focus();
         }
         response
     }
@@ -280,9 +298,48 @@ pub fn context_menu(response: &Response, add: impl FnOnce(&mut Ui)) -> Response 
             popup_body(ui, &theme, appear_id, |ui| {
                 ui.set_min_width(MENU_MIN_W);
                 add(ui);
+                finish_menu_keyboard(ui, popup_id);
             });
         });
-    response.clone()
+    let response = response.clone();
+    let still_open = egui::Popup::is_id_open(&response.ctx, popup_id);
+    if open && !still_open {
+        response
+            .ctx
+            .data_mut(|data| data.remove::<bool>(popup_id.with("kbd-open")));
+        response.request_focus();
+    }
+    response
+}
+
+/// Move keyboard focus inside an open menu. Select owns its own list keys.
+fn finish_menu_keyboard(ui: &mut Ui, menu_id: Id) {
+    let items = with_columns(ui, |columns| columns.items.clone());
+    if items.is_empty() {
+        return;
+    }
+    let open_key = menu_id.with("kbd-open");
+    let just_opened = !ui
+        .data(|data| data.get_temp::<bool>(open_key))
+        .unwrap_or(false);
+    ui.data_mut(|data| data.insert_temp(open_key, true));
+
+    let jump = ui.input_mut(|input| {
+        if input.consume_key(Modifiers::NONE, Key::Home) {
+            Some(0)
+        } else if input.consume_key(Modifiers::NONE, Key::End) {
+            Some(items.len() - 1)
+        } else {
+            None
+        }
+    });
+    if let Some(index) = jump {
+        ui.memory_mut(|memory| memory.request_focus(items[index]));
+        return;
+    }
+    if just_opened {
+        ui.memory_mut(|memory| memory.request_focus(items[0]));
+    }
 }
 
 /// A menu row with optional icon, shortcut and a leading check/radio column.
@@ -376,7 +433,18 @@ fn menu_row(
         Sense::hover()
     };
     let (rect, response) = allocate_row(ui, Vec2::new(width, ROW_H), sense);
-    let highlighted = response.hovered() || response.has_focus();
+    if enabled {
+        with_columns(ui, |columns| columns.items.push(response.id));
+    }
+    if response.hovered() {
+        with_columns(ui, |columns| columns.hovered = Some(response.id));
+    }
+    // One highlight at a time: the pointer wins over keyboard focus.
+    let hovered = with_columns(ui, |columns| columns.seen_hovered);
+    let highlighted = match hovered {
+        Some(id) => response.id == id,
+        None => response.has_focus(),
+    };
     let ink = popup_row(ui, rect, &response, &theme, enabled, danger, highlighted);
     let painter = ui.painter();
 

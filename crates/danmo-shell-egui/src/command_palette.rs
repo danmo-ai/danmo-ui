@@ -61,7 +61,11 @@ impl<'a> CommandPalette<'a> {
         let was_open = ctx
             .data(|data| data.get_temp::<bool>(was_open_key))
             .unwrap_or(false);
-        if !self.state.open {
+        let theme = theme(ctx);
+        // Keep rendering while the close transition settles. Focus returns only
+        // after the modal has actually left the screen.
+        let fade = motion::ease_bool(ctx, fade_id, self.state.open, theme.motion.overlay);
+        if !self.state.open && fade <= 0.0 {
             if was_open {
                 let previous = ctx
                     .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
@@ -74,46 +78,53 @@ impl<'a> CommandPalette<'a> {
                     data.insert_temp(previous_focus_key, None::<Id>);
                 });
             }
-            // Forget the last fade so the next opening starts from zero.
-            motion::forget(ctx, fade_id);
             return None;
         }
-        if !was_open {
+        if self.state.open && !was_open {
             let previous = ctx.memory(|memory| memory.focused());
             ctx.data_mut(|data| {
                 data.insert_temp(previous_focus_key, previous);
                 data.insert_temp(was_open_key, true);
             });
         }
-        let theme = theme(ctx);
-        // The palette and its scrim ease in together, like the dialogs.
-        let fade = motion::appear(ctx, fade_id, theme.motion.overlay);
 
         let mut step: i32 = 0;
+        let mut jump_end = false;
+        let mut jump_home = false;
         let mut activate = false;
         let mut close = false;
-        ctx.input_mut(|input| {
-            if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                step = 1;
-            }
-            if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                step = -1;
-            }
-            if input.consume_key(Modifiers::NONE, Key::Enter) {
-                activate = true;
-            }
-            if input.consume_key(Modifiers::NONE, Key::Escape) {
-                close = true;
-            }
-        });
+        if self.state.open {
+            ctx.input_mut(|input| {
+                if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
+                    step = 1;
+                }
+                if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
+                    step = -1;
+                }
+                if input.consume_key(Modifiers::NONE, Key::Home) {
+                    jump_home = true;
+                }
+                if input.consume_key(Modifiers::NONE, Key::End) {
+                    jump_end = true;
+                }
+                if input.consume_key(Modifiers::NONE, Key::Enter) {
+                    activate = true;
+                }
+                if input.consume_key(Modifiers::NONE, Key::Escape) {
+                    close = true;
+                }
+            });
+        }
 
         let results: Vec<_> = registry
             .search(&self.state.query)
             .into_iter()
             .take(12)
             .collect();
-        if results.is_empty() {
+        if results.is_empty() || jump_home {
             self.state.selected = 0;
+        } else if jump_end {
+            self.state.selected = results.len() - 1;
         } else {
             let len = results.len() as i32;
             self.state.selected = ((self.state.selected as i32 + step).rem_euclid(len)) as usize;
@@ -128,17 +139,6 @@ impl<'a> CommandPalette<'a> {
         }
         if close {
             self.state.open = false;
-            let previous = ctx
-                .data(|data| data.get_temp::<Option<Id>>(previous_focus_key))
-                .flatten();
-            if let Some(previous) = previous {
-                ctx.memory_mut(|memory| memory.request_focus(previous));
-            }
-            ctx.data_mut(|data| {
-                data.insert_temp(was_open_key, false);
-                data.insert_temp(previous_focus_key, None::<Id>);
-            });
-            return chosen;
         }
 
         let frame = paint::elevated_frame(&theme, Elevation::Modal, theme.radius.dialog)
@@ -158,6 +158,9 @@ impl<'a> CommandPalette<'a> {
         let modal = modal.show(ctx, |ui| {
             paint::show_elevated(ui, frame, &theme, Elevation::Modal, fade, |ui| {
                 ui.set_opacity(fade);
+                if !self.state.open {
+                    ui.disable();
+                }
                 ui.set_width(560.0_f32.min(ctx.content_rect().width() - 48.0).max(240.0));
                 let search_id = ui.make_persistent_id("danmo-command-palette-search");
                 let just_opened = self.state.just_opened;
@@ -310,7 +313,7 @@ impl<'a> CommandPalette<'a> {
             });
         });
 
-        if modal.backdrop_response.clicked() {
+        if self.state.open && modal.backdrop_response.clicked() {
             self.state.open = false;
         }
         chosen

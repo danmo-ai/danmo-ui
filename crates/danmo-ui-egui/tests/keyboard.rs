@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use danmo_ui_egui::{
-    install, PillTabs, SectionTabs, Segmented, Select, TabItem, Table, TableColumn, Tabs, TreeItem,
-    TreeState,
+    install, menu_button, menu_item, PillTabs, SectionTabs, Segmented, Select, TabItem, Table,
+    TableColumn, Tabs, TreeItem, TreeState,
 };
 use egui::Key;
 use egui_kittest::kittest::Queryable;
@@ -102,6 +102,70 @@ fn segmented_supports_arrow_keys() {
         harness.run_steps(2);
         assert_eq!(*selected.borrow(), 2);
     }
+}
+
+#[test]
+fn menu_opens_with_keyboard_focus_and_home_end() {
+    let chosen = Rc::new(RefCell::new(None::<&'static str>));
+    let state = chosen.clone();
+    let mut harness = Harness::builder()
+        .with_step_dt(1.0 / 60.0)
+        .with_size([360.0, 280.0])
+        .build_ui(move |ui| {
+            install(ui.ctx());
+            menu_button(ui, "操作", |ui| {
+                if menu_item(ui, "第一项", None, None, true).clicked() {
+                    *state.borrow_mut() = Some("第一项");
+                }
+                if menu_item(ui, "禁用项", None, None, false).clicked() {
+                    *state.borrow_mut() = Some("禁用项");
+                }
+                if menu_item(ui, "第二项", None, None, true).clicked() {
+                    *state.borrow_mut() = Some("第二项");
+                }
+                if menu_item(ui, "第三项", None, None, true).clicked() {
+                    *state.borrow_mut() = Some("第三项");
+                }
+            });
+        });
+    harness.run_steps(2);
+    harness.get_by_label("操作").click();
+    harness.run_steps(3);
+    assert!(
+        harness.get_by_label("第一项").is_focused(),
+        "opening the menu focuses the first enabled row"
+    );
+    harness.key_press(Key::End);
+    harness.run_steps(2);
+    assert!(
+        harness.get_by_label("第三项").is_focused(),
+        "End moves to the last enabled row"
+    );
+    harness.key_press(Key::Home);
+    harness.run_steps(2);
+    assert!(
+        harness.get_by_label("第一项").is_focused(),
+        "Home moves to the first enabled row"
+    );
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    assert!(
+        harness.get_by_label("第二项").is_focused(),
+        "ArrowDown skips the disabled row"
+    );
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(*chosen.borrow(), Some("第二项"));
+    assert!(
+        harness.query_by_label("第二项").is_none(),
+        "activation closes the menu"
+    );
+    assert!(
+        harness.get_by_label("操作").is_focused(),
+        "closing the menu restores the trigger"
+    );
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
 }
 
 #[test]

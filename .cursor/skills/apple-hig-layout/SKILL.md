@@ -13,11 +13,11 @@ description: 在 danmo-ui 里设计、审查或改布局时使用。布局规则
 - 窗口变窄、分栏折叠、Ribbon / 工具栏溢出、正文换行、焦点环被裁切。
 - 审查“看起来挤、散、对不齐、主次不分”的布局问题。
 
-改颜色、字号、圆角、按钮状态时，回到设计规范其余各节。
+改颜色、字号、圆角、按钮状态时，回到设计规范其余各节。改浮层焦点和键盘时用交互技能。改时长、弹簧和 Reduce Motion 时用动效技能。
 
 ## 权威顺序
 
-1. `docs/design-system.md` 与 `danmo_ui_core` 令牌：颜色、字体、间距、圆角、控件高度，以及第 3.7 节的布局规则。
+1. `docs/design-system.md` 与 `danmo_ui_core` 令牌：颜色、字体、间距、圆角、控件高度，以及第 3.7 节的布局规则。交互看第 3.8 节，动效看第 3.6 节。
 2. 已有布局原语，优先复用：`Card`、`WorkspacePane`、`section_header`、`toolbar`、`Divider`、`Stack`、`SplitPane`、`Row` / `ColSpan`、`AppBar`、`Drawer`、`Collapse`、`Tabs`、`ListRow`、`Tree`。
 3. 阅读栏宽用 `Theme.spacing.reading_width`。宽度档用 `spec::layout`。
 
