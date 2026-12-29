@@ -116,13 +116,17 @@ impl<'a> RangeSlider<'a> {
         } else {
             Sense::hover()
         };
-        let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, spec::control::HEIGHT_SMALL), sense);
+        let (rect, mut response) =
+            ui.allocate_exact_size(Vec2::new(width, spec::control::HEIGHT_SMALL), sense);
         if !enabled && response.has_focus() {
             response.surrender_focus();
         }
         let track = Rect::from_center_size(
             rect.center(),
-            Vec2::new((rect.width() - spec::choice::KNOB_WIDTH).max(10.0), spec::choice::TRACK),
+            Vec2::new(
+                (rect.width() - spec::choice::KNOB_WIDTH).max(10.0),
+                spec::choice::TRACK,
+            ),
         );
         let span = (self.max - self.min).max(f64::EPSILON);
         let to_x = |value: f64| {
@@ -227,7 +231,11 @@ impl<'a> RangeSlider<'a> {
             Pos2::new(to_x(self.value.start), track.top()),
             Pos2::new(to_x(self.value.end), track.bottom()),
         );
-        paint::slider_track(painter, selected, paint::slider_fill(&theme, selected_press, enabled));
+        paint::slider_track(
+            painter,
+            selected,
+            paint::slider_fill(&theme, selected_press, enabled),
+        );
         let ring = crate::focus::ring_visible(ui, enabled && response.has_focus());
         for (index, x) in [to_x(self.value.start), to_x(self.value.end)]
             .into_iter()

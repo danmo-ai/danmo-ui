@@ -127,8 +127,7 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
             let thumb = egui::Rect::from_min_size(
                 egui::Pos2::new(thumb_x, inner.top()),
                 Vec2::new(thumb_w.max(0.0), inner.height()),
-            )
-            ;
+            );
             paint::segment_thumb(ui.painter(), thumb, thumb_radius, &theme, enabled);
         }
         let mut x = inner.left();
@@ -212,4 +211,3 @@ impl<'a, T: Clone + PartialEq> Segmented<'a, T> {
         response
     }
 }
-

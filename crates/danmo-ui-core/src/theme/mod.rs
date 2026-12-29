@@ -310,7 +310,10 @@ impl Elevation {
             color,
         };
         let (near, far) = match self {
-            Self::Raised => (shadow(1, 2, palette.shadow), shadow(1, 4, palette.shadow_far)),
+            Self::Raised => (
+                shadow(1, 2, palette.shadow),
+                shadow(1, 4, palette.shadow_far),
+            ),
             Self::Floating => (
                 shadow(1, 3, palette.shadow),
                 shadow(8, 24, palette.shadow_far),

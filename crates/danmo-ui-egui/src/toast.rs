@@ -156,18 +156,11 @@ impl ToastHost {
                     // Six points of vertical settling make entrance, expiry and
                     // stack movement feel connected without drawing attention.
                     ui.add_space(8.0 + (1.0 - opacity) * 6.0);
-                    let response = egui::Frame::new()
-                        .fill(theme.palette.bg_base)
-                        .stroke(egui::Stroke::new(1.0, theme.palette.elevation_ring))
-                        .corner_radius(egui::CornerRadius::same(6))
-                        .shadow(egui::epaint::Shadow {
-                            offset: [0, 8],
-                            blur: 16,
-                            spread: 0,
-                            color: theme.palette.shadow_far,
-                        })
-                        .inner_margin(egui::Margin::same(12))
-                        .show(ui, |ui| {
+                    let level = danmo_ui_core::Elevation::Floating;
+                    let frame = crate::paint::elevated_frame(&theme, level, theme.radius.card)
+                        .inner_margin(egui::Margin::same(12));
+                    let response =
+                        crate::paint::show_elevated(ui, frame, &theme, level, 1.0, |ui| {
                             ui.set_width(332.0);
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;

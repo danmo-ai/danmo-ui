@@ -56,7 +56,7 @@ impl<'a> ActionCard<'a> {
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
                 let mut frame = egui::Frame::new()
-                    .fill(theme.palette.bg_base)
+                    .fill(theme.palette.bg_group)
                     .stroke(Stroke::new(
                         1.0,
                         if self.selected {
@@ -68,7 +68,10 @@ impl<'a> ActionCard<'a> {
                     .corner_radius(CornerRadius::same(theme.radius.card))
                     .inner_margin(egui::Margin::same(16));
                 if self.selected {
-                    frame = frame.fill(theme.palette.accent_surface);
+                    frame = frame.fill(danmo_ui_core::over(
+                        theme.palette.accent_surface,
+                        theme.palette.bg_group,
+                    ));
                 }
                 frame
                     .show(ui, |ui| {
@@ -90,7 +93,11 @@ impl<'a> ActionCard<'a> {
                             ui.label(rich_text(
                                 &theme,
                                 TextRole::Caption,
-                                theme.palette.label_tertiary,
+                                if self.selected {
+                                    theme.palette.label_secondary
+                                } else {
+                                    theme.palette.label_tertiary
+                                },
                                 description,
                             ));
                         }

@@ -52,7 +52,6 @@ pub use appearance::{
     follow_system_theme, follows_system_theme, set_inactive_window_style, system_theme_mode,
     window_active,
 };
-pub use focus::focus_ring_visible;
 pub use avatar::{Avatar, AvatarKind, AvatarSize};
 pub use button::{Button, ButtonVariant, ControlSize, IconButton};
 pub use chart::{BarChart, ChartPoint, LineChart, Sparkline, StackedBarChart, StackedPoint};
@@ -67,6 +66,7 @@ pub use feedback::{
     Badge, CountBadge, DiffChanges, Notice, Progress, ProgressCircle, Spinner, StatusDot,
     TextShimmer, Tone,
 };
+pub use focus::focus_ring_visible;
 pub use grid::{ColSpan, Row};
 pub use input::{Checkbox, Field, InlineInput, Select, Switch, TextArea, TextInput};
 pub use keycap::{Keycap, KeycapTone, Keycaps};

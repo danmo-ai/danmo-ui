@@ -1,6 +1,6 @@
 //! Collapsible section.
 
-use egui::{CornerRadius, CursorIcon, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{CornerRadius, CursorIcon, Sense, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{Icon, TextRole};
 
@@ -74,16 +74,16 @@ impl<'a> Collapse<'a> {
         if hover_t > 0.0 {
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::same(theme.radius.button),
-                paint::fade(theme.palette.surface_inset_hover, hover_t),
+                CornerRadius::same(theme.radius.row),
+                paint::fade(theme.palette.surface_inset, hover_t),
             );
         }
-        if response.has_focus() {
-            ui.painter().rect_stroke(
+        if crate::focus::ring_visible(ui, response.has_focus()) {
+            crate::paint::focus_ring_inside(
+                ui.painter(),
                 rect,
-                CornerRadius::same(theme.radius.button),
-                Stroke::new(1.5, theme.palette.focus_ring),
-                StrokeKind::Inside,
+                CornerRadius::same(theme.radius.row),
+                &theme,
             );
         }
         let turn = motion::toggle(ui.ctx(), id.with("chevron"), open, theme.motion.disclosure);

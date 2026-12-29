@@ -5,11 +5,11 @@
 //! this module keeps colours and typography on the design system.
 
 use egui::{Response, Ui, Vec2};
-use egui_plot::{Bar, BarChart as PlotBars, Line, Plot, PlotPoints};
+use egui_plot::{AxisHints, Bar, BarChart as PlotBars, Line, Plot, PlotPoints};
 
 use danmo_ui_core::{TextRole, Theme};
 
-use crate::feedback::{tone_colors, Tone};
+use crate::feedback::Tone;
 use crate::theme;
 
 /// One labelled value. `label` is shown on hover and in tooltips.
@@ -80,7 +80,7 @@ impl<'a> BarChart<'a> {
 
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
-        let (_, _, color) = tone_colors(&theme, self.tone);
+        let color = series_color(&theme, self.tone);
         let points = self.points;
         let bars: Vec<Bar> = points
             .iter()
@@ -90,6 +90,7 @@ impl<'a> BarChart<'a> {
                     .width(0.72)
                     .name(point.label.clone())
                     .fill(color)
+                    .stroke(egui::Stroke::NONE)
             })
             .collect();
         let name = self.name.to_owned();
@@ -151,6 +152,7 @@ pub struct StackedBarChart<'a> {
     height: f32,
     axes: bool,
     interactive: bool,
+    categorical: bool,
 }
 
 impl<'a> StackedBarChart<'a> {
@@ -164,6 +166,7 @@ impl<'a> StackedBarChart<'a> {
             name: "series",
             points,
             series,
+            categorical: false,
             height: 160.0,
             axes: true,
             interactive: false,
@@ -191,12 +194,26 @@ impl<'a> StackedBarChart<'a> {
         self
     }
 
+    /// Colour series by position from the categorical chart palette, ignoring
+    /// their tones.
+    pub fn categorical(mut self, categorical: bool) -> Self {
+        self.categorical = categorical;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let colors: Vec<egui::Color32> = self
             .series
             .iter()
-            .map(|(_, tone)| tone_colors(&theme, *tone).2)
+            .enumerate()
+            .map(|(index, (_, tone))| {
+                if self.categorical {
+                    theme.palette.series(index)
+                } else {
+                    series_color(&theme, *tone)
+                }
+            })
             .collect();
         let mut bars: Vec<Bar> = Vec::new();
         for (index, point) in self.points.iter().enumerate() {
@@ -215,7 +232,8 @@ impl<'a> StackedBarChart<'a> {
                         .width(0.72)
                         .base_offset(base)
                         .name(format!("{} · {series_name}", point.label))
-                        .fill(color),
+                        .fill(color)
+                        .stroke(egui::Stroke::NONE),
                 );
                 base += value;
             }
@@ -243,7 +261,7 @@ impl<'a> StackedBarChart<'a> {
                 let color = colors
                     .get(index)
                     .copied()
-                    .unwrap_or_else(|| tone_colors(&theme, *tone).2);
+                    .unwrap_or_else(|| series_color(&theme, *tone));
                 ((*label).to_owned(), color)
             })
             .collect();
@@ -338,7 +356,7 @@ impl<'a> LineChart<'a> {
 
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
-        let (_, _, color) = tone_colors(&theme, self.tone);
+        let color = series_color(&theme, self.tone);
         let points = self.points;
         let series = PlotPoints::new(
             points
@@ -366,7 +384,7 @@ impl<'a> LineChart<'a> {
             })
             .y_axis_formatter(|mark, _| compact(mark.value))
             .show(ui, |plot_ui| {
-                plot_ui.line(Line::new(name, series).color(color).width(1.5).fill(fill));
+                plot_ui.line(Line::new(name, series).color(color).width(2.0).fill(fill));
             })
             .response;
         response
@@ -406,7 +424,7 @@ impl<'a> Sparkline<'a> {
 
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
-        let (_, _, color) = tone_colors(&theme, self.tone);
+        let color = series_color(&theme, self.tone);
         let series = PlotPoints::new(
             self.values
                 .iter()
@@ -437,6 +455,18 @@ impl<'a> Sparkline<'a> {
     }
 }
 
+/// Chart colour for a tone. Series order is blue, orange, green, purple, pink.
+fn series_color(theme: &Theme, tone: Tone) -> egui::Color32 {
+    let p = &theme.palette;
+    match tone {
+        Tone::Accent => p.series(0),
+        Tone::Warning => p.series(1),
+        Tone::Success => p.series(2),
+        Tone::Danger => p.series(4),
+        Tone::Neutral => p.label_tertiary,
+    }
+}
+
 fn plot_base<'a>(
     ui: &mut Ui,
     id_salt: &'a str,
@@ -445,8 +475,20 @@ fn plot_base<'a>(
     interactive: bool,
 ) -> Plot<'a> {
     let theme: Theme = theme(ui.ctx());
-    let _ = theme.font_id(TextRole::Caption);
-    Plot::new(ui.make_persistent_id(id_salt))
+    let axis = |hints: AxisHints<'a>| {
+        hints
+            .tick_label_color(theme.palette.label_tertiary)
+            .tick_label_font(theme.small_font())
+    };
+    let plot = Plot::new(ui.make_persistent_id(id_salt));
+    let plot = if axes {
+        plot.custom_x_axes(vec![axis(AxisHints::new_x())])
+            .custom_y_axes(vec![axis(AxisHints::new_y())])
+    } else {
+        plot
+    };
+    plot.grid_color(theme.palette.label_quaternary)
+        .cursor_color(theme.palette.label_tertiary)
         .height(height)
         .show_axes([axes, axes])
         .show_grid([false, true])

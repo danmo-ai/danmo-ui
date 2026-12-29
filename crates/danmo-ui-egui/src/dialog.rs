@@ -1,8 +1,8 @@
 //! Modal dialogs built on egui's modal container.
 
-use egui::{Align, Context, CornerRadius, Id, Key, Layout, Stroke, Ui};
+use egui::{Align, Context, Id, Key, Layout, Ui};
 
-use danmo_ui_core::{Icon, TextRole};
+use danmo_ui_core::{spec, Elevation, Icon, TextRole};
 
 use crate::{motion, paint, theme};
 
@@ -98,90 +98,66 @@ impl<'a> Dialog<'a> {
             }
             return None;
         }
-        // The reference dialog: layer-01, 12 pt corners, overlay elevation, 16 in.
-        let frame = egui::Frame::new()
-            .fill(theme.palette.bg_base)
-            .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(egui::Margin::same(16))
-            .shadow(egui::epaint::Shadow {
-                offset: [0, 16],
-                blur: 32,
-                spread: 0,
-                color: theme.palette.shadow_far,
-            });
+        let frame = paint::elevated_frame(&theme, Elevation::Modal, theme.radius.dialog)
+            .inner_margin(egui::Margin::same(16));
         let mut close_clicked = false;
         let modal = egui::Modal::new(Id::unique(self.id_salt))
             .backdrop_color(theme.palette.scrim.gamma_multiply(fade))
-            .frame(frame);
+            .frame(egui::Frame::NONE);
         let response = modal.show(ctx, |ui| {
-            ui.set_opacity(fade);
-            if !*open {
-                ui.disable();
-            }
-            let requested = self.width.unwrap_or_else(|| self.size.width());
-            let max_width = (ctx.content_rect().width() - 32.0).max(240.0);
-            ui.set_width(requested.min(max_width));
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(self.title)
-                        .font(theme.medium_font(15.0))
-                        .color(theme.palette.label_primary),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let (rect, response) =
-                        ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::click());
-                    let painter = ui.painter();
-                    let hover_t = motion::hover(
-                        ui.ctx(),
-                        response.id.with("hover"),
-                        response.hovered(),
-                        theme.motion.hover,
-                    );
-                    let press_t = motion::press(
-                        ui.ctx(),
-                        response.id.with("press"),
-                        response.is_pointer_button_down_on(),
-                        theme.motion.press,
-                    );
-                    if hover_t > 0.0 {
-                        painter.rect_filled(
-                            rect,
-                            CornerRadius::same(4),
-                            paint::fade(theme.palette.surface_inset, hover_t * (1.0 - press_t)),
-                        );
+            paint::show_elevated(
+                ui,
+                frame.multiply_with_opacity(fade),
+                &theme,
+                Elevation::Modal,
+                fade,
+                |ui| {
+                    ui.set_opacity(fade);
+                    if !*open {
+                        ui.disable();
                     }
-                    if press_t > 0.0 {
-                        painter.rect_filled(
-                            rect,
-                            CornerRadius::same(4),
-                            paint::fade(theme.palette.surface_inset_hover, press_t),
+                    let requested = self.width.unwrap_or_else(|| self.size.width());
+                    let max_width = (ctx.content_rect().width() - 32.0).max(240.0);
+                    ui.set_width(requested.min(max_width));
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(self.title)
+                                .font(theme.heading_font(spec::HEADING_MEDIUM.size))
+                                .color(theme.palette.label_primary),
                         );
-                    }
-                    Icon::Close.paint(painter, rect.shrink(4.0), theme.palette.label_secondary);
-                    if response.has_focus() {
-                        painter.rect_stroke(
-                            rect.expand(1.0),
-                            CornerRadius::same(4),
-                            Stroke::new(2.0, theme.palette.focus_ring),
-                            egui::StrokeKind::Outside,
-                        );
-                    }
-                    response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, "关闭")
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let (rect, response) = ui.allocate_exact_size(
+                                egui::Vec2::splat(spec::control::HEIGHT_SMALL),
+                                egui::Sense::click(),
+                            );
+                            let painter = ui.painter();
+                            let radius = paint::capsule(rect);
+                            let state = paint::Interaction::of(ui, &response, true, &theme);
+                            painter.rect_filled(rect, radius, state.ghost_fill(&theme));
+                            Icon::Close.paint(
+                                painter,
+                                rect.shrink(6.0),
+                                theme.palette.label_secondary,
+                            );
+                            if crate::focus::ring_visible(ui, response.has_focus()) {
+                                paint::focus_ring(painter, rect, radius, &theme);
+                            }
+                            response.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, "关闭")
+                            });
+                            if opening {
+                                response.request_focus();
+                            }
+                            if response.clicked() {
+                                close_clicked = true;
+                            }
+                        });
                     });
-                    if opening {
-                        response.request_focus();
-                    }
-                    if response.clicked() {
-                        close_clicked = true;
-                    }
-                });
-            });
-            ui.add_space(16.0);
-            let inner = content(ui);
-            ui.set_opacity(1.0);
-            inner
+                    ui.add_space(12.0);
+                    content(ui)
+                },
+            )
+            .inner
         });
 
         let escaped = *open && ctx.input(|i| i.key_pressed(Key::Escape));
@@ -231,7 +207,6 @@ pub fn confirm(
                 if button.show(ui).clicked() {
                     confirmed = true;
                 }
-                ui.add_space(8.0);
                 if crate::Button::new(cancel_label).show(ui).clicked() {
                     close_requested = true;
                 }

@@ -130,7 +130,12 @@ impl<'a> Tabs<'a> {
             if tab_response.has_focus() {
                 focused_index = Some(index);
                 if crate::focus::ring_visible(ui, true) {
-                    crate::paint::focus_ring_inside(ui.painter(), tab_rect.shrink(3.0), CornerRadius::same(theme.radius.button), &theme);
+                    crate::paint::focus_ring_inside(
+                        ui.painter(),
+                        tab_rect.shrink(3.0),
+                        CornerRadius::same(theme.radius.button),
+                        &theme,
+                    );
                 }
             }
             let color = if !enabled {

@@ -1,6 +1,6 @@
 //! Right-hand inspector panel with collapsible sections and property rows.
 
-use egui::{CornerRadius, CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
+use egui::{CornerRadius, CursorIcon, Response, Sense, Ui, Vec2};
 
 use danmo_ui_core::{Icon, TextRole};
 use danmo_ui_egui::{rich_text, ThemeExt};
@@ -72,8 +72,10 @@ pub fn inspector_section_default<R>(
         .data(|data| data.get_temp::<bool>(id))
         .unwrap_or(default_open);
 
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), danmo_ui_core::spec::row::HEIGHT),
+        Sense::click(),
+    );
     if response.clicked() {
         open = !open;
         ui.data_mut(|data| data.insert_temp(id, open));
@@ -87,16 +89,16 @@ pub fn inspector_section_default<R>(
     if hover_t > 0.0 {
         ui.painter().rect_filled(
             rect,
-            CornerRadius::same(theme.radius.button),
-            theme.palette.surface_inset_hover.gamma_multiply(hover_t),
+            CornerRadius::same(theme.radius.row),
+            theme.palette.surface_inset.gamma_multiply(hover_t),
         );
     }
-    if response.has_focus() {
-        ui.painter().rect_stroke(
+    if danmo_ui_egui::focus_ring_visible(ui, response.has_focus()) {
+        danmo_ui_egui::paint::focus_ring_inside(
+            ui.painter(),
             rect,
-            CornerRadius::same(theme.radius.button),
-            Stroke::new(1.5, theme.palette.focus_ring),
-            StrokeKind::Inside,
+            CornerRadius::same(theme.radius.row),
+            &theme,
         );
     }
     let turn =
@@ -168,7 +170,7 @@ pub fn inspector_callout(ui: &mut Ui, tone: danmo_ui_egui::Tone, title: &str, bo
     let (fill, border, accent) = danmo_ui_egui::feedback::tone_colors(&theme, tone);
     egui::Frame::new()
         .fill(fill)
-        .stroke(egui::Stroke::new(1.0, border))
+        .stroke(egui::Stroke::new(1.0, border.gamma_multiply(0.6)))
         .corner_radius(egui::CornerRadius::same(theme.radius.control))
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {

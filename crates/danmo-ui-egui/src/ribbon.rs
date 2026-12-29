@@ -267,8 +267,11 @@ fn paint_divider(ui: &mut Ui, theme: &Theme) {
         Vec2::new(1.0, ROW_H + GROUP_GAP + CAPTION_H),
         Sense::hover(),
     );
-    ui.painter()
-        .rect_filled(divider, CornerRadius::ZERO, theme.palette.border_hairline);
+    ui.painter().rect_filled(
+        divider.shrink2(Vec2::new(0.0, 4.0)),
+        CornerRadius::ZERO,
+        theme.palette.separator,
+    );
     ui.add_space(DIVIDER_GAP);
 }
 
@@ -291,7 +294,13 @@ pub fn ribbon_toggle_enabled(
     on: bool,
     enabled: bool,
 ) -> bool {
+    // A toggled format keeps a filled backing so state is not colour alone.
     IconButton::new(icon, label)
+        .variant(if on {
+            crate::ButtonVariant::Secondary
+        } else {
+            crate::ButtonVariant::Ghost
+        })
         .selected(on)
         .enabled(enabled)
         .show(ui)

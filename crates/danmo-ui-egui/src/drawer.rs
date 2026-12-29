@@ -1,6 +1,6 @@
 //! Overlay side drawer with scrim, slide animation and Escape dismissal.
 
-use egui::{Align, Context, Id, Key, Layout, Margin, Order, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use egui::{Align, Context, Id, Key, Layout, Margin, Order, Pos2, Rect, Sense, Ui, Vec2};
 
 use danmo_ui_core::motion::SpringSpec;
 use danmo_ui_core::{Icon, TextRole};
@@ -205,23 +205,15 @@ impl<'a> Drawer<'a> {
                 ui.set_clip_rect(screen);
                 ui.add_enabled_ui(open, |ui| {
                     let mut close = false;
-                    let shadow = egui::epaint::Shadow {
-                        offset: match side {
-                            DrawerSide::Left => [10, 0],
-                            DrawerSide::Right => [-10, 0],
-                        },
-                        blur: 28,
-                        spread: 0,
-                        color: theme.palette.shadow,
+                    let level = danmo_ui_core::Elevation::Modal;
+                    let mut shadow = theme.elevation(level).far;
+                    shadow.offset = match side {
+                        DrawerSide::Left => [10, 0],
+                        DrawerSide::Right => [-10, 0],
                     };
-                    let frame = egui::Frame::new()
-                        .fill(theme.palette.bg_elevated)
-                        .stroke(Stroke::new(1.0, theme.palette.elevation_ring))
+                    let frame = crate::paint::elevated_frame(&theme, level, 0)
                         .inner_margin(Margin::same(INNER_MARGIN.round() as i8))
-                        .shadow(egui::epaint::Shadow {
-                            color: theme.palette.shadow_far,
-                            ..shadow
-                        });
+                        .shadow(shadow);
                     let body = frame.show(ui, |ui| {
                         ui.set_width(width - INNER_MARGIN * 2.0);
                         ui.set_min_height(screen.height() - INNER_MARGIN * 2.0);

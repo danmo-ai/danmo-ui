@@ -109,7 +109,11 @@ impl<'a> InlineInput<'a> {
             );
             painter.rect_filled(
                 prefix_rect,
-                egui::CornerRadius { ne: 0, se: 0, ..radius },
+                egui::CornerRadius {
+                    ne: 0,
+                    se: 0,
+                    ..radius
+                },
                 p.surface_inset,
             );
             let g = painter.layout_no_wrap(prefix.to_owned(), font, p.label_secondary);
@@ -130,7 +134,9 @@ impl<'a> InlineInput<'a> {
                 p.border_subtle,
             );
         }
-        paint::field_border(painter, rect, radius, &theme, false, enabled, false, hover_t, focus_t);
+        paint::field_border(
+            painter, rect, radius, &theme, false, enabled, false, hover_t, focus_t,
+        );
         edit_response
             .widget_info(|| WidgetInfo::labeled(egui::Role::TextInput, enabled, "行内输入"));
         let mut response = response;

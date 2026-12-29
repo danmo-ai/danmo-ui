@@ -965,7 +965,10 @@ impl WebViewPanel {
                     icon.paint(ui.painter(), site, color);
                     let site_zone = egui::Rect::from_min_size(
                         field_min,
-                        egui::vec2(spec::field::INSET_X + spec::control::ICON + spec::field::ICON_GAP, spec::control::HEIGHT),
+                        egui::vec2(
+                            spec::field::INSET_X + spec::control::ICON + spec::field::ICON_GAP,
+                            spec::control::HEIGHT,
+                        ),
                     );
                     if ui.rect_contains_pointer(site_zone) {
                         Tooltip::new(tip).above().show(&field);

@@ -210,9 +210,17 @@ impl<'a> TextInput<'a> {
                 inset
             };
         let show_clear = enabled && self.clearable && !self.multiline && !self.value.is_empty();
-        let right = rect.right() - if show_clear { spec::field::CLEAR + 8.0 } else { inset };
+        let right = rect.right()
+            - if show_clear {
+                spec::field::CLEAR + 8.0
+            } else {
+                inset
+            };
         let (top, bottom) = if self.multiline {
-            (rect.top() + spec::field::INSET_X, rect.bottom() - spec::field::INSET_X)
+            (
+                rect.top() + spec::field::INSET_X,
+                rect.bottom() - spec::field::INSET_X,
+            )
         } else {
             (rect.top() + 6.0, rect.bottom() - 6.0)
         };
@@ -362,7 +370,9 @@ impl<'a> TextInput<'a> {
             }
         }
 
-        paint::field_border(painter, rect, radius, theme, quiet, enabled, invalid, hover_t, focus_t);
+        paint::field_border(
+            painter, rect, radius, theme, quiet, enabled, invalid, hover_t, focus_t,
+        );
 
         let name = self
             .a11y_name

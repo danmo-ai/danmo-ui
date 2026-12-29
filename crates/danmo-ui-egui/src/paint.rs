@@ -19,7 +19,11 @@ pub(crate) fn fade(color: Color32, t: f32) -> Color32 {
 
 /// Fully rounded ends for `rect`.
 pub(crate) fn capsule(rect: Rect) -> CornerRadius {
-    CornerRadius::same((rect.width().min(rect.height()) / 2.0).ceil().clamp(0.0, 255.0) as u8)
+    CornerRadius::same(
+        (rect.width().min(rect.height()) / 2.0)
+            .ceil()
+            .clamp(0.0, 255.0) as u8,
+    )
 }
 
 /// `radius` clamped to what `rect` can show, then grown or shrunk by `delta`.
@@ -158,7 +162,12 @@ impl Interaction {
         }
         let ctx = ui.ctx();
         Self {
-            hover: motion::hover(ctx, response.id.with("hover"), response.hovered(), theme.motion.hover),
+            hover: motion::hover(
+                ctx,
+                response.id.with("hover"),
+                response.hovered(),
+                theme.motion.hover,
+            ),
             press: motion::press(
                 ctx,
                 response.id.with("press"),
@@ -208,7 +217,13 @@ pub fn focus_ring_inside(painter: &Painter, rect: Rect, radius: CornerRadius, th
 }
 
 /// Soft halo around a focused text field.
-pub(crate) fn focus_halo(painter: &Painter, rect: Rect, radius: CornerRadius, color: Color32, t: f32) {
+pub(crate) fn focus_halo(
+    painter: &Painter,
+    rect: Rect,
+    radius: CornerRadius,
+    color: Color32,
+    t: f32,
+) {
     if t <= 0.0 {
         return;
     }
@@ -259,7 +274,11 @@ pub(crate) fn field_border(
         mix(p.border, p.border_strong, 0.5 + 0.5 * hover)
     };
     let accent = if invalid { p.danger } else { p.focus_ring };
-    let color = if invalid { p.danger } else { mix(rest, accent, focus) };
+    let color = if invalid {
+        p.danger
+    } else {
+        mix(rest, accent, focus)
+    };
     focus_halo(painter, rect, radius, accent, focus);
     painter.rect_stroke(
         rect,
@@ -294,7 +313,12 @@ pub(crate) fn choice_body(
     if !enabled {
         let fill = disabled_on(p.control_fill_pressed, Color32::TRANSPARENT, p.bg_page);
         painter.rect_filled(rect, radius, fill);
-        painter.rect_stroke(rect, radius, Stroke::new(1.0, dim(p.border_strong)), StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0, dim(p.border_strong)),
+            StrokeKind::Inside,
+        );
         return disabled_on(p.label_primary, p.control_fill_pressed, p.bg_page);
     }
     let on_fill = accent_state(theme, state);
@@ -309,14 +333,29 @@ pub(crate) fn choice_body(
 }
 
 /// Raised thumb of a segmented control or pill tabs.
-pub(crate) fn segment_thumb(painter: &Painter, rect: Rect, radius: CornerRadius, theme: &Theme, enabled: bool) {
+pub(crate) fn segment_thumb(
+    painter: &Painter,
+    rect: Rect,
+    radius: CornerRadius,
+    theme: &Theme,
+    enabled: bool,
+) {
     let p = &theme.palette;
     if enabled {
         near_shadow(painter, rect, radius, theme);
         painter.rect_filled(rect, radius, p.bg_segment);
-        painter.rect_stroke(rect, radius, Stroke::new(0.5, p.border_subtle), StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(0.5, p.border_subtle),
+            StrokeKind::Inside,
+        );
     } else {
-        painter.rect_filled(rect, radius, disabled_on(p.bg_segment, Color32::TRANSPARENT, p.bg_page));
+        painter.rect_filled(
+            rect,
+            radius,
+            disabled_on(p.bg_segment, Color32::TRANSPARENT, p.bg_page),
+        );
     }
 }
 
@@ -325,7 +364,10 @@ pub(crate) fn slider_knob(center: egui::Pos2, hover: f32, press: f32) -> Rect {
     let grow = hover + press;
     Rect::from_center_size(
         center,
-        egui::vec2(spec::choice::KNOB_WIDTH + grow, spec::choice::KNOB_HEIGHT + grow),
+        egui::vec2(
+            spec::choice::KNOB_WIDTH + grow,
+            spec::choice::KNOB_HEIGHT + grow,
+        ),
     )
 }
 
@@ -358,7 +400,11 @@ pub(crate) fn knob(painter: &Painter, rect: Rect, theme: &Theme, enabled: bool) 
             StrokeKind::Outside,
         );
     } else {
-        painter.rect_filled(rect, radius, disabled_on(p.switch_thumb, p.track_fill, p.bg_page));
+        painter.rect_filled(
+            rect,
+            radius,
+            disabled_on(p.switch_thumb, p.track_fill, p.bg_page),
+        );
     }
 }
 
@@ -369,9 +415,18 @@ mod tests {
     #[test]
     fn focus_radius_follows_the_offset() {
         let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(80.0, 28.0));
-        assert_eq!(offset_radius(rect, CornerRadius::same(6), 1.0), CornerRadius::same(7));
-        assert_eq!(offset_radius(rect, CornerRadius::same(255), 1.0), CornerRadius::same(15));
-        assert_eq!(offset_radius(rect, CornerRadius::ZERO, 1.0), CornerRadius::ZERO);
+        assert_eq!(
+            offset_radius(rect, CornerRadius::same(6), 1.0),
+            CornerRadius::same(7)
+        );
+        assert_eq!(
+            offset_radius(rect, CornerRadius::same(255), 1.0),
+            CornerRadius::same(15)
+        );
+        assert_eq!(
+            offset_radius(rect, CornerRadius::ZERO, 1.0),
+            CornerRadius::ZERO
+        );
     }
 
     #[test]
@@ -383,7 +438,13 @@ mod tests {
 
     #[test]
     fn press_overrides_hover() {
-        let state = Interaction { hover: 1.0, press: 1.0 };
-        assert_eq!(state.blend(Color32::BLACK, Color32::RED, Color32::WHITE), Color32::WHITE);
+        let state = Interaction {
+            hover: 1.0,
+            press: 1.0,
+        };
+        assert_eq!(
+            state.blend(Color32::BLACK, Color32::RED, Color32::WHITE),
+            Color32::WHITE
+        );
     }
 }

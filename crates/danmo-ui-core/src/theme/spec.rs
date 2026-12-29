@@ -231,7 +231,11 @@ impl ControlScale {
                 control::RADIUS_SMALL,
             ),
             Self::Normal => (control::HEIGHT, control::PAD, control::RADIUS),
-            Self::Large => (control::HEIGHT_LARGE, control::PAD_LARGE, control::RADIUS_LARGE),
+            Self::Large => (
+                control::HEIGHT_LARGE,
+                control::PAD_LARGE,
+                control::RADIUS_LARGE,
+            ),
         }
     }
 }

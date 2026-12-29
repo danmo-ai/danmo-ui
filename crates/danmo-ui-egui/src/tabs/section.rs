@@ -142,7 +142,12 @@ impl<'a> SectionTabs<'a> {
             if tab_response.has_focus() {
                 focused_index = Some(index);
                 if crate::focus::ring_visible(ui, true) {
-                    crate::paint::focus_ring_inside(ui.painter(), tab_rect.shrink(1.0), radius, &theme);
+                    crate::paint::focus_ring_inside(
+                        ui.painter(),
+                        tab_rect.shrink(1.0),
+                        radius,
+                        &theme,
+                    );
                 }
             }
 

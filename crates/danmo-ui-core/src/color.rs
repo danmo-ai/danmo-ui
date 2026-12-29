@@ -85,8 +85,7 @@ pub fn ensure_contrast(color: Color32, against: Color32, target: f32) -> Color32
     if contrast_ratio(color, against) >= target {
         return color;
     }
-    let lighten =
-        contrast_ratio(Color32::WHITE, against) > contrast_ratio(Color32::BLACK, against);
+    let lighten = contrast_ratio(Color32::WHITE, against) > contrast_ratio(Color32::BLACK, against);
     let mut candidate = Oklch::from_color(color);
     loop {
         candidate.l = (candidate.l + if lighten { 0.01 } else { -0.01 }).clamp(0.0, 1.0);
@@ -212,7 +211,10 @@ mod tests {
         let fixed = ensure_contrast(blue, Color32::WHITE, 4.5);
         assert!(contrast_ratio(fixed, Color32::WHITE) >= 4.5);
         assert!((Oklch::from_color(fixed).h - Oklch::from_color(blue).h).abs() < 4.0);
-        assert_eq!(ensure_contrast(Color32::BLACK, Color32::WHITE, 4.5), Color32::BLACK);
+        assert_eq!(
+            ensure_contrast(Color32::BLACK, Color32::WHITE, 4.5),
+            Color32::BLACK
+        );
     }
 
     #[test]

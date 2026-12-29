@@ -30,7 +30,7 @@ pub fn make_style(theme: &Theme) -> Style {
     let inactive = WidgetVisuals {
         bg_fill: p.control_fill,
         weak_bg_fill: p.control_fill,
-        bg_stroke: Stroke::new(1.0, egui::Color32::TRANSPARENT),
+        bg_stroke: Stroke::new(1.0, p.border_subtle),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_primary),
         expansion: 0.0,
@@ -38,7 +38,7 @@ pub fn make_style(theme: &Theme) -> Style {
     let hovered = WidgetVisuals {
         bg_fill: p.control_fill_hover,
         weak_bg_fill: p.control_fill_hover,
-        bg_stroke: Stroke::new(1.0, egui::Color32::TRANSPARENT),
+        bg_stroke: Stroke::new(1.0, p.border),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_primary),
         expansion: 0.0,
@@ -46,7 +46,7 @@ pub fn make_style(theme: &Theme) -> Style {
     let active = WidgetVisuals {
         bg_fill: p.control_fill_pressed,
         weak_bg_fill: p.control_fill_pressed,
-        bg_stroke: Stroke::new(1.0, egui::Color32::TRANSPARENT),
+        bg_stroke: Stroke::new(1.0, p.border),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_primary),
         expansion: 0.0,
@@ -54,7 +54,7 @@ pub fn make_style(theme: &Theme) -> Style {
     let open = WidgetVisuals {
         bg_fill: p.control_fill_pressed,
         weak_bg_fill: p.control_fill_pressed,
-        bg_stroke: Stroke::new(1.0, egui::Color32::TRANSPARENT),
+        bg_stroke: Stroke::new(1.0, p.border),
         corner_radius: radius,
         fg_stroke: Stroke::new(1.0, p.label_primary),
         expansion: 0.0,

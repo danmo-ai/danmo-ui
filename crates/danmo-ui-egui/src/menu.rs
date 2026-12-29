@@ -162,7 +162,7 @@ pub(crate) fn popup_body<R>(
         paint::popup_frame(theme),
         theme,
         Elevation::Floating,
-        appear,
+        1.0,
         add,
     )
     .inner

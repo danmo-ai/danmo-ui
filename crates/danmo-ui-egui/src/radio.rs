@@ -128,7 +128,8 @@ impl<'a, T: Clone + PartialEq> RadioGroup<'a, T> {
                 };
                 let state = paint::Interaction::of(ui, &response, enabled, &theme);
                 let radius = paint::capsule(circle);
-                let ink = paint::choice_body(painter, circle, radius, &theme, state, select_t, enabled);
+                let ink =
+                    paint::choice_body(painter, circle, radius, &theme, state, select_t, enabled);
                 if select_t > 0.0 {
                     painter.circle_filled(circle.center(), 3.0 * select_t, ink);
                 }

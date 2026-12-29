@@ -11,6 +11,7 @@ pub struct Switch<'a> {
     label: &'a str,
     description: Option<&'a str>,
     enabled: bool,
+    a11y_name: Option<&'a str>,
 }
 
 impl<'a> Switch<'a> {
@@ -20,6 +21,7 @@ impl<'a> Switch<'a> {
             label,
             description: None,
             enabled: true,
+            a11y_name: None,
         }
     }
 
@@ -30,6 +32,12 @@ impl<'a> Switch<'a> {
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Accessible name for a switch whose visible label lives elsewhere.
+    pub fn accessible_name(mut self, name: &'a str) -> Self {
+        self.a11y_name = Some(name);
         self
     }
 
@@ -65,7 +73,7 @@ impl<'a> Switch<'a> {
         let label_h = label.size().y;
         let text_h = label_h + description.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
         let track = Vec2::new(spec::choice::SWITCH_WIDTH, spec::choice::SWITCH_HEIGHT);
-        let gap = 8.0;
+        let gap = if self.label.is_empty() { 0.0 } else { 8.0 };
         let height = text_h.max(20.0);
         let sense = if enabled {
             Sense::click()
@@ -109,7 +117,10 @@ impl<'a> Switch<'a> {
         let x_off = track_rect.left() + inset;
         let x_on = track_rect.right() - inset - knob_w;
         let knob_rect = egui::Rect::from_min_size(
-            egui::Pos2::new(x_off + (x_on - x_off) * t.clamp(0.0, 1.0), track_rect.top() + inset),
+            egui::Pos2::new(
+                x_off + (x_on - x_off) * t.clamp(0.0, 1.0),
+                track_rect.top() + inset,
+            ),
             Vec2::new(knob_w, knob_h),
         );
         paint::knob(painter, knob_rect, &theme, enabled);
@@ -137,7 +148,9 @@ impl<'a> Switch<'a> {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
         }
         let on = *self.on;
-        let name = if self.label.is_empty() {
+        let name = if let Some(name) = self.a11y_name {
+            name
+        } else if self.label.is_empty() {
             "切换"
         } else {
             self.label

@@ -78,11 +78,11 @@ impl<'a> InputNumber<'a> {
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let frame = egui::Frame::new()
             .fill(if enabled {
-                theme.palette.fill_secondary
+                theme.palette.bg_field
             } else {
                 theme.palette.surface_inset
             })
-            .stroke(Stroke::new(1.0, theme.palette.border_subtle))
+            .stroke(Stroke::new(1.0, theme.palette.border))
             .corner_radius(CornerRadius::same(theme.radius.input))
             .inner_margin(egui::Margin::symmetric(4, 3));
         let inner = ui

@@ -263,7 +263,16 @@ impl<'a> Button<'a> {
             f32::from(self.selected)
         };
         let radius = shape(ui, rect, radius, self.capsule);
-        paint_surface(ui.painter(), rect, radius, &theme, look, enabled, state, selected_t);
+        paint_surface(
+            ui.painter(),
+            rect,
+            radius,
+            &theme,
+            look,
+            enabled,
+            state,
+            selected_t,
+        );
         let painter = ui.painter();
         if interactive && crate::focus::ring_visible(ui, enabled_response.has_focus()) {
             ring(ui, rect, radius, &theme);
@@ -456,20 +465,23 @@ impl<'a> IconButton<'a> {
         };
         let look = Look::resolve(ui, self.variant, self.selected, enabled);
         let radius = shape(ui, rect, radius, self.capsule);
-        paint_surface(ui.painter(), rect, radius, &theme, look, enabled, state, selected_t);
+        paint_surface(
+            ui.painter(),
+            rect,
+            radius,
+            &theme,
+            look,
+            enabled,
+            state,
+            selected_t,
+        );
         if interactive && crate::focus::ring_visible(ui, response.has_focus()) {
             ring(ui, rect, radius, &theme);
         }
         let base = button_base(&theme, look);
         let ink = base.ink(base.text, &theme, enabled);
         if self.loading {
-            crate::feedback::spinner_at(
-                ui,
-                rect.center().x,
-                rect.center().y,
-                icon_size * 0.8,
-                ink,
-            );
+            crate::feedback::spinner_at(ui, rect.center().x, rect.center().y, icon_size * 0.8, ink);
         } else {
             self.icon.paint(
                 ui.painter(),
@@ -636,7 +648,11 @@ fn paint_surface(
     }
     if !enabled {
         if fill.a() > 0 {
-            painter.rect_filled(rect, radius, paint::disabled_on(fill, Color32::TRANSPARENT, p.bg_page));
+            painter.rect_filled(
+                rect,
+                radius,
+                paint::disabled_on(fill, Color32::TRANSPARENT, p.bg_page),
+            );
         }
         return;
     }
@@ -646,7 +662,13 @@ fn paint_surface(
     }
     painter.rect_filled(rect, radius, fill);
     if primary {
-        paint::lit_top_for_theme(theme, painter, rect, radius, paint::fade(p.elevation_lit, 1.0 - state.press));
+        paint::lit_top_for_theme(
+            theme,
+            painter,
+            rect,
+            radius,
+            paint::fade(p.elevation_lit, 1.0 - state.press),
+        );
     }
 }
 
@@ -689,10 +711,17 @@ mod tests {
     #[test]
     fn filled_buttons_keep_contrast_when_pressed() {
         for theme in [Theme::light(), Theme::dark()] {
-            for variant in [ButtonVariant::Primary, ButtonVariant::Secondary, ButtonVariant::Danger] {
+            for variant in [
+                ButtonVariant::Primary,
+                ButtonVariant::Secondary,
+                ButtonVariant::Danger,
+            ] {
                 let base = button_base(&theme, Look::new(variant, false, true, true));
                 for fill in [base.fill, base.hover, base.press] {
-                    let ratio = danmo_ui_core::contrast_ratio(base.text, over(fill, theme.palette.bg_group));
+                    let ratio = danmo_ui_core::contrast_ratio(
+                        base.text,
+                        over(fill, theme.palette.bg_group),
+                    );
                     assert!(ratio >= 4.5, "{:?} {variant:?}: {ratio}", theme.mode);
                 }
             }

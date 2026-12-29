@@ -141,10 +141,17 @@ impl<'a> Slider<'a> {
         };
         let track = egui::Rect::from_center_size(
             rect.center(),
-            Vec2::new((rect.width() - spec::choice::KNOB_WIDTH).max(1.0), spec::choice::TRACK),
+            Vec2::new(
+                (rect.width() - spec::choice::KNOB_WIDTH).max(1.0),
+                spec::choice::TRACK,
+            ),
         );
         let painter = ui.painter();
-        paint::slider_track(painter, track, paint::enabled_or_dim(theme.palette.track_fill, enabled));
+        paint::slider_track(
+            painter,
+            track,
+            paint::enabled_or_dim(theme.palette.track_fill, enabled),
+        );
         if let Some(value_rect) = value_rect {
             painter.text(
                 egui::Pos2::new(value_rect.right(), value_rect.center().y),
@@ -216,7 +223,11 @@ impl<'a> Slider<'a> {
             track.min,
             Vec2::new(track.width() * fraction, track.height()),
         );
-        paint::slider_track(painter, filled, paint::slider_fill(&theme, press_t, enabled));
+        paint::slider_track(
+            painter,
+            filled,
+            paint::slider_fill(&theme, press_t, enabled),
+        );
         let knob_x = track.left() + track.width() * fraction;
         let knob = paint::slider_knob(egui::Pos2::new(knob_x, track.center().y), hover_t, press_t);
         paint::knob(painter, knob, &theme, enabled);

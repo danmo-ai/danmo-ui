@@ -70,9 +70,10 @@ impl CjkFace {
 
 /// Register the body CJK face for proportional and monospace text.
 fn add_cjk_body(fonts: &mut FontDefinitions, key: &str, bytes: &Arc<Vec<u8>>, index: u32) {
-    fonts
-        .font_data
-        .insert(key.to_owned(), Arc::new(cjk_font_data(bytes, index, INTER_440, 0)));
+    fonts.font_data.insert(
+        key.to_owned(),
+        Arc::new(cjk_font_data(bytes, index, INTER_440, 0)),
+    );
     push_font(fonts, FontFamily::Proportional, key);
     let mono = mono_face(fonts).map(|data| cjk_font_data(bytes, index, data.bytes(), data.index));
     match mono {
@@ -112,9 +113,14 @@ pub fn install_system_cjk_fonts(ctx: &Context) -> Option<PathBuf> {
 
     if let Some(cjk) = &cjk {
         add_cjk_body(&mut fonts, CJK_KEY, &cjk.bytes, cjk.body);
-        for (key, face) in [(CJK_MEDIUM_KEY, &cjk.medium), (CJK_HEADING_KEY, &cjk.heading)] {
+        for (key, face) in [
+            (CJK_MEDIUM_KEY, &cjk.medium),
+            (CJK_HEADING_KEY, &cjk.heading),
+        ] {
             if let Some(face) = face {
-                fonts.font_data.insert(key.to_owned(), Arc::new(face.data()));
+                fonts
+                    .font_data
+                    .insert(key.to_owned(), Arc::new(face.data()));
             }
         }
     }
@@ -241,8 +247,10 @@ fn calibrate_mono(fonts: &mut FontDefinitions) {
     let (Some(key), Some(data)) = (mono_key(fonts), mono_face(fonts)) else {
         return;
     };
-    let x_height = |bytes: &[u8], index| ink_extent(&Face::parse(bytes, index).ok()?, 'x').map(|e| e.1);
-    if let (Some(latin), Some(mono)) = (x_height(INTER_440, 0), x_height(data.bytes(), data.index)) {
+    let x_height =
+        |bytes: &[u8], index| ink_extent(&Face::parse(bytes, index).ok()?, 'x').map(|e| e.1);
+    if let (Some(latin), Some(mono)) = (x_height(INTER_440, 0), x_height(data.bytes(), data.index))
+    {
         let mut data = (*data).clone();
         data.tweak.scale = (latin / mono).clamp(0.9, 1.1);
         fonts.font_data.insert(key, Arc::new(data));
@@ -482,15 +490,17 @@ fn heavier_face(
             });
         }
     }
-    sibling_faces(&fonts.path, target).into_iter().find_map(|path| {
-        let bytes = Arc::new(fs::read(path).ok()?);
-        let index = pick_face(&bytes, family, target)?;
-        usable(&bytes, index).then_some(CjkFace {
-            bytes,
-            index,
-            variable_weight: None,
+    sibling_faces(&fonts.path, target)
+        .into_iter()
+        .find_map(|path| {
+            let bytes = Arc::new(fs::read(path).ok()?);
+            let index = pick_face(&bytes, family, target)?;
+            usable(&bytes, index).then_some(CjkFace {
+                bytes,
+                index,
+                variable_weight: None,
+            })
         })
-    })
 }
 
 /// Files next to `path` that conventionally hold a heavier weight.
@@ -513,7 +523,10 @@ fn sibling_faces(path: &Path, target: u16) -> Vec<PathBuf> {
     } else {
         Vec::new()
     };
-    names.into_iter().map(|name| path.with_file_name(name)).collect()
+    names
+        .into_iter()
+        .map(|name| path.with_file_name(name))
+        .collect()
 }
 
 fn parse_override(spec: &str) -> (PathBuf, u32) {
@@ -703,11 +716,17 @@ mod tests {
     #[test]
     fn heavier_siblings_follow_platform_naming() {
         let noto = Path::new("/fonts/NotoSansCJK-Regular.ttc");
-        assert_eq!(sibling_faces(noto, 500), [PathBuf::from("/fonts/NotoSansCJK-Medium.ttc")]);
+        assert_eq!(
+            sibling_faces(noto, 500),
+            [PathBuf::from("/fonts/NotoSansCJK-Medium.ttc")]
+        );
         assert!(sibling_faces(noto, 600).contains(&PathBuf::from("/fonts/NotoSansCJK-Bold.ttc")));
         let yahei = Path::new("C:/Windows/Fonts/msyh.ttc");
         assert!(sibling_faces(yahei, 500).is_empty());
-        assert_eq!(sibling_faces(yahei, 600), [PathBuf::from("C:/Windows/Fonts/msyhbd.ttc")]);
+        assert_eq!(
+            sibling_faces(yahei, 600),
+            [PathBuf::from("C:/Windows/Fonts/msyhbd.ttc")]
+        );
     }
 
     #[test]

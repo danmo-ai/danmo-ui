@@ -16,8 +16,16 @@ pub enum PillTabsSize {
 impl PillTabsSize {
     fn metrics(self) -> (f32, f32, f32) {
         match self {
-            Self::Small => (spec::control::HEIGHT_SMALL, spec::control::PAD_SMALL, spec::control::ICON),
-            Self::Regular => (spec::control::HEIGHT, spec::control::PAD, spec::control::ICON),
+            Self::Small => (
+                spec::control::HEIGHT_SMALL,
+                spec::control::PAD_SMALL,
+                spec::control::ICON,
+            ),
+            Self::Regular => (
+                spec::control::HEIGHT,
+                spec::control::PAD,
+                spec::control::ICON,
+            ),
         }
     }
 }
@@ -189,7 +197,10 @@ impl<'a> PillTabs<'a> {
             };
             let text_w = label_galleys[index].size().x;
             ui.painter().galley(
-                egui::Pos2::new(cursor + (text_w - galley.size().x) / 2.0, tab_rect.center().y - galley.size().y / 2.0),
+                egui::Pos2::new(
+                    cursor + (text_w - galley.size().x) / 2.0,
+                    tab_rect.center().y - galley.size().y / 2.0,
+                ),
                 galley.clone(),
                 color,
             );

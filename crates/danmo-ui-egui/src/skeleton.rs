@@ -22,7 +22,7 @@ impl Skeleton {
 
     /// A single line of placeholder text; uses the available width.
     pub fn text() -> Self {
-        Self::new(0.0, 12.0).radius(4)
+        Self::new(0.0, 12.0).radius(danmo_ui_core::spec::radius::SMALL)
     }
 
     pub fn circle(size: f32) -> Self {

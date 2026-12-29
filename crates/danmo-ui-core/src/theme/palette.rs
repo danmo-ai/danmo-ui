@@ -428,7 +428,12 @@ mod tests {
                     ("warning", p.warning),
                     ("danger", p.danger),
                 ] {
-                    assert_contrast(&format!("{mode:?} {role} on {surface_name}"), ink, surface, 4.5);
+                    assert_contrast(
+                        &format!("{mode:?} {role} on {surface_name}"),
+                        ink,
+                        surface,
+                        4.5,
+                    );
                 }
             }
             assert_contrast("success wash", p.success, p.success_surface, 4.5);
@@ -446,7 +451,10 @@ mod tests {
                 over(p.overlay_contrast_pressed, p.contrast),
             ] {
                 assert_contrast(&format!("{mode:?} primary"), p.label_contrast, fill, 4.5);
-                assert!(contrast_ratio(p.label_contrast, fill) >= contrast_ratio(p.label_contrast, p.contrast));
+                assert!(
+                    contrast_ratio(p.label_contrast, fill)
+                        >= contrast_ratio(p.label_contrast, p.contrast)
+                );
             }
             assert_contrast("on accent", p.label_on_accent, p.accent_fill, 4.5);
             assert_contrast("find", p.ink_on(p.find_highlight), p.find_highlight, 4.5);
@@ -472,7 +480,12 @@ mod tests {
                 }
             }
             for surface in [p.bg_page, p.bg_group, p.bg_elevated, p.bg_popover] {
-                assert_contrast("accent on selection", p.accent_text, over(p.accent_tint, surface), 4.5);
+                assert_contrast(
+                    "accent on selection",
+                    p.accent_text,
+                    over(p.accent_tint, surface),
+                    4.5,
+                );
             }
             assert_contrast("segment", p.label_primary, p.bg_segment, 4.5);
         }
@@ -482,7 +495,16 @@ mod tests {
     fn syntax_and_chart_colors_are_legible() {
         for (mode, p) in modes() {
             let s = p.syntax;
-            for ink in [s.keyword, s.string, s.number, s.comment, s.function, s.type_name, p.diff_add, p.diff_del] {
+            for ink in [
+                s.keyword,
+                s.string,
+                s.number,
+                s.comment,
+                s.function,
+                s.type_name,
+                p.diff_add,
+                p.diff_del,
+            ] {
                 assert_contrast(&format!("{mode:?} syntax"), ink, p.code_bg, 4.5);
                 assert_contrast(&format!("{mode:?} syntax"), ink, p.bg_page, 4.5);
             }

@@ -1,11 +1,11 @@
 //! Selection rows for sidebars, lists and pickers.
 
-use egui::{CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{CursorIcon, Response, Sense, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::{Icon, TextRole};
+use danmo_ui_core::{spec, Icon, TextRole};
 
 use crate::avatar::{Avatar, AvatarKind, AvatarSize};
-use crate::feedback::{tone_colors, Tone};
+use crate::feedback::{tone_colors, Badge, Tone};
 use crate::theme;
 
 pub struct ListRow<'a> {
@@ -19,6 +19,7 @@ pub struct ListRow<'a> {
     selected: bool,
     neutral_selected: bool,
     source_selected: bool,
+    sidebar: bool,
     enabled: bool,
     indent: f32,
     live: bool,
@@ -37,6 +38,7 @@ impl<'a> ListRow<'a> {
             selected: false,
             neutral_selected: false,
             source_selected: false,
+            sidebar: false,
             enabled: true,
             indent: 0.0,
             live: false,
@@ -80,7 +82,7 @@ impl<'a> ListRow<'a> {
         self
     }
 
-    /// Use a neutral pressed-row wash instead of an accent fill and rail.
+    /// Use a neutral wash for selection instead of the accent tint.
     pub fn neutral_selected(mut self, neutral: bool) -> Self {
         self.neutral_selected = neutral;
         self
@@ -89,6 +91,13 @@ impl<'a> ListRow<'a> {
     /// Focused source-list selection: solid accent fill and a contrasting label.
     pub fn source_selected(mut self, source: bool) -> Self {
         self.source_selected = source;
+        self
+    }
+
+    /// Sidebar navigation row: accent-coloured icon and a semibold title when
+    /// selected.
+    pub fn sidebar(mut self, sidebar: bool) -> Self {
+        self.sidebar = sidebar;
         self
     }
 
@@ -111,7 +120,13 @@ impl<'a> ListRow<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let theme = theme(ui.ctx());
         let enabled = self.enabled && ui.is_enabled();
-        let height = if self.subtitle.is_some() { 44.0 } else { 28.0 };
+        let height = if self.subtitle.is_some() {
+            spec::row::HEIGHT_TWO_LINE
+        } else {
+            spec::row::HEIGHT
+        };
+        let radius = egui::CornerRadius::same(theme.radius.row);
+        let active = crate::window_active(ui.ctx());
         let width = ui.available_width();
         let sense = if enabled {
             Sense::click()
@@ -120,13 +135,10 @@ impl<'a> ListRow<'a> {
         };
         let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
         let hovered = enabled && response.hovered();
-        let source_on = self.source_selected && self.selected && enabled;
+        let source_on = self.source_selected && self.selected && enabled && active;
         if source_on {
-            ui.painter().rect_filled(
-                rect,
-                egui::CornerRadius::same(theme.radius.button),
-                theme.palette.accent_fill,
-            );
+            ui.painter()
+                .rect_filled(rect, radius, theme.palette.accent_fill);
         } else if self.neutral_selected {
             crate::layout::neutral_row_background(
                 ui,
@@ -166,7 +178,7 @@ impl<'a> ListRow<'a> {
             if hover_t > 0.0 {
                 ui.painter().rect_filled(
                     rect,
-                    egui::CornerRadius::same(theme.radius.button),
+                    radius,
                     crate::paint::fade(
                         theme.palette.overlay_contrast_hover,
                         hover_t * (1.0 - press_t),
@@ -176,31 +188,26 @@ impl<'a> ListRow<'a> {
             if press_t > 0.0 {
                 ui.painter().rect_filled(
                     rect,
-                    egui::CornerRadius::same(theme.radius.button),
+                    radius,
                     crate::paint::fade(theme.palette.overlay_contrast_pressed, press_t),
                 );
             }
         } else if press_t > 0.0 {
             ui.painter().rect_filled(
                 rect,
-                egui::CornerRadius::same(theme.radius.button),
+                radius,
                 crate::paint::fade(theme.palette.surface_inset_hover, press_t),
             );
         }
         if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
-            ui.painter().rect_stroke(
-                rect,
-                egui::CornerRadius::same(theme.radius.button),
-                Stroke::new(2.0, theme.palette.focus_ring),
-                StrokeKind::Inside,
-            );
+            crate::paint::focus_ring_inside(ui.painter(), rect, radius, &theme);
         }
         let on_source = if source_on {
             theme.palette.label_on_accent
         } else {
             theme.palette.label_primary
         };
-        let mut x = rect.left() + 8.0 + self.indent;
+        let mut x = rect.left() + spec::row::PAD_X + self.indent;
         if let Some(name) = self.avatar {
             let tile = egui::Rect::from_center_size(
                 egui::Pos2::new(x + 14.0, rect.center().y),
@@ -234,11 +241,19 @@ impl<'a> ListRow<'a> {
                 painter,
                 egui::Rect::from_center_size(
                     egui::Pos2::new(x + 8.0, rect.center().y),
-                    Vec2::splat(15.0),
+                    Vec2::splat(if self.sidebar {
+                        spec::control::ICON
+                    } else {
+                        15.0
+                    }),
                 ),
                 if enabled {
                     if source_on {
                         on_source
+                    } else if self.sidebar && active {
+                        theme.palette.accent
+                    } else if self.sidebar {
+                        theme.palette.label_tertiary
                     } else if self.selected {
                         theme.palette.label_primary
                     } else {
@@ -253,17 +268,18 @@ impl<'a> ListRow<'a> {
 
         // Reserve the right-hand badge / trailing first so the title can never
         // paint over them. Measure, then truncate the title to the leftover width.
-        let mut right = rect.right() - 8.0;
+        let mut right = rect.right() - spec::row::PAD_X;
         let badge_font = theme.font_id(TextRole::Caption);
-        let badge_galley = self.badge.map(|(label, tone)| {
-            let (_, _, fg) = tone_colors(&theme, tone);
-            let galley = painter.layout_no_wrap(label.to_owned(), badge_font.clone(), fg);
-            let w = galley.size().x + 12.0;
-            right -= w + 8.0;
-            (galley, w, tone)
+        let badge = self.badge.map(|(label, tone)| {
+            let badge = Badge::new(label).tone(tone);
+            let size = badge.measure(painter, &theme);
+            right -= size.x + 8.0;
+            (badge, size)
         });
         let trailing_color = if source_on {
             on_source
+        } else if self.selected {
+            theme.palette.label_secondary
         } else {
             theme.palette.label_tertiary
         };
@@ -278,12 +294,18 @@ impl<'a> ListRow<'a> {
             crate::paint::dim(theme.palette.label_secondary)
         } else if source_on {
             on_source
-        } else if self.selected {
+        } else if self.sidebar && !active {
+            theme.palette.label_secondary
+        } else if self.selected || self.sidebar {
             theme.palette.label_primary
         } else {
             theme.palette.label_secondary
         };
-        let title_font = theme.font_id(TextRole::Body);
+        let title_font = if self.sidebar && self.selected {
+            theme.heading_font(spec::UI.size)
+        } else {
+            theme.font_id(TextRole::Body)
+        };
         let title_max = (right - x - 6.0).max(0.0);
         let title = truncate_galley(painter, self.title, &title_font, title_color, title_max);
 
@@ -313,28 +335,20 @@ impl<'a> ListRow<'a> {
             );
         }
 
-        let mut right = rect.right() - 8.0;
-        if let Some((galley, chip_w, tone)) = badge_galley {
-            let (bg, border, fg) = tone_colors(&theme, tone);
+        let mut right = rect.right() - spec::row::PAD_X;
+        if let Some((badge, size)) = badge {
             let chip = egui::Rect::from_min_size(
-                egui::Pos2::new(right - chip_w, rect.center().y - 8.0),
-                Vec2::new(chip_w, 16.0),
+                egui::Pos2::new(right - size.x, rect.center().y - size.y / 2.0),
+                size,
             );
-            painter.rect_filled(chip, egui::CornerRadius::same(2), bg);
-            painter.rect_stroke(
-                chip,
-                egui::CornerRadius::same(2),
-                Stroke::new(1.0, border),
-                StrokeKind::Inside,
-            );
-            painter.galley(
-                egui::Pos2::new(
-                    chip.center().x - galley.size().x / 2.0,
-                    chip.center().y - galley.size().y / 2.0,
-                ),
-                galley,
-                fg,
-            );
+            if source_on {
+                painter.rect_filled(
+                    chip,
+                    egui::CornerRadius::same(theme.radius.xs),
+                    theme.palette.bg_popover,
+                );
+            }
+            badge.paint_at(painter, chip, &theme);
             right = chip.left() - 8.0;
         }
         if let Some(galley) = trailing_galley {
