@@ -1,8 +1,8 @@
 //! Slider control.
 
-use egui::{CornerRadius, CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{CursorIcon, Response, Sense, Ui, Vec2, WidgetInfo};
 
-use danmo_ui_core::TextRole;
+use danmo_ui_core::{spec, TextRole};
 
 use crate::{motion, paint, rich_text, theme};
 
@@ -118,7 +118,7 @@ impl<'a> Slider<'a> {
             ui.add_space(2.0);
         }
 
-        let row_height = 28.0;
+        let row_height = spec::control::HEIGHT;
         let sense = if enabled {
             Sense::click_and_drag()
         } else {
@@ -139,22 +139,12 @@ impl<'a> Slider<'a> {
                 ui.allocate_exact_size(Vec2::new(requested_width, row_height), sense);
             (rect, response, None)
         };
-        let knob_radius = 7.0;
         let track = egui::Rect::from_center_size(
             rect.center(),
-            Vec2::new((rect.width() - knob_radius * 2.0).max(1.0), 4.0),
+            Vec2::new((rect.width() - spec::choice::KNOB_WIDTH).max(1.0), spec::choice::TRACK),
         );
-        let radius = CornerRadius::same(2);
         let painter = ui.painter();
-        painter.rect_filled(
-            track,
-            radius,
-            if enabled {
-                theme.palette.fill_tertiary
-            } else {
-                paint::dim(theme.palette.fill_tertiary)
-            },
-        );
+        paint::slider_track(painter, track, paint::enabled_or_dim(theme.palette.track_fill, enabled));
         if let Some(value_rect) = value_rect {
             painter.text(
                 egui::Pos2::new(value_rect.right(), value_rect.center().y),
@@ -226,55 +216,12 @@ impl<'a> Slider<'a> {
             track.min,
             Vec2::new(track.width() * fraction, track.height()),
         );
-        let fill_color = if enabled {
-            crate::core::mix(theme.palette.accent, theme.palette.accent_pressed, press_t)
-        } else {
-            paint::dim(theme.palette.accent)
-        };
-        painter.rect_filled(filled, radius, fill_color);
-        if enabled {
-            paint::lit_top_for_theme(&theme, painter, filled, radius, theme.palette.elevation_lit);
-        }
+        paint::slider_track(painter, filled, paint::slider_fill(&theme, press_t, enabled));
         let knob_x = track.left() + track.width() * fraction;
-        let knob = egui::Pos2::new(knob_x, track.center().y);
-        let live_radius = knob_radius + hover_t * 0.5 + press_t * 0.5;
-        let knob_rect = egui::Rect::from_center_size(knob, Vec2::splat(live_radius * 2.0));
-        if enabled {
-            paint::near_shadow(
-                painter,
-                knob_rect,
-                CornerRadius::same(live_radius.round() as u8),
-                &theme,
-            );
-        }
-        painter.circle_filled(
-            knob,
-            live_radius,
-            if enabled {
-                theme.palette.switch_thumb
-            } else {
-                paint::dim(theme.palette.switch_thumb)
-            },
-        );
-        painter.circle_stroke(
-            knob,
-            live_radius,
-            Stroke::new(
-                1.5,
-                if enabled {
-                    crate::core::mix(theme.palette.accent, theme.palette.accent_pressed, press_t)
-                } else {
-                    paint::dim(theme.palette.accent)
-                },
-            ),
-        );
+        let knob = paint::slider_knob(egui::Pos2::new(knob_x, track.center().y), hover_t, press_t);
+        paint::knob(painter, knob, &theme, enabled);
         if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
-            painter.rect_stroke(
-                rect,
-                CornerRadius::same(theme.radius.button),
-                Stroke::new(1.5, theme.palette.focus_ring),
-                StrokeKind::Inside,
-            );
+            paint::focus_ring(painter, knob, paint::capsule(knob), &theme);
         }
         if enabled {
             response = response.on_hover_cursor(CursorIcon::PointingHand);

@@ -37,8 +37,8 @@ fn swatch_from_hex(b: [u32; 5]) -> ThemeSwatch {
 }
 
 /// Precomputed dark and light bands for `system-blue`.
-const SYSTEM_BLUE_DARK: [u32; 5] = band(0x2c2c2e, 0x3a3a3c, 0x1c1c1e, 0xf5f5f7, 0x0a84ff);
-const SYSTEM_BLUE_LIGHT: [u32; 5] = band(0xf5f5f7, 0xffffff, 0xffffff, 0x1d1d1f, 0x007aff);
+const SYSTEM_BLUE_DARK: [u32; 5] = band(0x282828, 0x2e2e2e, 0x1e1e1e, 0xf2f2f2, 0x0091ff);
+const SYSTEM_BLUE_LIGHT: [u32; 5] = band(0xf2f2f2, 0xf7f7f7, 0xffffff, 0x1d1d1d, 0x0088ff);
 
 /// The swatch for the bundled theme in `dark` appearance.
 ///
@@ -63,8 +63,8 @@ mod tests {
             let light = resolve(info.id, false);
             let dark = resolve(info.id, true);
             assert_ne!(light.stage, dark.stage, "{}", info.id);
-            assert_eq!(light.accent, Color32::from_rgb(0x00, 0x7a, 0xff));
-            assert_eq!(dark.accent, Color32::from_rgb(0x0a, 0x84, 0xff));
+            assert_eq!(light.accent, Color32::from_rgb(0x00, 0x88, 0xff));
+            assert_eq!(dark.accent, Color32::from_rgb(0x00, 0x91, 0xff));
         }
     }
 }

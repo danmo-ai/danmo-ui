@@ -10,13 +10,13 @@
 //! semibold weight, so emphasis works in Chinese as well as Latin.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use danmo_ui_core::theme::{
     set_heading_family_installed, set_medium_family_installed, HEADING_FAMILY, MEDIUM_FAMILY,
 };
-use egui::epaint::text::{FontData, FontDefinitions};
+use egui::epaint::text::{FontData, FontDefinitions, FontTweak, VariationCoords};
 use egui::{Context, FontFamily};
 use ttf_parser::Face;
 
@@ -37,6 +37,8 @@ const INTER_MEDIUM_KEY: &str = "danmo-inter-medium";
 const INTER_HEADING_KEY: &str = "danmo-inter-heading";
 const CJK_KEY: &str = "danmo-cjk";
 const CJK_HEADING_KEY: &str = "danmo-cjk-heading";
+const CJK_MEDIUM_KEY: &str = "danmo-cjk-medium";
+const CJK_MONO_KEY: &str = "danmo-cjk-mono";
 const SYMBOLS_KEY: &str = "danmo-symbols";
 const EMOJI_KEY: &str = "danmo-emoji";
 
@@ -44,7 +46,44 @@ struct CjkFonts {
     path: PathBuf,
     bytes: Arc<Vec<u8>>,
     body: u32,
-    heading: Option<u32>,
+    medium: Option<CjkFace>,
+    heading: Option<CjkFace>,
+}
+
+/// A heavier CJK face: another index of the same collection, a sibling file,
+/// or a weight on a variable font's `wght` axis.
+struct CjkFace {
+    bytes: Arc<Vec<u8>>,
+    index: u32,
+    variable_weight: Option<f32>,
+}
+
+impl CjkFace {
+    fn data(&self) -> FontData {
+        let mut data = cjk_font_data(&self.bytes, self.index, INTER_440, 0);
+        if let Some(weight) = self.variable_weight {
+            data.tweak.coords = VariationCoords::new([(b"wght", weight)]);
+        }
+        data
+    }
+}
+
+/// Register the body CJK face for proportional and monospace text.
+fn add_cjk_body(fonts: &mut FontDefinitions, key: &str, bytes: &Arc<Vec<u8>>, index: u32) {
+    fonts
+        .font_data
+        .insert(key.to_owned(), Arc::new(cjk_font_data(bytes, index, INTER_440, 0)));
+    push_font(fonts, FontFamily::Proportional, key);
+    let mono = mono_face(fonts).map(|data| cjk_font_data(bytes, index, data.bytes(), data.index));
+    match mono {
+        Some(mono) => {
+            fonts
+                .font_data
+                .insert(CJK_MONO_KEY.to_owned(), Arc::new(mono));
+            push_font(fonts, FontFamily::Monospace, CJK_MONO_KEY);
+        }
+        None => push_font(fonts, FontFamily::Monospace, key),
+    }
 }
 
 /// Install the system CJK fallback and the bundled Latin faces. Returns the
@@ -72,18 +111,11 @@ pub fn install_system_cjk_fonts(ctx: &Context) -> Option<PathBuf> {
     add_latin(&mut fonts);
 
     if let Some(cjk) = &cjk {
-        fonts.font_data.insert(
-            CJK_KEY.to_owned(),
-            Arc::new(font_data(&cjk.bytes, cjk.body)),
-        );
-        for family in [FontFamily::Proportional, FontFamily::Monospace] {
-            push_font(&mut fonts, family, CJK_KEY);
-        }
-        if let Some(heading) = cjk.heading {
-            fonts.font_data.insert(
-                CJK_HEADING_KEY.to_owned(),
-                Arc::new(font_data(&cjk.bytes, heading)),
-            );
+        add_cjk_body(&mut fonts, CJK_KEY, &cjk.bytes, cjk.body);
+        for (key, face) in [(CJK_MEDIUM_KEY, &cjk.medium), (CJK_HEADING_KEY, &cjk.heading)] {
+            if let Some(face) = face {
+                fonts.font_data.insert(key.to_owned(), Arc::new(face.data()));
+            }
         }
     }
 
@@ -127,19 +159,13 @@ pub fn install_embedded_fonts(
     let mut fonts = FontDefinitions::default();
     add_latin(&mut fonts);
     let body_bytes = Arc::new(body.bytes);
-    fonts.font_data.insert(
-        body.name.to_owned(),
-        Arc::new(font_data(&body_bytes, body.index)),
-    );
-    for family in [FontFamily::Proportional, FontFamily::Monospace] {
-        push_font(&mut fonts, family, body.name);
-    }
+    add_cjk_body(&mut fonts, body.name, &body_bytes, body.index);
     let mut heading_name = None;
     if let Some(heading) = heading {
         let bytes = Arc::new(heading.bytes);
         fonts.font_data.insert(
             heading.name.to_owned(),
-            Arc::new(font_data(&bytes, heading.index)),
+            Arc::new(cjk_font_data(&bytes, heading.index, INTER_440, 0)),
         );
         heading_name = Some(heading.name.to_owned());
     }
@@ -189,9 +215,67 @@ fn add_latin(fonts: &mut FontDefinitions) {
         EMOJI_KEY.to_owned(),
         Arc::new(FontData::from_static(EMOJI_SUBSET)),
     );
+    calibrate_mono(fonts);
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
         push_font(fonts, family, EMOJI_KEY);
     }
+}
+
+fn mono_key(fonts: &FontDefinitions) -> Option<String> {
+    fonts.families.get(&FontFamily::Monospace)?.first().cloned()
+}
+
+fn mono_face(fonts: &FontDefinitions) -> Option<Arc<FontData>> {
+    fonts.font_data.get(&mono_key(fonts)?).cloned()
+}
+
+/// Vertical extent of `ch` in em units: `(bottom, top)`.
+fn ink_extent(face: &Face, ch: char) -> Option<(f32, f32)> {
+    let bounds = face.glyph_bounding_box(face.glyph_index(ch)?)?;
+    let em = face.units_per_em() as f32;
+    Some((bounds.y_min as f32 / em, bounds.y_max as f32 / em))
+}
+
+/// Scale the monospace face so its x-height matches Inter's.
+fn calibrate_mono(fonts: &mut FontDefinitions) {
+    let (Some(key), Some(data)) = (mono_key(fonts), mono_face(fonts)) else {
+        return;
+    };
+    let x_height = |bytes: &[u8], index| ink_extent(&Face::parse(bytes, index).ok()?, 'x').map(|e| e.1);
+    if let (Some(latin), Some(mono)) = (x_height(INTER_440, 0), x_height(data.bytes(), data.index)) {
+        let mut data = (*data).clone();
+        data.tweak.scale = (latin / mono).clamp(0.9, 1.1);
+        fonts.font_data.insert(key, Arc::new(data));
+    }
+}
+
+/// Downward shift, in em, that centres ideographs on the Latin cap height.
+fn cjk_baseline_shift(cjk: &Face, latin: &Face) -> f32 {
+    let centres: Vec<f32> = "中国永目"
+        .chars()
+        .filter_map(|ch| ink_extent(cjk, ch))
+        .map(|(bottom, top)| (bottom + top) / 2.0)
+        .collect();
+    let Some((_, cap)) = ink_extent(latin, 'H') else {
+        return 0.0;
+    };
+    if centres.is_empty() {
+        return 0.0;
+    }
+    let centre = centres.iter().sum::<f32>() / centres.len() as f32;
+    // Ideographs conventionally sit a little above the cap centre.
+    (centre - (cap / 2.0 + 0.015)).clamp(-0.08, 0.08)
+}
+
+fn cjk_font_data(bytes: &Arc<Vec<u8>>, index: u32, latin: &[u8], latin_index: u32) -> FontData {
+    let shift = match (Face::parse(bytes, index), Face::parse(latin, latin_index)) {
+        (Ok(cjk), Ok(latin)) => cjk_baseline_shift(&cjk, &latin),
+        _ => 0.0,
+    };
+    font_data(bytes, index).tweak(FontTweak {
+        y_offset_factor: shift,
+        ..Default::default()
+    })
 }
 
 fn rebuild_heading_family(
@@ -213,10 +297,16 @@ fn rebuild_medium_family(
     cjk: Option<&CjkFonts>,
     symbols: Option<&(PathBuf, Vec<u8>, u32)>,
 ) {
-    rebuild_medium_chain(fonts, cjk.map(|_| CJK_KEY), symbols.is_some());
+    let key = if fonts.font_data.contains_key(CJK_MEDIUM_KEY) {
+        CJK_MEDIUM_KEY
+    } else {
+        CJK_KEY
+    };
+    rebuild_medium_chain(fonts, cjk.map(|_| key), symbols.is_some());
 }
 
-/// The 530-weight chain: Inter's medium instance, the regular CJK face,
+/// The 530-weight chain: Inter's medium instance, the medium CJK face (or the
+/// regular one when the system has no medium weight),
 /// symbols and the emoji/latin fallbacks.
 fn rebuild_medium_chain(fonts: &mut FontDefinitions, body: Option<&str>, symbols: bool) {
     let mut chain = vec![INTER_MEDIUM_KEY.to_owned()];
@@ -324,6 +414,7 @@ fn load_cjk_fonts() -> Option<CjkFonts> {
                 path,
                 bytes: Arc::new(bytes),
                 body: index,
+                medium: None,
                 heading: None,
             });
         }
@@ -338,15 +429,91 @@ fn load_cjk_fonts() -> Option<CjkFonts> {
         let Some(body) = pick_face(&bytes, family, 400) else {
             continue;
         };
-        let heading = pick_face(&bytes, family, 600).filter(|heading| *heading != body);
-        return Some(CjkFonts {
+        let mut faces = CjkFonts {
             path,
             bytes,
             body,
-            heading,
-        });
+            medium: None,
+            heading: None,
+        };
+        faces.medium = heavier_face(&faces, family, 500, 450..=550);
+        faces.heading = heavier_face(&faces, family, 600, 550..=900);
+        return Some(faces);
     }
     None
+}
+
+fn face_weight(bytes: &[u8], index: u32) -> Option<u16> {
+    Some(Face::parse(bytes, index).ok()?.weight().to_number())
+}
+
+/// Find a face near `target` whose weight lies in `accepted`.
+fn heavier_face(
+    fonts: &CjkFonts,
+    family: &str,
+    target: u16,
+    accepted: std::ops::RangeInclusive<u16>,
+) -> Option<CjkFace> {
+    if let Ok(face) = Face::parse(&fonts.bytes, fonts.body) {
+        let axis = face
+            .variation_axes()
+            .into_iter()
+            .find(|axis| axis.tag == ttf_parser::Tag::from_bytes(b"wght"));
+        if let Some(axis) = axis {
+            let weight = (target as f32).clamp(axis.min_value, axis.max_value);
+            if weight > axis.def_value {
+                return Some(CjkFace {
+                    bytes: fonts.bytes.clone(),
+                    index: fonts.body,
+                    variable_weight: Some(weight),
+                });
+            }
+        }
+    }
+    let usable = |bytes: &[u8], index: u32| {
+        face_weight(bytes, index).is_some_and(|weight| accepted.contains(&weight))
+    };
+    if let Some(index) = pick_face(&fonts.bytes, family, target) {
+        if index != fonts.body && usable(&fonts.bytes, index) {
+            return Some(CjkFace {
+                bytes: fonts.bytes.clone(),
+                index,
+                variable_weight: None,
+            });
+        }
+    }
+    sibling_faces(&fonts.path, target).into_iter().find_map(|path| {
+        let bytes = Arc::new(fs::read(path).ok()?);
+        let index = pick_face(&bytes, family, target)?;
+        usable(&bytes, index).then_some(CjkFace {
+            bytes,
+            index,
+            variable_weight: None,
+        })
+    })
+}
+
+/// Files next to `path` that conventionally hold a heavier weight.
+fn sibling_faces(path: &Path, target: u16) -> Vec<PathBuf> {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return Vec::new();
+    };
+    let names: Vec<String> = if name.contains("Regular") {
+        let weights: &[&str] = if target <= 500 {
+            &["Medium"]
+        } else {
+            &["SemiBold", "Bold"]
+        };
+        weights
+            .iter()
+            .map(|weight| name.replace("Regular", weight))
+            .collect()
+    } else if target > 500 && (name == "msyh.ttc" || name == "msyh.ttf") {
+        vec![name.replace("msyh", "msyhbd")]
+    } else {
+        Vec::new()
+    };
+    names.into_iter().map(|name| path.with_file_name(name)).collect()
 }
 
 fn parse_override(spec: &str) -> (PathBuf, u32) {
@@ -532,6 +699,27 @@ fn find_file(dir: &std::path::Path, name: &str, depth: usize, found: &mut Vec<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heavier_siblings_follow_platform_naming() {
+        let noto = Path::new("/fonts/NotoSansCJK-Regular.ttc");
+        assert_eq!(sibling_faces(noto, 500), [PathBuf::from("/fonts/NotoSansCJK-Medium.ttc")]);
+        assert!(sibling_faces(noto, 600).contains(&PathBuf::from("/fonts/NotoSansCJK-Bold.ttc")));
+        let yahei = Path::new("C:/Windows/Fonts/msyh.ttc");
+        assert!(sibling_faces(yahei, 500).is_empty());
+        assert_eq!(sibling_faces(yahei, 600), [PathBuf::from("C:/Windows/Fonts/msyhbd.ttc")]);
+    }
+
+    #[test]
+    fn cjk_calibration_stays_subtle() {
+        let Some(cjk) = load_cjk_fonts() else { return };
+        let face = Face::parse(&cjk.bytes, cjk.body).unwrap();
+        let latin = Face::parse(INTER_440, 0).unwrap();
+        assert!(cjk_baseline_shift(&face, &latin).abs() <= 0.08);
+        let fonts = latin_definitions();
+        let scale = mono_face(&fonts).unwrap().tweak.scale;
+        assert!((0.9..=1.1).contains(&scale));
+    }
 
     #[test]
     fn emoji_glyphs_resolve_in_every_chain() {

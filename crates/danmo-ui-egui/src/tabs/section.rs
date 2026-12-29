@@ -123,7 +123,7 @@ impl<'a> SectionTabs<'a> {
                 ui.painter().rect_filled(
                     tab_rect,
                     radius,
-                    paint::fade(palette.surface_inset, select_t),
+                    paint::fade(palette.control_fill, select_t),
                 );
             }
             let hover_t = motion::hover(
@@ -136,18 +136,13 @@ impl<'a> SectionTabs<'a> {
                 ui.painter().rect_filled(
                     tab_rect,
                     radius,
-                    paint::fade(palette.surface_inset_hover, hover_t),
+                    paint::fade(palette.surface_inset, hover_t),
                 );
             }
             if tab_response.has_focus() {
                 focused_index = Some(index);
                 if crate::focus::ring_visible(ui, true) {
-                    ui.painter().rect_stroke(
-                        tab_rect.shrink(1.0),
-                        radius,
-                        Stroke::new(1.5, palette.focus_ring),
-                        egui::StrokeKind::Inside,
-                    );
+                    crate::paint::focus_ring_inside(ui.painter(), tab_rect.shrink(1.0), radius, &theme);
                 }
             }
 

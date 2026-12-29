@@ -51,6 +51,10 @@ pub(crate) fn sync(ctx: &Context) {
 }
 
 /// Whether this focused widget should paint its focus ring.
+pub fn focus_ring_visible(ui: &Ui, focused: bool) -> bool {
+    ring_visible(ui, focused)
+}
+
 pub(crate) fn ring_visible(ui: &Ui, focused: bool) -> bool {
     sync(ui.ctx());
     focused

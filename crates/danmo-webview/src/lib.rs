@@ -957,7 +957,7 @@ impl WebViewPanel {
                     // HTTPS / HTTP / local distinction.
                     let site = egui::Rect::from_center_size(
                         egui::Pos2::new(
-                            field_min.x + 8.0 + spec::control::ICON / 2.0,
+                            field_min.x + spec::field::INSET_X + spec::control::ICON / 2.0,
                             field_min.y + spec::control::HEIGHT / 2.0,
                         ),
                         egui::Vec2::splat(spec::control::ICON),
@@ -965,7 +965,7 @@ impl WebViewPanel {
                     icon.paint(ui.painter(), site, color);
                     let site_zone = egui::Rect::from_min_size(
                         field_min,
-                        egui::vec2(8.0 + spec::control::ICON + 6.0, spec::control::HEIGHT),
+                        egui::vec2(spec::field::INSET_X + spec::control::ICON + spec::field::ICON_GAP, spec::control::HEIGHT),
                     );
                     if ui.rect_contains_pointer(site_zone) {
                         Tooltip::new(tip).above().show(&field);

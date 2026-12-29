@@ -5,8 +5,7 @@
 //! paint with; [`all_themes`] lists it for a picker, and [`ThemeInfo::swatch`]
 //! gives the five-band preview.
 //!
-//! Typography, spacing and motion stay owned here: the theme file names colours
-//! and radii only.
+//! Typography, spacing, radii, elevation and motion stay owned here.
 
 mod palette;
 pub mod spec;
@@ -250,33 +249,81 @@ impl Default for Spacing {
     }
 }
 
-/// Corner radii, from the theme's `numbers` block (`radius-row`, `inset-shell`,
-/// `radius-panel`) with the design system's own small and pill values.
+/// Corner radii by role, all taken from [`spec::radius`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Radius {
     pub xs: u8,
     pub button: u8,
     pub input: u8,
+    /// Compact panels.
     pub control: u8,
     pub card: u8,
     pub menu: u8,
     pub pill: u8,
+    /// List, tree and table rows.
+    pub row: u8,
+    pub dialog: u8,
 }
 
-impl Radius {
-    fn from_theme(id: &str) -> Self {
-        let number =
-            |name: &str, fallback: f32| tokens::number(id, name).unwrap_or(fallback).round() as u8;
-        let row = number("radius-row", 6.0);
+impl Default for Radius {
+    fn default() -> Self {
+        use spec::radius as r;
         Self {
-            xs: 4,
-            button: row,
-            input: row,
-            control: number("inset-shell", 8.0),
-            card: number("radius-panel", 10.0),
-            // Menus and popovers use the 6 pt control radius in the spec.
-            menu: 6,
-            pill: u8::MAX,
+            xs: r::SMALL,
+            button: r::CONTROL,
+            input: r::CONTROL,
+            control: r::ROW,
+            card: r::CONTAINER,
+            menu: r::CONTAINER,
+            pill: r::PILL,
+            row: r::ROW,
+            dialog: r::DIALOG,
+        }
+    }
+}
+
+/// How far a surface sits above its surroundings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Elevation {
+    /// Knobs, segment thumbs, tooltips.
+    Raised,
+    /// Menus, popovers, toasts.
+    Floating,
+    /// Dialogs and the command palette.
+    Modal,
+}
+
+/// The two shadow layers and the ring of one [`Elevation`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ElevationStyle {
+    pub near: egui::Shadow,
+    pub far: egui::Shadow,
+    pub ring: Color32,
+}
+
+impl Elevation {
+    pub fn style(self, palette: &Palette) -> ElevationStyle {
+        let shadow = |y: i8, blur: u8, color: Color32| egui::Shadow {
+            offset: [0, y],
+            blur,
+            spread: 0,
+            color,
+        };
+        let (near, far) = match self {
+            Self::Raised => (shadow(1, 2, palette.shadow), shadow(1, 4, palette.shadow_far)),
+            Self::Floating => (
+                shadow(1, 3, palette.shadow),
+                shadow(8, 24, palette.shadow_far),
+            ),
+            Self::Modal => (
+                shadow(2, 6, palette.shadow),
+                shadow(16, 48, palette.shadow_far),
+            ),
+        };
+        ElevationStyle {
+            near,
+            far,
+            ring: palette.elevation_ring,
         }
     }
 }
@@ -365,9 +412,14 @@ impl Theme {
             palette: Palette::from_tokens(info.id, mode.is_dark()),
             typography: Typography::default(),
             spacing: Spacing::default(),
-            radius: Radius::from_theme(info.id),
+            radius: Radius::default(),
             motion: Motion::default(),
         }
+    }
+
+    /// Shadows and ring for `level` in this theme.
+    pub fn elevation(&self, level: Elevation) -> ElevationStyle {
+        level.style(&self.palette)
     }
 
     /// The same theme in the other appearance.
@@ -493,9 +545,16 @@ mod tests {
     }
 
     #[test]
-    fn radius_follows_the_theme_numbers() {
+    fn radius_follows_the_spec_scale() {
         let radius = Theme::dark().radius;
-        assert_eq!(radius.card, 10);
+        assert_eq!(radius.card, 12);
+        assert_eq!(radius.dialog, 16);
+        assert_eq!(radius.menu, spec::control::RADIUS_MENU);
+        // The legacy JSON numbers stay readable and must agree with the scale.
+        let number = |name| tokens::number(DEFAULT_THEME_ID, name);
+        assert_eq!(number("radius-panel"), Some(radius.card as f32));
+        assert_eq!(number("radius-row"), Some(radius.button as f32));
+        assert_eq!(number("inset-shell"), Some(radius.control as f32));
         assert_eq!(radius.button, 6);
         assert_eq!(radius.control, 8);
         assert_eq!(radius.pill, u8::MAX);

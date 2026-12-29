@@ -1,11 +1,10 @@
-use egui::{CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{CursorIcon, Response, Sense, Stroke, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{spec, Icon, TextRole};
 
 use crate::{motion, paint, theme};
 
-/// A v2 checkbox: a 16 pt box, a 13/440 label and an optional
-/// 11/440 description (`checkbox-v2.css`).
+/// A checkbox: a 16 pt box, a 13/440 label and an optional 11/440 description.
 pub struct Checkbox<'a> {
     checked: &'a mut bool,
     label: &'a str,
@@ -63,7 +62,7 @@ impl<'a> Checkbox<'a> {
             .max(description.as_ref().map_or(0.0, |g| g.size().x));
         let label_h = label.size().y;
         let text_h = label_h + description.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
-        let box_size = 16.0;
+        let box_size = spec::choice::BOX;
         let gap = 8.0;
         let height = text_h.max(20.0);
         let width = box_size + gap + text_w;
@@ -81,30 +80,9 @@ impl<'a> Checkbox<'a> {
             egui::Pos2::new(rect.left() + box_size / 2.0, rect.center().y),
             Vec2::splat(box_size),
         );
-        let radius = egui::CornerRadius::same(4);
+        let radius = egui::CornerRadius::same(theme.radius.xs);
         let painter = ui.painter();
-        let hovered = enabled && response.hovered();
-        let pressed = enabled && response.is_pointer_button_down_on();
-        let hover_t = if enabled {
-            motion::hover(
-                ui.ctx(),
-                response.id.with("hover"),
-                hovered,
-                theme.motion.hover,
-            )
-        } else {
-            0.0
-        };
-        let press_t = if enabled {
-            motion::press(
-                ui.ctx(),
-                response.id.with("press"),
-                pressed,
-                theme.motion.press,
-            )
-        } else {
-            0.0
-        };
+        let state = paint::Interaction::of(ui, &response, enabled, &theme);
         let checked_t = if enabled {
             motion::toggle(
                 ui.ctx(),
@@ -115,71 +93,12 @@ impl<'a> Checkbox<'a> {
         } else {
             f32::from(*self.checked)
         };
-        let fill = crate::core::mix(
-            if enabled {
-                p.bg_base
-            } else {
-                paint::dim(p.bg_base)
-            },
-            if enabled {
-                p.accent_fill
-            } else {
-                paint::dim(p.accent_fill)
-            },
-            checked_t,
-        );
-        painter.rect_filled(box_rect, radius, fill);
-        if hover_t > 0.0 {
-            painter.rect_filled(
-                box_rect,
-                radius,
-                paint::fade(
-                    p.surface_inset,
-                    hover_t * (1.0 - press_t) * if *self.checked { 0.6 } else { 1.0 },
-                ),
-            );
-        }
-        if press_t > 0.0 {
-            painter.rect_filled(
-                box_rect,
-                radius,
-                paint::fade(p.surface_inset_hover, press_t),
-            );
-        }
-        let border = crate::core::mix(
-            if enabled {
-                p.border_strong
-            } else {
-                paint::dim(p.border_strong)
-            },
-            if enabled {
-                p.accent_fill
-            } else {
-                paint::dim(p.accent_fill)
-            },
-            checked_t,
-        );
-        painter.rect_stroke(
-            box_rect,
-            radius,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
+        let ink = paint::choice_body(painter, box_rect, radius, &theme, state, checked_t, enabled);
         if checked_t > 0.0 {
-            let ink = if enabled {
-                p.label_on_accent.gamma_multiply(checked_t)
-            } else {
-                paint::dim(p.label_on_accent).gamma_multiply(checked_t)
-            };
             Icon::Check.paint_with(painter, box_rect.shrink(2.5), Stroke::new(2.0, ink));
         }
         if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
-            painter.rect_stroke(
-                box_rect.expand(1.0),
-                radius,
-                Stroke::new(spec::control::FOCUS_WIDTH, p.focus_ring),
-                StrokeKind::Outside,
-            );
+            paint::focus_ring(painter, box_rect, radius, &theme);
         }
         let top = rect.center().y - text_h / 2.0;
         painter.galley(

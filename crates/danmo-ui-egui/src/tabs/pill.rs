@@ -1,4 +1,4 @@
-use egui::{CornerRadius, Response, Sense, Stroke, Ui, Vec2, WidgetInfo};
+use egui::{Response, Sense, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::{spec, TextRole};
 
@@ -16,13 +16,14 @@ pub enum PillTabsSize {
 impl PillTabsSize {
     fn metrics(self) -> (f32, f32, f32) {
         match self {
-            Self::Small => (24.0, 9.0, 16.0),
-            Self::Regular => (28.0, 11.0, 16.0),
+            Self::Small => (spec::control::HEIGHT_SMALL, spec::control::PAD_SMALL, spec::control::ICON),
+            Self::Regular => (spec::control::HEIGHT, spec::control::PAD, spec::control::ICON),
         }
     }
 }
 
-/// Pill-shaped tab strip with an optional icon and count badge per item.
+/// Capsule tab strip for switching views, with an optional icon and count
+/// badge per item. Use [`crate::Segmented`] to pick a value.
 pub struct PillTabs<'a> {
     id_salt: &'a str,
     selected: &'a mut usize,
@@ -52,7 +53,7 @@ impl<'a> PillTabs<'a> {
         let (height, pad_x, icon_size) = self.size.metrics();
         let font = theme.font_id(TextRole::Body);
         let gap = 2.0;
-        let outer = 2.0;
+        let outer = spec::segmented::INSET as f32;
 
         let label_galleys: Vec<_> = self
             .items
@@ -60,7 +61,8 @@ impl<'a> PillTabs<'a> {
             .map(|item| {
                 ui.painter().layout_no_wrap(
                     item.label.to_owned(),
-                    font.clone(),
+                    // Measure at the selected weight so tabs never shift.
+                    theme.medium_font(spec::UI.size),
                     palette.label_secondary,
                 )
             })
@@ -89,20 +91,8 @@ impl<'a> PillTabs<'a> {
             + outer * 2.0;
         let (rect, mut response) =
             ui.allocate_exact_size(Vec2::new(total, height + outer * 2.0), Sense::hover());
-        let radius = CornerRadius::same(spec::control::RADIUS);
-
-        let (track, thumb_fill) = if theme.mode.is_dark() {
-            (palette.bg_elevated, palette.bg_overlay)
-        } else {
-            (palette.bg_overlay, palette.bg_base)
-        };
-        ui.painter().rect_filled(rect, radius, track);
-        ui.painter().rect_stroke(
-            rect,
-            radius,
-            Stroke::new(1.0, palette.border_hairline),
-            egui::StrokeKind::Inside,
-        );
+        ui.painter()
+            .rect_filled(rect, paint::capsule(rect), palette.surface_inset);
         if !widths.is_empty() {
             let selected = (*self.selected).min(widths.len() - 1);
             let mut target_x = rect.left() + outer;
@@ -126,13 +116,8 @@ impl<'a> PillTabs<'a> {
                 egui::Pos2::new(thumb_x, rect.top() + outer),
                 Vec2::new(thumb_w.max(0.0), height),
             );
-            ui.painter().rect_filled(thumb, radius, thumb_fill);
-            ui.painter().rect_stroke(
-                thumb,
-                radius,
-                Stroke::new(1.0, palette.border_hairline),
-                egui::StrokeKind::Inside,
-            );
+            ui.painter()
+                .rect_filled(thumb, paint::capsule(thumb), palette.selection_inactive);
         }
         let mut x = rect.left() + outer;
         let mut changed = false;
@@ -151,6 +136,7 @@ impl<'a> PillTabs<'a> {
             let tab_response = ui.interact(tab_rect, id, sense);
             let selected = index == *self.selected;
             let enabled = item.enabled;
+            let radius = paint::capsule(tab_rect);
 
             let hover_t = motion::hover(
                 ui.ctx(),
@@ -168,12 +154,7 @@ impl<'a> PillTabs<'a> {
             if tab_response.has_focus() {
                 focused_index = Some(index);
                 if crate::focus::ring_visible(ui, true) {
-                    ui.painter().rect_stroke(
-                        tab_rect.expand(1.0),
-                        radius,
-                        Stroke::new(1.5, palette.focus_ring),
-                        egui::StrokeKind::Outside,
-                    );
+                    paint::focus_ring_inside(ui.painter(), tab_rect, radius, &theme);
                 }
             }
 
@@ -202,18 +183,17 @@ impl<'a> PillTabs<'a> {
                     theme.medium_font(spec::UI.size),
                     color,
                 )
-            } else if !enabled {
+            } else {
                 ui.painter()
                     .layout_no_wrap(item.label.to_owned(), font.clone(), color)
-            } else {
-                label_galleys[index].clone()
             };
+            let text_w = label_galleys[index].size().x;
             ui.painter().galley(
-                egui::Pos2::new(cursor, tab_rect.center().y - galley.size().y / 2.0),
+                egui::Pos2::new(cursor + (text_w - galley.size().x) / 2.0, tab_rect.center().y - galley.size().y / 2.0),
                 galley.clone(),
                 color,
             );
-            cursor += galley.size().x;
+            cursor += text_w;
             if let Some(badge) = &item.badge {
                 cursor += 6.0;
                 let (chip_w, chip_h) = pill_badge_size(ui, badge, &font);
@@ -222,15 +202,11 @@ impl<'a> PillTabs<'a> {
                     Vec2::new(chip_w, chip_h),
                 );
                 ui.painter()
-                    .rect_filled(chip, CornerRadius::same(2), palette.surface_inset);
+                    .rect_filled(chip, paint::capsule(chip), palette.control_fill);
                 let badge_galley = ui.painter().layout_no_wrap(
                     badge.clone(),
                     font.clone(),
-                    if selected {
-                        palette.accent_text
-                    } else {
-                        palette.label_secondary
-                    },
+                    palette.label_secondary,
                 );
                 ui.painter().galley(
                     egui::Pos2::new(

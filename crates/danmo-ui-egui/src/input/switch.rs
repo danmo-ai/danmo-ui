@@ -1,11 +1,11 @@
-use egui::{CursorIcon, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo};
+use egui::{CursorIcon, Response, Sense, Ui, Vec2, WidgetInfo};
 
 use danmo_ui_core::spec;
 
 use crate::{motion, paint, theme};
 
-/// A v2 switch: a 24×16 track with a 12 pt thumb, a 13/530 label and an
-/// optional 11/440 description (`switch-v2.css`).
+/// A switch: a 36×20 capsule track, a 13/440 label and an optional 11/440
+/// description.
 pub struct Switch<'a> {
     on: &'a mut bool,
     label: &'a str,
@@ -44,7 +44,7 @@ impl<'a> Switch<'a> {
         };
         let label = ui.painter().layout_no_wrap(
             self.label.to_owned(),
-            theme.medium_font(spec::UI_COMPACT.size),
+            theme.font_id(danmo_ui_core::TextRole::Body),
             label_ink,
         );
         let description = self.description.map(|description| {
@@ -64,7 +64,7 @@ impl<'a> Switch<'a> {
             .max(description.as_ref().map_or(0.0, |g| g.size().x));
         let label_h = label.size().y;
         let text_h = label_h + description.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
-        let track = Vec2::new(24.0, 16.0);
+        let track = Vec2::new(spec::choice::SWITCH_WIDTH, spec::choice::SWITCH_HEIGHT);
         let gap = 8.0;
         let height = text_h.max(20.0);
         let sense = if enabled {
@@ -92,131 +92,29 @@ impl<'a> Switch<'a> {
         } else {
             f32::from(*self.on)
         };
-        let hovered = enabled && response.hovered();
-        let hover_t = if enabled {
-            motion::hover(
-                ui.ctx(),
-                response.id.with("hover"),
-                hovered,
-                theme.motion.hover,
-            )
-        } else {
-            0.0
-        };
-        let press_t = if enabled {
-            motion::press(
-                ui.ctx(),
-                response.id.with("press"),
-                response.is_pointer_button_down_on(),
-                theme.motion.press,
-            )
-        } else {
-            0.0
-        };
-        let radius = egui::CornerRadius::same(4);
+        let state = paint::Interaction::of(ui, &response, enabled, &theme);
+        let radius = paint::capsule(track_rect);
         let painter = ui.painter();
-        let off = if enabled {
-            p.fill_tertiary
+        let track_fill = if enabled {
+            let off = state.blend(p.track_fill, p.control_fill_pressed, p.control_fill_pressed);
+            crate::core::mix(off, paint::accent_state(&theme, state), t)
         } else {
-            paint::dim(p.fill_tertiary)
+            paint::disabled_on(p.track_fill, egui::Color32::TRANSPARENT, p.bg_page)
         };
-        let on_mix = t;
-        let track_fill = crate::core::mix(
-            off,
-            if enabled {
-                p.accent_fill
-            } else {
-                paint::dim(p.accent_fill)
-            },
-            on_mix,
-        );
         painter.rect_filled(track_rect, radius, track_fill);
-        if hover_t > 0.0 {
-            painter.rect_filled(
-                track_rect,
-                radius,
-                paint::fade(p.surface_inset, hover_t * (1.0 - press_t)),
-            );
-        }
-        if press_t > 0.0 {
-            painter.rect_filled(
-                track_rect,
-                radius,
-                paint::fade(p.surface_inset_hover, press_t * 0.6),
-            );
-        }
-        if enabled {
-            paint::sheen_for_theme(&theme, painter, track_rect, radius, p.elevation_lit, 6.0);
-        }
-        painter.rect_stroke(
-            track_rect,
-            radius,
-            Stroke::new(
-                1.0,
-                if enabled {
-                    p.elevation_ring
-                } else {
-                    paint::dim(p.elevation_ring)
-                },
-            ),
-            StrokeKind::Inside,
-        );
-        // The thumb grows a point towards the middle under the pointer and
-        // while pressed, like the reference web switch.
-        let stretch = hover_t + press_t * 1.0;
-        let knob_w = 12.0 + stretch.min(2.0);
-        let knob_radius = egui::CornerRadius::same((2.0 + stretch.min(1.0)).round() as u8);
-        let x_off = track_rect.left() + 2.0;
-        let x_on = track_rect.right() - 2.0 - knob_w;
+        // The knob stretches towards the middle while pressed.
+        let inset = spec::choice::SWITCH_INSET;
+        let knob_h = track.y - inset * 2.0;
+        let knob_w = knob_h + 4.0 + state.press * 3.0;
+        let x_off = track_rect.left() + inset;
+        let x_on = track_rect.right() - inset - knob_w;
         let knob_rect = egui::Rect::from_min_size(
-            egui::Pos2::new(
-                x_off + (x_on - x_off) * t.clamp(0.0, 1.0),
-                track_rect.center().y - 6.0,
-            ),
-            Vec2::new(knob_w, 12.0),
+            egui::Pos2::new(x_off + (x_on - x_off) * t.clamp(0.0, 1.0), track_rect.top() + inset),
+            Vec2::new(knob_w, knob_h),
         );
-        if enabled {
-            paint::near_shadow(painter, knob_rect, knob_radius, &theme);
-        }
-        painter.rect_filled(
-            knob_rect,
-            knob_radius,
-            if enabled {
-                p.switch_thumb
-            } else {
-                paint::dim(p.switch_thumb)
-            },
-        );
-        if enabled {
-            paint::sheen_for_theme(
-                &theme,
-                painter,
-                knob_rect,
-                knob_radius,
-                p.elevation_lit,
-                6.0,
-            );
-        }
-        painter.rect_stroke(
-            knob_rect,
-            knob_radius,
-            Stroke::new(
-                1.0,
-                if enabled {
-                    p.elevation_ring
-                } else {
-                    paint::dim(p.elevation_ring)
-                },
-            ),
-            StrokeKind::Inside,
-        );
+        paint::knob(painter, knob_rect, &theme, enabled);
         if crate::focus::ring_visible(ui, enabled && response.has_focus()) {
-            painter.rect_stroke(
-                track_rect.expand(1.0),
-                radius,
-                Stroke::new(spec::control::FOCUS_WIDTH, p.focus_ring),
-                StrokeKind::Outside,
-            );
+            paint::focus_ring(painter, track_rect, radius, &theme);
         }
         let top = rect.center().y - text_h / 2.0;
         painter.galley(

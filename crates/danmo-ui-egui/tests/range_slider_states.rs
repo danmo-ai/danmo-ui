@@ -19,24 +19,21 @@ fn click_at<State>(harness: &mut Harness<'_, State>, pos: Pos2) {
 }
 
 fn thumb_pos(rect: egui::Rect, value: f64) -> Pos2 {
-    let track_left = rect.left() + 9.0;
-    let track_width = rect.width() - 18.0;
+    let track_left = rect.left() + 10.0;
+    let track_width = rect.width() - 20.0;
     Pos2::new(
         track_left + track_width * (value / 100.0) as f32,
         rect.center().y,
     )
 }
 
-fn thumb_circles<State>(
-    harness: &Harness<'_, State>,
-    fill: Color32,
-) -> Vec<egui::epaint::CircleShape> {
+fn thumb_rects<State>(harness: &Harness<'_, State>, fill: Color32) -> Vec<egui::Rect> {
     harness
         .output()
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
-            Shape::Circle(circle) if circle.fill == fill => Some(*circle),
+            Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
             _ => None,
         })
         .collect()
@@ -168,19 +165,26 @@ fn explicit_and_parent_disabled_sliders_ignore_input_and_focus() {
     assert_eq!(harness.state().explicit, initial.explicit);
     assert_eq!(harness.state().parent, initial.parent);
 
-    let thumb_fill = danmo_ui_egui::core::Theme::dark()
-        .palette
-        .switch_thumb
-        .gamma_multiply(0.5);
+    let palette = danmo_ui_egui::core::Theme::dark().palette;
+    let surface = danmo_ui_egui::core::over(palette.track_fill, palette.bg_page);
+    let thumb_fill = danmo_ui_egui::core::mix(
+        palette.bg_page,
+        danmo_ui_egui::core::over(palette.switch_thumb, surface),
+        0.5,
+    );
     assert_eq!(
-        thumb_circles(&harness, thumb_fill).len(),
-        4,
-        "all disabled thumbs use the shared 50% opacity treatment"
+        thumb_rects(&harness, thumb_fill).len(),
+        2,
+        "explicitly disabled thumbs use the shared pre-blended 50% treatment"
+    );
+    assert!(
+        thumb_rects(&harness, palette.switch_thumb).is_empty(),
+        "no disabled thumb keeps the enabled fill"
     );
 }
 
 #[test]
-fn reduce_motion_applies_pressed_radius_and_stroke_immediately() {
+fn reduce_motion_applies_pressed_size_and_fill_immediately() {
     let mut installed = false;
     let mut harness = Harness::builder()
         .with_size([320.0, 120.0])
@@ -205,21 +209,15 @@ fn reduce_motion_applies_pressed_radius_and_stroke_immediately() {
     harness.step();
 
     let palette = danmo_ui_egui::core::Theme::dark().palette;
-    let thumbs = thumb_circles(&harness, palette.switch_thumb);
+    let thumbs = thumb_rects(&harness, palette.switch_thumb);
     let pressed = thumbs
         .iter()
-        .find(|circle| circle.center.distance(start) < 0.1)
+        .find(|knob| knob.center().distance(start) < 0.1)
         .expect("the pressed start thumb should be painted");
     assert_eq!(
-        pressed.radius, 8.0,
-        "Reduce Motion jumps directly to the hover + press radius"
+        pressed.size(),
+        egui::vec2(22.0, 18.0),
+        "Reduce Motion jumps directly to the hover + press size"
     );
-    assert!(harness.output().shapes.iter().any(|clipped| {
-        matches!(
-            &clipped.shape,
-            Shape::Circle(circle)
-                if circle.center.distance(start) < 0.1
-                    && circle.stroke.color == palette.accent_pressed
-        )
-    }));
+    assert!(!thumb_rects(&harness, palette.accent_pressed).is_empty());
 }
