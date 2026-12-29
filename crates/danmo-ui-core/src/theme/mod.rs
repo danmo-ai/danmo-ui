@@ -1,12 +1,11 @@
-//! Design tokens, themed by 桌面端's JSON theme files.
+//! Design tokens for the bundled system-blue theme.
 //!
-//! Every theme is data: `assets/theme.json` (the default theme) plus the
-//! bundled themes in `assets/themes.json`, each a pair of token maps laid over
-//! the default. [`Theme::named`] resolves one into the [`Palette`] widgets paint
-//! with; [`all_themes`] lists them for a picker, and [`ThemeInfo::swatch`] gives
-//! the five-band preview.
+//! The theme is data: `assets/theme.json` holds the palette and one token map
+//! per appearance. [`Theme::named`] resolves it into the [`Palette`] widgets
+//! paint with; [`all_themes`] lists it for a picker, and [`ThemeInfo::swatch`]
+//! gives the five-band preview.
 //!
-//! Typography, spacing and motion stay owned here: Desktop's themes name colours
+//! Typography, spacing and motion stay owned here: the theme file names colours
 //! and radii only.
 
 mod palette;
@@ -462,7 +461,7 @@ mod tests {
     #[test]
     fn every_bundled_theme_resolves_in_both_modes() {
         let list = all_themes();
-        assert!(list.len() > 40);
+        assert_eq!(list.len(), 1);
         for info in list {
             for mode in [ThemeMode::Dark, ThemeMode::Light] {
                 let theme = Theme::named(info.id, mode);
@@ -486,9 +485,9 @@ mod tests {
 
     #[test]
     fn toggling_keeps_the_theme() {
-        let theme = Theme::named("fog-teal", ThemeMode::Dark);
+        let theme = Theme::named("system-blue", ThemeMode::Dark);
         let light = theme.toggled();
-        assert_eq!(light.id, "fog-teal");
+        assert_eq!(light.id, "system-blue");
         assert_eq!(light.mode, ThemeMode::Light);
         assert_eq!(light.toggled(), theme);
     }

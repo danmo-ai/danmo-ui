@@ -3,9 +3,8 @@
 //! This crate owns design tokens, icons, commands, keybindings and test ids.
 //! It deliberately does not know about any product domain.
 //!
-//! Themes are data: 桌面端's `theme.json` and `themes.json` are
-//! embedded and resolved into [`Palette`]. [`all_themes`] lists the bundled
-//! themes for a picker.
+//! Themes are data: `theme.json` is embedded and resolved into [`Palette`].
+//! [`all_themes`] lists the bundled system-blue theme for a picker.
 
 pub mod color;
 pub mod command;

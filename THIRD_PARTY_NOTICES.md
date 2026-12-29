@@ -145,10 +145,11 @@ SOFTWARE.
 
 ## OpenCode Desktop theme assets
 
-`crates/danmo-ui-core/assets/theme.json` and `themes.json` are OpenCode
-Desktop's theme files, copied from opencode-rune's `apps/desktop/assets`
-(which resolves `@opencode/ui`'s theme bundle). They are data only: no Desktop
-or Rune application code is included.
+`crates/danmo-ui-core/assets/theme.json` started from OpenCode Desktop's theme
+file, copied from opencode-rune's `apps/desktop/assets` (which resolves
+`@opencode/ui`'s theme bundle). The bundled colours are now the system-blue
+light and dark appearances. The file is data only: no Desktop or Rune
+application code is included.
 
 Source: https://github.com/anomalyco/opencode-rune
 License: MIT

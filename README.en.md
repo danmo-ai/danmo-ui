@@ -78,7 +78,7 @@ The following are outside this repository's current scope or depend on external 
 
 | Crate | Responsibility |
 |---|---|
-| `danmo-ui-core` | Tokens, JSON themes (47), icons, commands, keybindings, spring motion presets, TestId |
+| `danmo-ui-core` | Tokens, system-blue JSON theme (light / dark), icons, commands, keybindings, spring motion presets, TestId |
 | `danmo-ui-egui` | egui components, layout, font installation, theme application, motion and paint helpers |
 | `danmo-shell-egui` | Inspector, PrefForm / PrefPane, CommandPalette, menu helpers |
 | `danmo-document-core` | Document host protocol, capabilities, SavePolicy, opaque snapshots |
@@ -149,9 +149,9 @@ trunk serve
 `cargo run -p web-demo` previews the same UI in a desktop window.
 
 Deep links share a section or theme:
-`http://127.0.0.1:8080/?section=themes&theme=frost-blue&mode=light`.
+`http://127.0.0.1:8080/?section=themes&theme=system-blue&mode=light`.
 Sections: `overview` / `themes` / `buttons` / `inputs` / `feedback` / `layout` / `chrome`;
-themes: ids from `all_themes()` (default `system-blue`; also `graphite-blue` / `fog-teal` / `night-blue`), mode: `mode=dark|light`.
+theme: `system-blue`, mode: `mode=dark|light`.
 Drawer deep link: `?section=chrome&drawer=right` (`left` or `right`).
 
 Browsers lack system fonts, so the demo bundles two subsetted Noto Sans SC weights (400 / 600, OFL, ~100 KB each);
@@ -187,7 +187,7 @@ PNGs are written under `target/` at the repository root.
 
 - Colours, fonts, spacing, and radii come only from `danmo-ui-core`; never hardcode them in components.
 - Motion only animates opacity, position, and colour — no bounce; easing / springs and durations come from the `motion` module and theme `Motion`, and Reduce Motion switches instantly without requesting repaints.
-- Themes reuse the desktop JSON token system: `theme.json` default, `themes.json` token overrides, parsed by `danmo-ui-core` into native `Palette` without CSS.
+- Themes use JSON tokens: `theme.json` provides the system-blue light and dark appearances, parsed by `danmo-ui-core` into native `Palette` without CSS.
 - Components know nothing about sessions, projects, agents, or databases. Agent workflow primitives (MessageBubble / Composer / ToolCard) and page composition live in `danmo-work/native`.
 - Document surfaces are implemented independently without a unified document model; only lifecycle, capability declaration, opaque snapshots, and save policy are shared.
 - Documents that cannot be safely written back are read-only or copy-only; agent edits must snapshot first.

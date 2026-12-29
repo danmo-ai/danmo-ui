@@ -130,22 +130,12 @@ impl Gallery {
                     .keyword(*title),
             );
         }
-        // A short list in the palette; the theme picker below lists every bundled theme.
-        for id in [
-            "system-blue",
-            "graphite-blue",
-            "fog-teal",
-            "night-blue",
-            "frost-blue",
-            "mist-violet",
-        ] {
-            if let Some(info) = theme_info(id) {
-                self.commands.register(
-                    Command::new(format!("theme.{}", info.id), format!("主题：{}", info.name))
-                        .category("外观")
-                        .keyword(info.id),
-                );
-            }
+        for info in all_themes() {
+            self.commands.register(
+                Command::new(format!("theme.{}", info.id), format!("主题：{}", info.name))
+                    .category("外观")
+                    .keyword(info.id),
+            );
         }
         self.commands
             .register(
@@ -708,7 +698,7 @@ impl Gallery {
 
         Card::new()
             .title("主题")
-            .subtitle("JSON token 主题，按实际配色命名；点击切换")
+            .subtitle("系统蓝。亮色与暗色由上方预览切换")
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);

@@ -56,10 +56,10 @@ fn preview_layout() {
 
 #[test]
 #[ignore = "renders PNG previews for manual visual review"]
-fn preview_fog_teal_and_night_blue() {
-    for (theme_id, name) in [
-        ("fog-teal", "preview-fog-teal.png"),
-        ("night-blue", "preview-night-blue.png"),
+fn preview_system_blue_appearances() {
+    for (light, name) in [
+        (false, "preview-system-blue.png"),
+        (true, "preview-system-blue-light.png"),
     ] {
         let mut app: Option<component_gallery::Gallery> = None;
         let mut harness = Harness::builder()
@@ -68,7 +68,10 @@ fn preview_fog_teal_and_night_blue() {
             .build_ui(move |ui| {
                 let app = app.get_or_insert_with(|| {
                     let mut app = component_gallery::Gallery::new_headless(ui.ctx());
-                    app.set_theme(ui.ctx(), theme_id);
+                    app.set_theme(ui.ctx(), "system-blue");
+                    if light {
+                        app.set_mode(ui.ctx(), danmo_ui::ThemeMode::Light);
+                    }
                     app.set_section(1);
                     app
                 });

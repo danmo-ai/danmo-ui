@@ -43,7 +43,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 规则：
 
-- 默认主题是 `system-blue`：亮色画布 `#FFFFFF`、铬层 `#F5F5F7`、浮起面 `#FFFFFF`；暗色画布 `#1C1C1E`、铬层 `#2C2C2E`、浮起面 `#3A3A3C`。图形强调色亮 `#007AFF`、暗 `#0A84FF`；表面强调文字亮 `#0066D6`、暗 `#64AFFF`；实心主按钮/source selection 亮 `#0066D6`、暗 `#006ED6`，白字对比度不低于 4.5:1。
+- 内置主题只有 `system-blue`（系统蓝）的亮色与暗色。亮色画布 `#FFFFFF`、铬层 `#F5F5F7`、浮起面 `#FFFFFF`；暗色画布 `#1C1C1E`、铬层 `#2C2C2E`、浮起面 `#3A3A3C`。图形强调色亮 `#007AFF`、暗 `#0A84FF`；表面强调文字亮 `#0066D6`、暗 `#64AFFF`；实心主按钮/source selection 亮 `#0066D6`、暗 `#006ED6`，白字对比度不低于 4.5:1。未知主题 id 回落到 `system-blue`。
 - 同一页只用一套角色：画布放文档和主内容，铬层放侧栏/标题栏/检查器，浮起面放输入、菜单、对话框。
 - 悬停 overlay 用 `surface_inset`；按下用 `surface_inset_hover`。
 - 列表、树的选中用 `accent_tint` 淡洗加主文字，不画选中竖条，不铺高饱和色块。
