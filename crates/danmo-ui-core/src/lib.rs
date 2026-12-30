@@ -10,6 +10,7 @@ pub mod color;
 pub mod command;
 pub mod icon;
 pub mod keybinding;
+pub mod material;
 pub mod motion;
 pub mod test_id;
 pub mod theme;
@@ -20,6 +21,7 @@ pub use color::{
 pub use command::{Command, CommandId, CommandRegistry};
 pub use icon::Icon;
 pub use keybinding::{Keybinding, Platform};
+pub use material::SidebarMaterial;
 pub use motion::{SpringSpec, SpringState};
 pub use test_id::TestId;
 pub use theme::{

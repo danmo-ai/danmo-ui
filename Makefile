@@ -5,7 +5,7 @@ PORT ?= 8080
 
 .DEFAULT_GOAL := help
 
-.PHONY: help gallery workbench web web-build web-check web-desktop \
+.PHONY: help gallery sidebar workbench web web-build web-check web-desktop \
         fmt fmt-check lint test preview
 
 help: ## 显示可用目标
@@ -14,6 +14,9 @@ help: ## 显示可用目标
 
 gallery: ## 运行组件画廊（原生窗口）
 	cargo run -p component-gallery
+
+sidebar: ## 运行实验性半透明侧栏示例
+	cargo run -p sidebar-demo
 
 workbench: ## 运行文档工作台（原生窗口）
 	cargo run -p document-workbench

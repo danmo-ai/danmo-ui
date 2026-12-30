@@ -96,6 +96,7 @@ The following are outside this repository's current scope or depend on external 
 | `document-workbench` | Document workbench (example app, including the WebView surface) |
 | `web-demo` | Browser / WebAssembly component demo |
 | `webview-demo` | Native-window wry WebView example |
+| `sidebar-demo` | Experimental translucent sidebar example |
 
 Dependency direction: products → `danmo-ui` → component crates. Component crates never depend on product business logic, databases, or agent runtimes.
 
@@ -106,6 +107,7 @@ Requires Rust **1.100+** (see `rust-toolchain.toml`). BetterOffice's `betteroffi
 ```bash
 cargo run -p component-gallery      # component gallery
 cargo run -p document-workbench     # document workbench
+cargo run -p sidebar-demo           # experimental translucent sidebar
 ```
 
 A usable CJK and symbol font is required. Platform fonts are discovered by default (PingFang / Microsoft YaHei / Noto Sans CJK / Apple Symbols / DejaVu, etc.), and can be overridden:

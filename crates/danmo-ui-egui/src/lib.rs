@@ -133,6 +133,28 @@ pub fn theme(ctx: &Context) -> Theme {
         .unwrap_or_default()
 }
 
+/// Run `add` with widgets reading `scoped` instead of the installed theme,
+/// for content drawn on a different surface such as a translucent sidebar.
+pub fn with_scoped_theme<R>(
+    ui: &mut egui::Ui,
+    scoped: &Theme,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let ctx = ui.ctx().clone();
+    let outer = theme(&ctx);
+    ctx.data_mut(|data| data.insert_temp(theme_id(), *scoped));
+    let inner = ui
+        .scope(|ui| {
+            let visuals = ui.visuals_mut();
+            visuals.override_text_color = Some(scoped.palette.label_primary);
+            visuals.weak_text_color = Some(scoped.palette.label_placeholder);
+            add(ui)
+        })
+        .inner;
+    ctx.data_mut(|data| data.insert_temp(theme_id(), outer));
+    inner
+}
+
 fn theme_id() -> egui::Id {
     egui::Id::unique("danmo-ui-theme")
 }

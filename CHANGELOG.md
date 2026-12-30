@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增实验性半透明侧栏示例 `sidebar-demo`：macOS 使用系统侧栏材质，Windows 11 使用 Mica，其他环境用内置壁纸模拟；`SidebarMaterial` 限制透出的亮度并重调材质上的文字色，`with_scoped_theme` 让局部界面使用这套配色。默认主题不变
 - 修复命令面板与菜单键盘：命令执行后保留它设置的焦点；指针静止时方向键仍可改选结果；滚动区内的菜单行也能在打开时聚焦并用 Home / End 跳转。规范改为菜单和 Select 只淡入、关闭时立即消失
 - 刷新设计规范、调研和检查技能：交互与动效分别收口到 `docs/design-system.md` 第 3.8 / 3.6 节；Drawer 默认 `SNAPPY`，CommandPalette 补齐进退场与 Home / End，菜单补齐打开焦点、Home / End 和关闭后焦点归还
 - 按 macOS 27 的结构与层级重做主题和组件样式：中性表面阶梯与现行系统色，三级文字和交互态对比度回归；统一圆角刻度、同心圆角、三级 elevation 和焦点环；新增窗口失焦样式、`follow_system_theme`、`ToolbarGroup`、`ListRow::sidebar`、`TextInput::search`、胶囊按钮和 `Switch::accessible_name`；菜单与选择器共用弹层；设置页改为分组表单；补齐 CJK 字重；查找高亮改用 `find_highlight`；修复 `color::over` 对预乘颜色的重复相乘。调研见 `docs/design-research.md`

@@ -19,6 +19,7 @@ created from the eframe window handle and positioned from `EmbeddedView` rects i
 ```bash
 cargo run -p component-gallery
 cargo run -p document-workbench
+cargo run -p sidebar-demo
 cd examples/web-demo && trunk serve   # browser demo
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings

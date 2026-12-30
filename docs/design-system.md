@@ -135,6 +135,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 主工作区外壳用通栏：侧栏、标题栏、检查器、状态栏用 `bg_elevated`，内容 `bg_page`，列之间一条分隔线。不要给每列再套圆角卡片。
 - 面板内工具栏和 Ribbon 不另铺底色，栏下用分隔线分开内容。
 - 窗口失焦时，主按钮、侧栏图标、`AppBar` 标题和选中行转为非强调样式，内容区不变。焦点状态未知时按活动处理；嵌入子视图的宿主可用 `set_inactive_window_style(ctx, false)` 关闭。
+- 实验性例外：`SidebarMaterial` 是可选的半透明侧栏材质，目前只在 `examples/sidebar-demo` 中使用，默认表面仍不透明。它以 `bg_elevated` 为底色，限制透出的背景亮度，并按最不利的合成色重调文字色，使三级可读文字不低于 4.5:1；侧栏内的控件通过 `with_scoped_theme` 读取这套配色。开启“降低透明度”后回到不透明表面。
 
 ### 3.6 动效
 

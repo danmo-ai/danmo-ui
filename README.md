@@ -96,6 +96,7 @@ Danmo 桌面产品的 **Native 设计系统与文档 Surface**。基于 **egui /
 | `document-workbench` | 文档工作台（示例应用，含 WebView Surface） |
 | `web-demo` | 浏览器 / WebAssembly 组件演示 |
 | `webview-demo` | 原生窗口内的 wry WebView 示例 |
+| `sidebar-demo` | 实验性半透明侧栏示例 |
 
 依赖方向：产品 → `danmo-ui` → 各组件 crate。组件 crate 不依赖任何产品业务、数据库或 Agent 运行时。
 
@@ -106,6 +107,7 @@ Danmo 桌面产品的 **Native 设计系统与文档 Surface**。基于 **egui /
 ```bash
 cargo run -p component-gallery      # 组件画廊
 cargo run -p document-workbench     # 文档工作台
+cargo run -p sidebar-demo           # 实验性半透明侧栏
 ```
 
 系统需要可用的中文与符号字体。默认按平台查找（PingFang / 微软雅黑 / Noto Sans CJK / Apple Symbols / DejaVu 等），也可以用环境变量覆盖：
