@@ -99,7 +99,7 @@ pulldown-cmark events
 - TOC 由单独的事件扫描生成，使用标题文本生成稳定 anchor。
 - 搜索对 ASCII 大小写不敏感，对中文精确匹配；匹配区间在渲染时生成高亮背景。
 - 列表的 tight / loose 语义都处理：tight list 不产生 Paragraph 事件时在 `End(Item)` 刷新内联内容。
-- 表格渲染读取 pulldown-cmark 的列对齐信息，在固定列宽内按左 / 居中 / 右对齐排列表头与单元格，保留搜索命中与选区块几何。表头铺 `surface_inset`，行间画 hairline，不使用交替行底色。行内代码、标记和搜索高亮按 span 与行绘制连续色块，避免 CJK 字形盒把一段底色拆成单字方块。
+- 表格渲染读取 pulldown-cmark 的列对齐信息，在固定列宽内按左 / 居中 / 右对齐排列表头与单元格，保留搜索命中与选区块几何。表头铺 `surface_inset`，底色限制在标题行内、不越过行间 hairline，不使用交替行底色。行内代码、标记和搜索高亮按 span 与行绘制连续色块，避免 CJK 字形盒把一段底色拆成单字方块。
 - 脚注引用渲染为加粗脚注样式，脚注定义以 `[^label]` 前缀与 tertiary 文字色显示并保留内部段落；行内链接由 `layout_job` 记录字符区间（仅 http / https / mailto 可点击），渲染后按指针所在字符命中链接：悬停显示手型与 URL 提示，点击通过 `OpenUrl::new_tab` 打开，非安全协议不响应。数学公式开启 pulldown-cmark `ENABLE_MATH`，`math::to_unicode` 将常见 TeX 转为可读 Unicode（希腊字母 / 运算符 / 上下标 / 分数 / 根式 / 文本命令 / `\left` / `\right` / 矩阵换行，未知命令保留原文）；行内公式按正文 span 排版，块级公式在居中强调框内渲染并同样计入搜索命中与选区块。HTML 事件经轻量标签栈处理：`b / strong / i / em / u / ins / s / del / code / kbd / mark / a` 映射到 `SpanStyle` 并支持安全 @href` 链接校验，`br / img alt` 与常见实体解码生效；`script / style / noscript / iframe / object / svg / math` 跳过整段内容，未知标签忽略但保留文本；块级 HTML 在 `TagEnd::HtmlBlock` 刷新段落，不引入脚本执行或远程资源请求。
 - 代码块提供语言标签与复制按钮，并复用 `danmo-code-view` 的共享高亮器（tree-sitter / 回退 tokenizer）按 `Theme.palette.syntax` 着色；未知 / `text` 语言保持基础文本色；搜索命中同样统计到全局匹配数并叠加高亮（当前匹配用强化背景并滚动定位），与语法着色按边界切分共存。
 - 本地图片通过 `image` 解码并缓存为 egui 纹理；缺失 / 远程图片显示带说明的回退卡片。

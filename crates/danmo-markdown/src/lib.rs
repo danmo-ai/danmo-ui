@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui::{
-    Align, Color32, CornerRadius, FontId, Label, Layout, ScrollArea, Sense, Stroke, TextEdit,
-    TextFormat, Ui, Vec2,
+    pos2, Align, Color32, CornerRadius, FontId, Label, Layout, Rect, ScrollArea, Sense, Stroke,
+    TextEdit, TextFormat, Ui, Vec2,
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
@@ -1468,19 +1468,24 @@ impl RenderState {
                 let header_fill = theme.palette.surface_inset;
                 let row_rule = theme.palette.border_hairline;
                 let row_count = table.rows.len();
-                let has_head = table.has_head;
+                let caption_line = theme.typography.caption.line_height;
+                // Half of the vertical grid spacing. Header fill uses this inset
+                // and stops on the hairline so the wash stays inside the header row.
+                let row_pad = 4.0;
                 egui::Grid::new(("danmo-md-table", table_index))
                     .num_columns(columns)
                     .spacing([16.0, 8.0])
                     .min_col_width((column_width - 16.0).max(70.0))
+                    .min_row_height(18.0)
                     .striped(false)
-                    .with_row_color(move |row, _| (has_head && row == 0).then_some(header_fill))
                     .show(ui, |ui| {
                         let cell_width = (column_width - 24.0).max(60.0);
                         for (row_index, row) in table.rows.iter().enumerate() {
                             let header = table.has_head && row_index == 0;
+                            let mut laid_out = Vec::with_capacity(row.len());
+                            let mut row_height = 18.0_f32;
                             for (col_index, cell) in row.iter().enumerate() {
-                                let (job, links, backgrounds, hits, current) = self.layout_job(
+                                let (mut job, links, backgrounds, hits, current) = self.layout_job(
                                     cell,
                                     TextRole::Caption,
                                     None,
@@ -1491,13 +1496,16 @@ impl RenderState {
                                     },
                                 );
                                 self.hits += hits;
-                                let mut job = job;
                                 job.wrap.max_width = cell_width;
+                                for section in &mut job.sections {
+                                    section.format.line_height = Some(caption_line);
+                                }
                                 let height = ui
                                     .fonts_mut(|fonts| fonts.layout_job(job.clone()))
                                     .size()
                                     .y
                                     .max(18.0);
+                                row_height = row_height.max(height);
                                 let horizontal = match table
                                     .alignments
                                     .get(col_index)
@@ -1508,6 +1516,21 @@ impl RenderState {
                                     Alignment::Right => Align::Max,
                                     Alignment::Left | Alignment::None => Align::Min,
                                 };
+                                laid_out.push((
+                                    job,
+                                    links,
+                                    backgrounds,
+                                    current,
+                                    height,
+                                    horizontal,
+                                ));
+                            }
+                            // Reserve the header wash before the cells so it stays
+                            // behind the labels. Grid `min_rect` is still empty here,
+                            // and painting after the labels would cover the text.
+                            let header_slot = header.then(|| ui.painter().add(egui::Shape::Noop));
+                            let row_top = ui.cursor().top();
+                            for (job, links, backgrounds, current, height, horizontal) in laid_out {
                                 let response = ui
                                     .allocate_ui_with_layout(
                                         Vec2::new(cell_width, height),
@@ -1530,8 +1553,28 @@ impl RenderState {
                                 }
                             }
                             ui.end_row();
+                            if let Some(slot) = header_slot {
+                                let left = ui.min_rect().left();
+                                let right = ui.min_rect().right();
+                                let bottom = if row_index + 1 < row_count {
+                                    ui.cursor().top() - row_pad
+                                } else {
+                                    row_top + row_pad + row_height
+                                };
+                                ui.painter().set(
+                                    slot,
+                                    egui::Shape::rect_filled(
+                                        Rect::from_min_max(
+                                            pos2(left, row_top),
+                                            pos2(right, bottom),
+                                        ),
+                                        0.0,
+                                        header_fill,
+                                    ),
+                                );
+                            }
                             if row_index + 1 < row_count {
-                                let y = ui.cursor().top() - 4.0;
+                                let y = ui.cursor().top() - row_pad;
                                 let left = ui.min_rect().left();
                                 let right = ui.min_rect().right();
                                 ui.painter()

@@ -109,3 +109,51 @@ fn markdown_table_rows_are_not_zebra_blocks() {
         "markdown tables should not paint zebra row blocks, stripe_rows={stripe_rows}"
     );
 }
+
+#[test]
+fn markdown_table_header_fill_stays_in_the_header_row() {
+    let image =
+        render("| 步骤 | 结果 |\n| --- | --- |\n| 打开页面 | 标题正确 |\n| 截图 | 全页 PNG |\n");
+    let theme = Theme::light();
+    let header = theme.palette.flattened_bg(theme.palette.surface_inset);
+    let header_rgb = [header.r(), header.g(), header.b()];
+    let (width, height) = image.dimensions();
+
+    let mut fill_rows = Vec::new();
+    for y in 0..height {
+        let mut hits = 0;
+        for x in 24..width.saturating_sub(24) {
+            if near(pixel(&image, x, y), header_rgb, 3) {
+                hits += 1;
+            }
+        }
+        if hits > width / 3 {
+            fill_rows.push(y);
+        }
+    }
+    assert!(
+        fill_rows.len() >= 8,
+        "header row should paint a surface_inset band, rows={fill_rows:?}"
+    );
+    let fill_top = fill_rows[0];
+    let fill_bottom = *fill_rows.last().unwrap();
+    assert!(
+        fill_bottom - fill_top < 32,
+        "header fill should stay on the header row, span={}",
+        fill_bottom - fill_top + 1
+    );
+
+    // The first body row starts below the header hairline. Its band must not
+    // reuse the header wash.
+    let body_y = (fill_bottom + 10).min(height - 1);
+    let mut body_hits = 0;
+    for x in 24..width.saturating_sub(24) {
+        if near(pixel(&image, x, body_y), header_rgb, 3) {
+            body_hits += 1;
+        }
+    }
+    assert!(
+        body_hits < width / 6,
+        "header fill crossed into the next row at y={body_y}, hits={body_hits}"
+    );
+}

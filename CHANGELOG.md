@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Markdown 表格表头底色限制在标题行内，不再越过行间 hairline 铺到下一行
 - 示例应用合并为 `native-demo` 和 `web-demo`：两者共用半透明侧栏外壳与组件画廊，原 `component-gallery`、`document-workbench`、`webview-demo` 的内容并入 `native-demo`；修复命令面板「打开：legacy.usheet.json」打开错误页面的问题
 - 新增实验性半透明侧栏：macOS 使用系统侧栏材质，Windows 11 使用 Mica，其他环境用内置壁纸模拟；`SidebarMaterial` 限制透出的亮度并重调材质上的文字色，`with_scoped_theme` 让局部界面使用这套配色。默认主题不变
 - 修复命令面板与菜单键盘：命令执行后保留它设置的焦点；指针静止时方向键仍可改选结果；滚动区内的菜单行也能在打开时聚焦并用 Home / End 跳转。规范改为菜单和 Select 只淡入、关闭时立即消失

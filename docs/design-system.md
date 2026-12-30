@@ -365,7 +365,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 
 ## 5. 文档 Surface
 
-- Markdown：正文 14/22.4；标题使用 600 字重；代码块 Mono 14/21。行内代码和 `<mark>` 使用一整段圆角色块，中文与拉丁混排不拆成单字底。表格表头用 `surface_inset`，行间用 hairline，不用交替行底色块。窄侧面板可用 `compact(true)`：正文 13/20、标题降一级并收紧段前距；首个标题不额外增加上间距。图片失败 / 离线占位使用 `surface_inset` + `border_subtle` 卡片（图标随失败类型变化），远程图片失败提供 small「重试加载图片」按钮。
+- Markdown：正文 14/22.4；标题使用 600 字重；代码块 Mono 14/21。行内代码和 `<mark>` 使用一整段圆角色块，中文与拉丁混排不拆成单字底。表格表头用 `surface_inset`，底色只铺在标题行内并停在行间 hairline 上，不用交替行底色块。窄侧面板可用 `compact(true)`：正文 13/20、标题降一级并收紧段前距；首个标题不额外增加上间距。图片失败 / 离线占位使用 `surface_inset` + `border_subtle` 卡片（图标随失败类型变化），远程图片失败提供 small「重试加载图片」按钮。
 - Code / Diff：行高与 UI 一致（默认 21）；语法色只从 `SyntaxPalette`；diff 增删用 `diff_add/diff_del`。
 - Image：默认适应窗口；支持 10%–800% 缩放、拖拽平移、双击切换适应/原始；聚焦后可用 `+/-/=` 缩放、`0` 原始尺寸、`F` 适应与方向键平移；元信息使用 Caption，stage 使用 `surface_inset`。
 - PDF / Word / Sheet / Slides：只读优先；页面 chrome、缩放、工具栏沿用同一套控件尺寸与字体。
