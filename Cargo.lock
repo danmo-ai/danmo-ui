@@ -910,23 +910,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "component-gallery"
-version = "0.17.0"
-dependencies = [
- "danmo-code-view",
- "danmo-document-core",
- "danmo-markdown",
- "danmo-shell-egui",
- "danmo-ui",
- "danmo-ui-core",
- "danmo-ui-egui",
- "eframe",
- "egui",
- "egui_kittest",
- "image",
-]
-
-[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1461,24 +1444,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
-]
-
-[[package]]
-name = "document-workbench"
-version = "0.17.0"
-dependencies = [
- "danmo-code-view",
- "danmo-document-core",
- "danmo-markdown",
- "danmo-shell-egui",
- "danmo-ui",
- "danmo-ui-core",
- "danmo-ui-egui",
- "danmo-webview",
- "eframe",
- "egui",
- "egui_kittest",
- "image",
 ]
 
 [[package]]
@@ -3105,6 +3070,25 @@ dependencies = [
  "indexmap",
  "rustc-hash 1.1.0",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "native-demo"
+version = "0.17.0"
+dependencies = [
+ "danmo-ui",
+ "danmo-ui-core",
+ "danmo-ui-egui",
+ "danmo-webview",
+ "eframe",
+ "egui",
+ "egui_kittest",
+ "image",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "raw-window-handle",
+ "web-demo",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5427,6 +5411,7 @@ name = "web-demo"
 version = "0.17.0"
 dependencies = [
  "console_error_panic_hook",
+ "danmo-shell-egui",
  "danmo-ui-core",
  "danmo-ui-egui",
  "eframe",
@@ -5510,15 +5495,6 @@ dependencies = [
  "pkg-config",
  "soup3-sys",
  "system-deps 9.0.1",
-]
-
-[[package]]
-name = "webview-demo"
-version = "0.17.0"
-dependencies = [
- "danmo-webview",
- "eframe",
- "egui",
 ]
 
 [[package]]

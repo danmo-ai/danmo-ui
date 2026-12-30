@@ -3,7 +3,7 @@
 ## 1. 依赖方向
 
 ```text
-component-gallery / document-workbench
+native-demo / web-demo
                 │
                 ▼
             danmo-ui (facade)
@@ -204,13 +204,13 @@ pulldown-cmark events
 - 贴在原生子视图上方的 chrome 用 `Tooltip::above()` / `IconButton::tooltip_above()` / `MenuButton::tooltip_above()`；
 - 元素批注：注入 `annotate.js`（暗底聚光灯 + 元素标签 + 顶部提示条），选中后回传 selector / 文本 / 页面坐标；面板内提供批注卡片（元素徽标、快捷意图、多行输入、快捷键）与批注列表（悬停与删除），`take_send_request()` 把整理好的修改请求交给 host；页面内过渡在 `prefers-reduced-motion` 下关闭；
 - 该 crate 只在桌面目标构建；Linux 需要 webkit2gtk 开发包，wasm 演示不依赖它；
-- Workbench 把 `WebViewPanel` 作为独立 Surface：文档树 / 命令面板可打开，原生视图由 `App::output_hook` 同步；无窗口的 kittest 预览只画占位框与地址栏。
+- `native-demo` 把 `WebViewPanel` 作为独立页面：侧栏 / 命令面板可打开，原生视图由 `App::output_hook` 同步；无窗口的 kittest 预览只画占位框与地址栏。
 
 ## 13. Web 演示
 
-`examples/web-demo` 使用 `wasm32-unknown-unknown` + `eframe`（glow/WebGL2）提供浏览器预览。它只依赖 `danmo-ui-core` 与 `danmo-ui-egui`，因此不引入 PDF、Office、tree-sitter 和文件系统依赖。字体使用按需裁剪的 Noto Sans SC 子集（OFL），避免浏览器端依赖系统字体。
+`examples/web-demo` 使用 `wasm32-unknown-unknown` + `eframe`（glow/WebGL2）提供浏览器预览。它的库部分提供与 `native-demo` 共用的半透明侧栏外壳和组件画廊，只依赖 `danmo-ui-core`、`danmo-ui-egui` 与 `danmo-shell-egui`，因此不引入 PDF、Office、tree-sitter 和文件系统依赖。字体使用按需裁剪的 Noto Sans SC 子集（OFL），避免浏览器端依赖系统字体。
 
-该演示不改变 Native 桌面形态：桌面仍使用 eframe + wgpu，正常启动不加载 Chromium。分区、主题与明暗可通过查询参数深链接（`?section=themes&theme=system-blue&mode=light`），主题 id 与 `all_themes()` 一致。
+该演示不改变 Native 桌面形态：桌面仍使用 eframe + wgpu，正常启动不加载 Chromium。分区、主题与明暗可通过查询参数深链接（`?section=tokens&theme=system-blue&mode=light`），主题 id 与 `all_themes()` 一致。
 
 ## 14. Shell 组件
 
@@ -229,7 +229,7 @@ Agent 工作流原语（MessageBubble、Composer、ToolCard）与页面组合（
 - 所有可交互自定义组件调用 `Response::widget_info` 或 `accessible_name`，保证屏幕阅读器与 kittest 查询可用。
 - 复合控件键盘：Tabs / PillTabs / SectionTabs 与 Segmented 使用 roving focus（只有选中项可 Tab 聚焦，方向键 / Home / End 切换并把焦点带到新项）；Select 触发器 Enter / Space 打开、方向键移动行焦点、Enter / Space 选择、Esc 关闭并把焦点还给触发器；ImageView 聚焦后支持 +/- 缩放、0 / F 切换原始 / 适应、方向键平移；SplitPane 分割条暴露 `Role::Splitter`，聚焦后方向键 ±24px、Shift+方向键 ±8px、Home / End 到最小 / 最大；Tree / Table 行方向键移动焦点并同步选中、Tree Left / Right 折叠展开、Enter / Space 激活，Table 排序表头暴露 selected + 升/降序值；所有 `Sense::click` 控件天然支持聚焦后 Enter / Space 激活。
 - 图表通过 `Role::Image` 暴露可访问摘要（类型、序列名、数据点数、最大值）；StackedBarChart 同时渲染系列图例。
-- kittest 测试覆盖按钮、命令面板、主题切换、搜索、键盘导航（`tests/keyboard.rs`）与 widget 级动效 / Reduce Motion（component-gallery `tests/motion.rs`）；a11y golden 覆盖全部 10 个 Gallery 分区。
+- kittest 测试覆盖按钮、命令面板、主题切换、搜索、键盘导航（`tests/keyboard.rs`）与 widget 级动效 / Reduce Motion（native-demo `tests/motion.rs`）；a11y golden 覆盖全部 10 个 Gallery 分区。
 - 预览测试标记为 `#[ignore]`，手动渲染 PNG 用于视觉评审，避免无 GPU 的 CI 失败；`kit_diff` 快照覆盖全部 10 个分区以及浅色主题的 8 个分区。
 
 ## 16. 性能与回归

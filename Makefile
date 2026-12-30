@@ -5,18 +5,15 @@ PORT ?= 8080
 
 .DEFAULT_GOAL := help
 
-.PHONY: help gallery workbench web web-build web-check web-desktop \
+.PHONY: help demo web web-build web-check \
         fmt fmt-check lint test preview
 
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-gallery: ## 运行组件画廊（原生窗口）
-	cargo run -p component-gallery
-
-workbench: ## 运行文档工作台（原生窗口）
-	cargo run -p document-workbench
+demo: ## 运行原生演示
+	cargo run -p native-demo
 
 web: ## 启动浏览器演示并自动打开浏览器（trunk serve，PORT 可覆盖端口）
 	cd examples/web-demo && trunk serve --port $(PORT) --open
@@ -26,9 +23,6 @@ web-build: ## 构建浏览器演示（release，输出到 examples/web-demo/dist
 
 web-check: ## WebAssembly 编译检查
 	cargo check -p web-demo --target wasm32-unknown-unknown
-
-web-desktop: ## 在桌面窗口预览 Web 演示同一份界面
-	cargo run -p web-demo
 
 fmt: ## 格式化全部代码
 	cargo fmt --all
@@ -43,7 +37,8 @@ test: ## 运行全部测试
 	cargo test --workspace
 
 preview: ## 生成视觉预览 PNG（需要 wgpu/GPU，输出在 target/）
-	cargo test -p component-gallery --test preview -- --ignored --nocapture
-	cargo test -p component-gallery --test preview_extra -- --ignored --nocapture
-	cargo test -p document-workbench --test preview -- --ignored --nocapture
-	cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
+	cargo test -p native-demo --test preview -- --ignored --nocapture
+	cargo test -p native-demo --test gallery_preview -- --ignored --nocapture
+	cargo test -p native-demo --test gallery_preview_extra -- --ignored --nocapture
+	cargo test -p native-demo --test workbench_preview -- --ignored --nocapture
+	cargo test -p native-demo --test workbench_preview_extra -- --ignored --nocapture

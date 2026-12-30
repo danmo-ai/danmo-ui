@@ -11,9 +11,9 @@ This repository owns the **UI layer only**: design tokens, general-purpose compo
 
 `danmo-work/native` consumes this repository for components, themes, and document surfaces; product workflow primitives (MessageBubble / Composer / ToolCard / session layout) remain in the host.
 
-![Component gallery](docs/screenshots/gallery.png)
+![Native demo · components](docs/screenshots/gallery.png)
 
-![Document workbench](docs/screenshots/workbench.png)
+![Native demo · documents](docs/screenshots/workbench.png)
 
 ![Theme presets](docs/screenshots/themes.png)
 
@@ -92,10 +92,8 @@ The following are outside this repository's current scope or depend on external 
 | `danmo-slides` | PPTX slide canvas (BetterOffice rasterization, slide / shape / text / table / comment editing) |
 | `danmo-office` | Headless document understanding / editing layer (unified open / read / save, per-page PNG export, CSV conversion). See [docs/office.md](docs/office.md) |
 | `danmo-ui` | Facade and prelude |
-| `component-gallery` | Component gallery (example app) |
-| `document-workbench` | Document workbench (example app, including the WebView surface) |
-| `web-demo` | Browser / WebAssembly component demo |
-| `webview-demo` | Native-window wry WebView example |
+| `native-demo` | Native demo: translucent sidebar shell, component gallery, documents and WebView pages |
+| `web-demo` | Browser / WebAssembly demo; also holds the shell and gallery both demos share |
 
 Dependency direction: products → `danmo-ui` → component crates. Component crates never depend on product business logic, databases, or agent runtimes.
 
@@ -104,8 +102,7 @@ Dependency direction: products → `danmo-ui` → component crates. Component cr
 Requires Rust **1.100+** (see `rust-toolchain.toml`). BetterOffice's `betteroffice-xlsx-render` uses integer bit operations stabilized in 1.100, so 1.95 cannot compile it.
 
 ```bash
-cargo run -p component-gallery      # component gallery
-cargo run -p document-workbench     # document workbench
+cargo run -p native-demo            # native demo: components, documents and WebView
 ```
 
 A usable CJK and symbol font is required. Platform fonts are discovered by default (PingFang / Microsoft YaHei / Noto Sans CJK / Apple Symbols / DejaVu, etc.), and can be overridden:
@@ -119,8 +116,7 @@ export DANMO_UI_CJK_FONT="/path/to/font.ttc#0"
 `danmo-webview` embeds a platform WebView via [wry](https://github.com/tauri-apps/wry) positioned from an egui `EmbeddedView` rect; the host calls `WebViewPanel::sync` from `App::output_hook`.
 
 ```bash
-cargo run -p webview-demo            # native window + address bar + inline HTML demo
-cargo run -p document-workbench      # 「BetterOffice（WebView）」surface in the document tree
+cargo run -p native-demo             # the two WebView pages in the sidebar's documents group
 ```
 
 ```rust
@@ -137,7 +133,7 @@ let mut panel = WebViewPanel::new("https://betteroffice.dev");
 
 ## Browser demo (optional)
 
-`examples/web-demo` is an independent WebAssembly demo that depends only on design-system core components — no PDF / Office / tree-sitter — for previewing themes and components in a browser.
+`examples/web-demo` shares its shell and component gallery with the native demo. It depends only on design-system core components — no PDF / Office / tree-sitter — for previewing themes and components in a browser.
 
 ```bash
 cargo install trunk
@@ -146,15 +142,13 @@ trunk serve
 # open http://127.0.0.1:8080
 ```
 
-`cargo run -p web-demo` previews the same UI in a desktop window.
-
 Deep links share a section or theme:
-`http://127.0.0.1:8080/?section=themes&theme=system-blue&mode=light`.
-Sections: `overview` / `themes` / `buttons` / `inputs` / `feedback` / `layout` / `chrome`;
+`http://127.0.0.1:8080/?section=tokens&theme=system-blue&mode=light`.
+Sections: `overview` / `tokens` / `buttons` / `inputs` / `navigation` / `data` / `layout` / `shell` / `overlays` / `chrome` / `material`;
 theme: `system-blue`, mode: `mode=dark|light`.
 Drawer deep link: `?section=chrome&drawer=right` (`left` or `right`).
 
-Browsers lack system fonts, so the demo bundles two subsetted Noto Sans SC weights (400 / 600, OFL, ~100 KB each);
+Browsers lack system fonts, so the demo bundles two subsetted Noto Sans SC weights (400 / 600, OFL, ~160 KB each);
 desktop behaviour is unchanged and still prefers system CJK fonts.
 
 Native desktop remains the default target and normal startup never loads Chromium; the web demo is an optional preview.
@@ -171,14 +165,15 @@ cargo check -p web-demo --target wasm32-unknown-unknown
 Rendered previews (manual, requires a wgpu adapter):
 
 ```bash
-cargo test -p component-gallery --test preview -- --ignored --nocapture
-cargo test -p component-gallery --test preview_extra -- --ignored --nocapture
-cargo test -p document-workbench --test preview -- --ignored --nocapture
-cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
+cargo test -p native-demo --test preview -- --ignored --nocapture
+cargo test -p native-demo --test gallery_preview -- --ignored --nocapture
+cargo test -p native-demo --test gallery_preview_extra -- --ignored --nocapture
+cargo test -p native-demo --test workbench_preview -- --ignored --nocapture
+cargo test -p native-demo --test workbench_preview_extra -- --ignored --nocapture
 
 # a11y golden / pixel snapshots (kit-diff needs a GPU)
-UPDATE_A11Y_GOLDEN=1 cargo test -p component-gallery --test a11y_golden
-UPDATE_KIT_SNAPSHOTS=1 cargo test -p component-gallery --test kit_diff -- --ignored
+UPDATE_A11Y_GOLDEN=1 cargo test -p native-demo --test a11y_golden
+UPDATE_KIT_SNAPSHOTS=1 cargo test -p native-demo --test kit_diff -- --ignored
 ```
 
 PNGs are written under `target/` at the repository root.
