@@ -618,6 +618,7 @@ pub(crate) fn show_selectable_label(
     wrap_mode: TextWrapMode,
     view: &SelectionView,
     blocks: &mut Vec<Block>,
+    backgrounds: &[crate::inline_bg::TextBackground],
 ) -> Response {
     let (galley_pos, galley, response) = Label::new(job)
         .selectable(false)
@@ -657,6 +658,7 @@ pub(crate) fn show_selectable_label(
                 }
             }
         }
+        crate::inline_bg::paint_text_backgrounds(ui, galley_pos, &galley, backgrounds);
         painter.galley(galley_pos, galley.clone(), ui.visuals().text_color());
     }
     blocks.push(Block {

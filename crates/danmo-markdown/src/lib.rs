@@ -16,6 +16,7 @@ use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Par
 
 mod code_block;
 mod image_cache;
+mod inline_bg;
 mod math;
 mod mermaid;
 mod selection;
@@ -575,11 +576,19 @@ impl RenderState {
         ui: &mut Ui,
         job: egui::text::LayoutJob,
         wrap_mode: egui::TextWrapMode,
+        backgrounds: &[inline_bg::TextBackground],
     ) -> egui::Response {
         if self.options.selectable {
-            selection::show_selectable_label(ui, job, wrap_mode, &self.selection, &mut self.blocks)
+            selection::show_selectable_label(
+                ui,
+                job,
+                wrap_mode,
+                &self.selection,
+                &mut self.blocks,
+                backgrounds,
+            )
         } else {
-            ui.add(Label::new(job).selectable(false).wrap_mode(wrap_mode))
+            show_plain_label(ui, job, wrap_mode, backgrounds)
         }
     }
 
@@ -589,12 +598,13 @@ impl RenderState {
         job: egui::text::LayoutJob,
         links: Vec<LinkRange>,
         wrap_mode: egui::TextWrapMode,
+        backgrounds: &[inline_bg::TextBackground],
     ) -> egui::Response {
         if links.is_empty() {
-            return self.label(ui, job, wrap_mode);
+            return self.label(ui, job, wrap_mode, backgrounds);
         }
         let galley = ui.painter().layout_job(job.clone());
-        let mut response = self.label(ui, job, wrap_mode);
+        let mut response = self.label(ui, job, wrap_mode, backgrounds);
         let pointer = ui
             .input(|input| input.pointer.hover_pos())
             .filter(|pos| response.rect.contains(*pos));
@@ -1104,11 +1114,12 @@ impl RenderState {
                     });
                 }
                 all.extend(spans);
-                let (job, links, hits, current) =
+                let (job, links, backgrounds, hits, current) =
                     self.layout_job(&all, TextRole::Prose, None, self.body_color());
                 self.hits += hits;
                 let _width = (self.width - indent).max(80.0);
-                let response = self.label_linked(ui, job, links, egui::TextWrapMode::Wrap);
+                let response =
+                    self.label_linked(ui, job, links, egui::TextWrapMode::Wrap, &backgrounds);
                 if current && self.scroll_to_match {
                     ui.scroll_to_rect(response.rect, Some(Align::Center));
                     self.scroll_to_match = false;
@@ -1135,7 +1146,7 @@ impl RenderState {
             text: rendered.to_owned(),
             style: SpanStyle::default(),
         };
-        let (job, _links, hits, current) = self.layout_job(
+        let (job, _links, backgrounds, hits, current) = self.layout_job(
             &[span],
             TextRole::Prose,
             Some(15.0),
@@ -1152,8 +1163,10 @@ impl RenderState {
             .inner_margin(egui::Margin::symmetric(14, 9))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.vertical_centered(|ui| self.label(ui, job, egui::TextWrapMode::Wrap))
-                    .inner
+                ui.vertical_centered(|ui| {
+                    self.label(ui, job, egui::TextWrapMode::Wrap, &backgrounds)
+                })
+                .inner
             })
             .inner;
         if current && self.scroll_to_match {
@@ -1191,14 +1204,14 @@ impl RenderState {
             }
         };
         ui.add_space(top);
-        let (job, links, hits, current) = self.layout_job(
+        let (job, links, backgrounds, hits, current) = self.layout_job(
             &spans,
             TextRole::Title,
             Some(size),
             self.theme.palette.label_primary,
         );
         self.hits += hits;
-        let response = self.label_linked(ui, job, links, egui::TextWrapMode::Wrap);
+        let response = self.label_linked(ui, job, links, egui::TextWrapMode::Wrap, &backgrounds);
         if current && self.scroll_to_match {
             ui.scroll_to_rect(response.rect, Some(Align::Center));
             self.scroll_to_match = false;
@@ -1282,7 +1295,7 @@ impl RenderState {
                                 },
                             );
                         }
-                        self.label(ui, job, egui::TextWrapMode::Extend);
+                        self.label(ui, job, egui::TextWrapMode::Extend, &[]);
                     });
             });
         if copy {
@@ -1361,7 +1374,7 @@ impl RenderState {
                             ..Default::default()
                         },
                     );
-                    self.label(ui, job, egui::TextWrapMode::Extend);
+                    self.label(ui, job, egui::TextWrapMode::Extend, &[]);
                 });
             });
         if copy {
@@ -1418,7 +1431,7 @@ impl RenderState {
                         hits_before,
                     );
                     self.hits += hits;
-                    let response = self.label(ui, job, egui::TextWrapMode::Extend);
+                    let response = self.label(ui, job, egui::TextWrapMode::Extend, &[]);
                     if current && self.scroll_to_match {
                         ui.scroll_to_rect(response.rect, Some(Align::Center));
                         self.scroll_to_match = false;
@@ -1452,17 +1465,22 @@ impl RenderState {
             .inner_margin(egui::Margin::symmetric(10, 8))
             .show(ui, |ui| {
                 ui.set_min_width(available - 20.0);
+                let header_fill = theme.palette.surface_inset;
+                let row_rule = theme.palette.border_hairline;
+                let row_count = table.rows.len();
+                let has_head = table.has_head;
                 egui::Grid::new(("danmo-md-table", table_index))
                     .num_columns(columns)
                     .spacing([16.0, 8.0])
                     .min_col_width((column_width - 16.0).max(70.0))
-                    .striped(true)
+                    .striped(false)
+                    .with_row_color(move |row, _| (has_head && row == 0).then_some(header_fill))
                     .show(ui, |ui| {
                         let cell_width = (column_width - 24.0).max(60.0);
                         for (row_index, row) in table.rows.iter().enumerate() {
                             let header = table.has_head && row_index == 0;
                             for (col_index, cell) in row.iter().enumerate() {
-                                let (job, links, hits, current) = self.layout_job(
+                                let (job, links, backgrounds, hits, current) = self.layout_job(
                                     cell,
                                     TextRole::Caption,
                                     None,
@@ -1501,6 +1519,7 @@ impl RenderState {
                                                 job,
                                                 links,
                                                 egui::TextWrapMode::Wrap,
+                                                &backgrounds,
                                             )
                                         },
                                     )
@@ -1511,6 +1530,13 @@ impl RenderState {
                                 }
                             }
                             ui.end_row();
+                            if row_index + 1 < row_count {
+                                let y = ui.cursor().top() - 4.0;
+                                let left = ui.min_rect().left();
+                                let right = ui.min_rect().right();
+                                ui.painter()
+                                    .hline(left..=right, y, Stroke::new(1.0, row_rule));
+                            }
                         }
                     });
             });
@@ -1690,9 +1716,16 @@ impl RenderState {
         role: TextRole,
         size_override: Option<f32>,
         base_color: Color32,
-    ) -> (egui::text::LayoutJob, Vec<LinkRange>, usize, bool) {
+    ) -> (
+        egui::text::LayoutJob,
+        Vec<LinkRange>,
+        Vec<inline_bg::TextBackground>,
+        usize,
+        bool,
+    ) {
         let theme = self.theme;
         let mut job = egui::text::LayoutJob::default();
+        let mut backgrounds = Vec::new();
         // Long unbroken Latin tokens / URLs must wrap too, not only CJK/spaces.
         job.wrap.break_anywhere = true;
         job.wrap.max_width = self.width;
@@ -1770,48 +1803,125 @@ impl RenderState {
                 } else {
                     Stroke::NONE
                 },
-                background: if span.style.mark {
-                    theme.palette.accent_tint
-                } else if span.style.code {
-                    theme.palette.code_bg
-                } else {
-                    Color32::TRANSPARENT
-                },
+                background: Color32::TRANSPARENT,
                 ..Default::default()
+            };
+            let span_background = if span.style.mark {
+                Some(theme.palette.accent_tint)
+            } else if span.style.code {
+                Some(theme.palette.code_bg)
+            } else {
+                None
             };
 
             if self.search.is_empty() {
-                job.append(&span.text, 0.0, format);
+                append_span(
+                    &mut job,
+                    &mut backgrounds,
+                    char_offset - span_chars,
+                    &span.text,
+                    format,
+                    span_background,
+                );
                 continue;
             }
 
             let ranges = find_ranges(&span.text, &self.search, &self.search_lower);
             if ranges.is_empty() {
-                job.append(&span.text, 0.0, format);
+                append_span(
+                    &mut job,
+                    &mut backgrounds,
+                    char_offset - span_chars,
+                    &span.text,
+                    format,
+                    span_background,
+                );
                 continue;
             }
             let base = hits;
             hits += ranges.len();
+            let span_start = char_offset - span_chars;
             let mut cursor = 0;
             for (offset, (start, end)) in ranges.into_iter().enumerate() {
                 if start > cursor {
-                    job.append(&span.text[cursor..start], 0.0, format.clone());
+                    append_span(
+                        &mut job,
+                        &mut backgrounds,
+                        span_start + span.text[..cursor].chars().count(),
+                        &span.text[cursor..start],
+                        format.clone(),
+                        span_background,
+                    );
                 }
                 let is_current = self.current_match == Some(block_start + base + offset);
                 if is_current {
                     contains_current = true;
                 }
                 let mut highlight = format.clone();
-                (highlight.background, highlight.color) = theme.palette.find_colors(is_current);
-                job.append(&span.text[start..end], 0.0, highlight);
+                let (background, color) = theme.palette.find_colors(is_current);
+                highlight.color = color;
+                append_span(
+                    &mut job,
+                    &mut backgrounds,
+                    span_start + span.text[..start].chars().count(),
+                    &span.text[start..end],
+                    highlight,
+                    Some(background),
+                );
                 cursor = end;
             }
             if cursor < span.text.len() {
-                job.append(&span.text[cursor..], 0.0, format);
+                append_span(
+                    &mut job,
+                    &mut backgrounds,
+                    span_start + span.text[..cursor].chars().count(),
+                    &span.text[cursor..],
+                    format,
+                    span_background,
+                );
             }
         }
-        (job, links, hits, contains_current)
+        (job, links, backgrounds, hits, contains_current)
     }
+}
+
+fn append_span(
+    job: &mut egui::text::LayoutJob,
+    backgrounds: &mut Vec<inline_bg::TextBackground>,
+    start: usize,
+    text: &str,
+    format: TextFormat,
+    background: Option<Color32>,
+) {
+    if text.is_empty() {
+        return;
+    }
+    job.append(text, 0.0, format);
+    if let Some(color) = background {
+        backgrounds.push(inline_bg::TextBackground {
+            start,
+            end: start + text.chars().count(),
+            color,
+        });
+    }
+}
+
+fn show_plain_label(
+    ui: &mut Ui,
+    job: egui::text::LayoutJob,
+    wrap_mode: egui::TextWrapMode,
+    backgrounds: &[inline_bg::TextBackground],
+) -> egui::Response {
+    let (galley_pos, galley, response) = Label::new(job)
+        .selectable(false)
+        .wrap_mode(wrap_mode)
+        .layout_in_ui(ui);
+    if ui.is_rect_visible(response.rect) {
+        inline_bg::paint_text_backgrounds(ui, galley_pos, &galley, backgrounds);
+        ui.painter()
+            .galley(galley_pos, galley, ui.visuals().text_color());
+    }
+    response
 }
 
 /// Find byte ranges of `needle` in `haystack`. ASCII matching is
