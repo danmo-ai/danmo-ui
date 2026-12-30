@@ -11,6 +11,9 @@ use egui::Color32;
 use crate::color::{contrast_ratio, ensure_contrast, mix, over, relative_luminance, with_alpha};
 use crate::theme::Theme;
 
+/// Minimum contrast for icons and focus rings on the material.
+pub const GRAPHIC_CONTRAST: f32 = 3.0;
+
 /// Minimum contrast for readable text on the material.
 pub const MIN_CONTRAST: f32 = 4.5;
 
@@ -133,12 +136,23 @@ impl SidebarMaterial {
 
         p.label_primary = fit(p.label_primary, worst_row, 7.0);
         p.label_secondary = fit(fit(p.label_secondary, limit, 5.5), worst_row, MIN_CONTRAST);
-        p.label_tertiary = fit(p.label_tertiary, limit, MIN_CONTRAST);
-        p.label_placeholder = fit(p.label_placeholder, field, MIN_CONTRAST);
+        // The search icon is tertiary ink on the field wash.
+        p.label_tertiary = fit(
+            fit(p.label_tertiary, limit, MIN_CONTRAST),
+            field,
+            MIN_CONTRAST,
+        );
         p.label_quaternary = fit(p.label_quaternary, limit, 2.0);
         p.accent_text = fit(p.accent_text, limit, MIN_CONTRAST);
-        p.accent = fit(p.accent, limit, 3.0);
-        p.focus_ring = fit(p.focus_ring, limit, 3.0);
+        // Sidebar icons keep the accent colour on plain and selected rows.
+        let graphic = |ink: Color32| {
+            [limit, worst_row, field]
+                .into_iter()
+                .fold(ink, |ink, surface| fit(ink, surface, GRAPHIC_CONTRAST))
+        };
+        p.accent = graphic(p.accent);
+        p.focus_ring = graphic(p.focus_ring);
+        p.label_placeholder = fit(p.label_placeholder, field, MIN_CONTRAST);
         p.success = fit(p.success, limit, MIN_CONTRAST);
         p.warning = fit(p.warning, limit, MIN_CONTRAST);
         p.danger = fit(p.danger, limit, MIN_CONTRAST);
@@ -213,6 +227,18 @@ mod tests {
                         contrast_ratio(p.label_placeholder, field) >= MIN_CONTRAST,
                         "{what}"
                     );
+                    assert!(
+                        contrast_ratio(p.label_tertiary, field) >= MIN_CONTRAST,
+                        "{what}"
+                    );
+                    for wash in [Color32::TRANSPARENT, p.accent_tint] {
+                        let row = over(wash, surface);
+                        assert!(contrast_ratio(p.accent, row) >= GRAPHIC_CONTRAST, "{what}");
+                        assert!(
+                            contrast_ratio(p.focus_ring, row) >= GRAPHIC_CONTRAST,
+                            "{what}"
+                        );
+                    }
                 }
             }
         }
