@@ -169,6 +169,38 @@ fn menu_opens_with_keyboard_focus_and_home_end() {
 }
 
 #[test]
+fn menu_inside_scroll_area_keeps_keyboard_navigation() {
+    let mut harness = Harness::builder()
+        .with_step_dt(1.0 / 60.0)
+        .with_size([360.0, 280.0])
+        .build_ui(|ui| {
+            install(ui.ctx());
+            menu_button(ui, "主题", |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(120.0)
+                    .show(ui, |ui| {
+                        menu_item(ui, "浅色", None, None, true);
+                        menu_item(ui, "深色", None, None, true);
+                        menu_item(ui, "系统", None, None, true);
+                    });
+            });
+        });
+    harness.run_steps(2);
+    harness.get_by_label("主题").click();
+    harness.run_steps(3);
+    assert!(
+        harness.get_by_label("浅色").is_focused(),
+        "opening a scrolled menu focuses the first row"
+    );
+    harness.key_press(Key::End);
+    harness.run_steps(2);
+    assert!(
+        harness.get_by_label("系统").is_focused(),
+        "End reaches the last row inside the scroll area"
+    );
+}
+
+#[test]
 fn select_opens_with_keyboard_and_chooses_with_arrows() {
     let value = Rc::new(RefCell::new(String::from("A")));
     let state = value.clone();

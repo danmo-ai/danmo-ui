@@ -37,8 +37,16 @@ struct Columns {
     seen_hovered: Option<Id>,
 }
 
+fn menu_scope_key() -> Id {
+    Id::unique("danmo-active-menu")
+}
+
 fn with_columns<R>(ui: &Ui, f: impl FnOnce(&mut Columns) -> R) -> R {
-    let key = ui.make_persistent_id("danmo-menu-columns");
+    // Rows inside a ScrollArea or other child Ui still belong to the open menu.
+    let key = ui
+        .ctx()
+        .data(|data| data.get_temp::<Id>(menu_scope_key()))
+        .unwrap_or_else(|| ui.make_persistent_id("danmo-menu-columns"));
     let pass = ui.ctx().cumulative_pass_nr();
     ui.data_mut(|data| {
         let columns = data.get_temp_mut_or_default::<Columns>(key);
@@ -262,8 +270,10 @@ impl<'a> MenuButton<'a> {
                 .show(|ui| {
                     popup_body(ui, &theme, appear_id, |ui| {
                         ui.set_min_width(self.width);
-                        add(ui);
-                        finish_menu_keyboard(ui, popup_id);
+                        with_menu_scope(ui, popup_id, |ui| {
+                            add(ui);
+                            finish_menu_keyboard(ui, popup_id);
+                        });
                     });
                 });
         }
@@ -297,8 +307,10 @@ pub fn context_menu(response: &Response, add: impl FnOnce(&mut Ui)) -> Response 
         .show(|ui| {
             popup_body(ui, &theme, appear_id, |ui| {
                 ui.set_min_width(MENU_MIN_W);
-                add(ui);
-                finish_menu_keyboard(ui, popup_id);
+                with_menu_scope(ui, popup_id, |ui| {
+                    add(ui);
+                    finish_menu_keyboard(ui, popup_id);
+                });
             });
         });
     let response = response.clone();
@@ -310,6 +322,21 @@ pub fn context_menu(response: &Response, add: impl FnOnce(&mut Ui)) -> Response 
         response.request_focus();
     }
     response
+}
+
+fn with_menu_scope(ui: &mut Ui, menu_id: Id, add: impl FnOnce(&mut Ui)) {
+    let key = menu_scope_key();
+    let previous = ui.ctx().data(|data| data.get_temp::<Id>(key));
+    ui.ctx().data_mut(|data| data.insert_temp(key, menu_id));
+    add(ui);
+    ui.ctx().data_mut(|data| match previous {
+        Some(previous) => {
+            data.insert_temp(key, previous);
+        }
+        None => {
+            data.remove::<Id>(key);
+        }
+    });
 }
 
 /// Move keyboard focus inside an open menu. Select owns its own list keys.

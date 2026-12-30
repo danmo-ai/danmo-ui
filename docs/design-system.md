@@ -147,7 +147,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 | `hover` | 100ms | 悬停 overlay、Tooltip 出现 |
 | `press` | 80ms | 按下 overlay |
 | `fast` | 100ms | 焦点环、分割条激活。与 `hover` 同值，角色分开 |
-| `overlay` | 140ms | 菜单、Select、CommandPalette 进退场 |
+| `overlay` | 140ms | 菜单、Select 淡入，以及 CommandPalette 进退场 |
 | `control` | 160ms | 开关、勾选、单选，以及 Dialog 进退场 |
 | `disclosure` | 180ms | Collapse、Toast 进退场 |
 | `normal` / `slow` | 160ms / 240ms | 只留给 egui 内建 `animation_time` 和兼容别名。新控件不选用 |
@@ -303,8 +303,8 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - 悬停和键盘焦点共用一个 `accent_fill` 实心高亮，同一时刻只高亮一行。
 - 行文字 13/440；快捷键和分组标题 11/530。菜单里有可勾选项时，所有行在左侧保留 16px 勾选列。
 - 菜单图标只给关键动作、位置、设备和可视概念；同一组要么都有要么都没有。传入的图标照常显示，同组内对齐。
-- Select 触发器箭头随展开旋转 180°；弹层用 `overlay` 140ms 淡入淡出。Select 触发器聚焦后 Enter / Space 打开；弹层内方向键移动行焦点并自动滚入视野、Home / End 跳到首尾、Enter / Space 选择；Escape 关闭并把焦点还给触发器。
-- 菜单打开后焦点进入首个可用行。方向键移动行焦点，Home / End 跳到首尾可用行，Enter / Space 执行当前行，Escape 关闭并把焦点还给触发器。不可用行保持可见且不可聚焦。
+- Select 触发器箭头随展开旋转 180°；弹层用 `overlay` 140ms 淡入，关闭时立即消失。Select 触发器聚焦后 Enter / Space 打开；弹层内方向键移动行焦点并自动滚入视野、Home / End 跳到首尾、Enter / Space 选择；Escape 关闭并把焦点还给触发器。
+- 菜单打开后焦点进入首个可用行，包括放在滚动区里的行。方向键移动行焦点，Home / End 跳到首尾可用行，Enter / Space 执行当前行，Escape 关闭并把焦点还给触发器。不可用行保持可见且不可聚焦。菜单弹层用 `overlay` 140ms 淡入，关闭时立即消失。
 
 ### 4.5 Tabs
 
@@ -360,7 +360,7 @@ Danmo UI 是 Danmo 桌面产品的 **Native 设计系统与文档 Surface**：
 - **侧栏**：通栏。行用 `ListRow::sidebar(true)`：图标为强调色，选中标题 600 字重。
 - **PrefPane / PrefForm**：分组表单。标题在容器上方，行间用分隔线，开关靠右；窄于 360 时标签和控件上下排列。
 - **Drawer**：默认用 `SNAPPY` 弹簧进出；`Drawer::motion` 可覆盖。Escape、遮罩和关闭按钮可收起。打开后焦点进入抽屉，关闭并完全离场后归还先前焦点。
-- **CommandPalette**：Modal 表面，内部圆角与外框同心。打开后焦点在搜索框。方向键与 Home / End 移动结果高亮，Enter 执行当前命令，Escape 或点击遮罩关闭。结果行右侧显示平台快捷键和分类。进退场用 `overlay` 140ms；退场期间禁止重复交互，完全离场后归还焦点。
+- **CommandPalette**：Modal 表面，内部圆角与外框同心。打开后焦点在搜索框。方向键与 Home / End 移动结果高亮，Enter 执行当前命令，Escape 或点击遮罩关闭。指针停在结果行上时，键盘选择保持有效；只有指针移动时悬停才改高亮。结果行右侧显示平台快捷键和分类。进退场用 `overlay` 140ms；退场期间禁止重复交互，并放开模态锁定，让刚执行的命令可以立刻移走焦点。Escape 或遮罩关闭后，若焦点没有被别处接走，归还打开前的焦点。命令执行后不抢回焦点。
 
 ## 5. 文档 Surface
 

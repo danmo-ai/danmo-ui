@@ -168,3 +168,96 @@ fn palette_reduce_motion_skips_exit_transition() {
     harness.run_steps(2);
     assert!(harness.query_by_role(Role::TextInput).is_none());
 }
+
+#[test]
+fn palette_keeps_focus_moved_by_the_chosen_command() {
+    let mut registry = CommandRegistry::default();
+    registry.register(Command::new("focus", "聚焦搜索"));
+    let state = State {
+        palette: CommandPaletteState::new(),
+        registry,
+        chosen: None,
+    };
+    let mut installed = false;
+    let mut harness = Harness::builder()
+        .with_size([720.0, 520.0])
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            move |ui, state: &mut State| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                let background = Button::new("背景按钮").show(ui);
+                let target = Button::new("命令目标").show(ui);
+                let ctx = ui.ctx().clone();
+                if let Some(chosen) =
+                    CommandPalette::new(&mut state.palette).show(&ctx, &state.registry)
+                {
+                    state.chosen = Some(chosen.as_str().to_owned());
+                    target.request_focus();
+                }
+                let _ = background;
+            },
+            state,
+        );
+    harness.run_steps(2);
+    harness.get_by_label("背景按钮").focus();
+    harness.run_steps(2);
+    harness.state_mut().palette.open();
+    harness.run_steps(3);
+    harness.key_press(Key::Enter);
+    harness.run_steps(20);
+    assert_eq!(harness.state().chosen.as_deref(), Some("focus"));
+    assert!(
+        harness.get_by_label("命令目标").is_focused(),
+        "a command that moves focus keeps that focus after the palette exits"
+    );
+    assert!(!harness.get_by_label("背景按钮").is_focused());
+}
+
+#[test]
+fn palette_keyboard_selection_survives_a_resting_pointer() {
+    let mut registry = CommandRegistry::default();
+    registry.register(Command::new("open", "打开文件"));
+    registry.register(Command::new("save", "保存文件"));
+    registry.register(Command::new("close", "关闭文件"));
+    let state = State {
+        palette: CommandPaletteState::new(),
+        registry,
+        chosen: None,
+    };
+    let mut installed = false;
+    let mut harness = Harness::builder()
+        .with_size([720.0, 520.0])
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            move |ui, state: &mut State| {
+                if !installed {
+                    danmo_ui_egui::install(ui.ctx());
+                    installed = true;
+                }
+                let ctx = ui.ctx().clone();
+                if let Some(chosen) =
+                    CommandPalette::new(&mut state.palette).show(&ctx, &state.registry)
+                {
+                    state.chosen = Some(chosen.as_str().to_owned());
+                }
+            },
+            state,
+        );
+    harness.run_steps(2);
+    harness.state_mut().palette.open();
+    harness.run_steps(3);
+    harness.get_by_label("打开文件").hover();
+    harness.run_steps(2);
+    harness.key_press(Key::End);
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().chosen.as_deref(),
+        Some("close"),
+        "End still selects the last command while the pointer rests on another row"
+    );
+}
