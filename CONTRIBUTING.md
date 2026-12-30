@@ -14,7 +14,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-UI 改动请在 `component-gallery` 与 `document-workbench` 中实际查看效果，并更新 `docs/screenshots/`（可选）。
+UI 改动请在 `native-demo` 中实际查看效果，并更新 `docs/screenshots/`（可选）。
 
 ## 代码约定
 

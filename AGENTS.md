@@ -10,32 +10,31 @@ logic are out of scope.
 Toolchain is pinned in `rust-toolchain.toml` (Rust 1.100.1; the Office
 engines need the integer intrinsics stabilized in 1.100).
 
-WebView surfaces (`danmo-webview`, `examples/webview-demo`) are native-only:
+WebView surfaces (`danmo-webview`, `examples/native-demo`) are native-only:
 created from the eframe window handle and positioned from `EmbeddedView` rects in
 `App::output_hook`. Linux builds need the system webkit2gtk development packages.
 
 ## Commands
 
 ```bash
-cargo run -p component-gallery
-cargo run -p document-workbench
-cargo run -p sidebar-demo
+cargo run -p native-demo
 cd examples/web-demo && trunk serve   # browser demo
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo check -p web-demo --target wasm32-unknown-unknown
-UPDATE_A11Y_GOLDEN=1 cargo test -p component-gallery --test a11y_golden
-UPDATE_KIT_SNAPSHOTS=1 cargo test -p component-gallery --test kit_diff -- --ignored
+UPDATE_A11Y_GOLDEN=1 cargo test -p native-demo --test a11y_golden
+UPDATE_KIT_SNAPSHOTS=1 cargo test -p native-demo --test kit_diff -- --ignored
 ```
 
 Visual previews (require wgpu):
 
 ```bash
-cargo test -p component-gallery --test preview -- --ignored --nocapture
-cargo test -p component-gallery --test preview_extra -- --ignored --nocapture
-cargo test -p document-workbench --test preview -- --ignored --nocapture
-cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
+cargo test -p native-demo --test preview -- --ignored --nocapture
+cargo test -p native-demo --test gallery_preview -- --ignored --nocapture
+cargo test -p native-demo --test gallery_preview_extra -- --ignored --nocapture
+cargo test -p native-demo --test workbench_preview -- --ignored --nocapture
+cargo test -p native-demo --test workbench_preview_extra -- --ignored --nocapture
 ```
 
 ## Boundaries

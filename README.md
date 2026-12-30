@@ -11,9 +11,9 @@ Danmo 桌面产品的 **Native 设计系统与文档 Surface**。基于 **egui /
 
 `danmo-work/native` 直接以本仓库作为产品 UI 的组件、主题与文档 Surface 来源；产品业务原语（MessageBubble / Composer / ToolCard / 会话布局）留在宿主。
 
-![组件画廊](docs/screenshots/gallery.png)
+![原生演示 · 组件](docs/screenshots/gallery.png)
 
-![文档 Workbench](docs/screenshots/workbench.png)
+![原生演示 · 文档](docs/screenshots/workbench.png)
 
 ![主题预设](docs/screenshots/themes.png)
 
@@ -92,11 +92,8 @@ Danmo 桌面产品的 **Native 设计系统与文档 Surface**。基于 **egui /
 | `danmo-slides` | PPTX 幻灯片画布（BetterOffice 栅格化、幻灯片 / 形状 / 文本 / 表格 / 批注编辑） |
 | `danmo-office` | 无头文档理解 / 编辑封装层（统一打开 / 读取 / 保存、按页 PNG 导出、CSV 双向转换），见 [docs/office.md](docs/office.md) |
 | `danmo-ui` | Facade 与 prelude |
-| `component-gallery` | 组件画廊（示例应用） |
-| `document-workbench` | 文档工作台（示例应用，含 WebView Surface） |
-| `web-demo` | 浏览器 / WebAssembly 组件演示 |
-| `webview-demo` | 原生窗口内的 wry WebView 示例 |
-| `sidebar-demo` | 实验性半透明侧栏示例 |
+| `native-demo` | 原生演示：半透明侧栏外壳、组件画廊、文档与 WebView 页面 |
+| `web-demo` | 浏览器 / WebAssembly 演示，同时提供两个演示共用的外壳和组件画廊 |
 
 依赖方向：产品 → `danmo-ui` → 各组件 crate。组件 crate 不依赖任何产品业务、数据库或 Agent 运行时。
 
@@ -105,9 +102,7 @@ Danmo 桌面产品的 **Native 设计系统与文档 Surface**。基于 **egui /
 要求 Rust **1.100+**（见 `rust-toolchain.toml`）。Office 引擎的 `betteroffice-xlsx-render` 使用了 1.100 稳定的整数位运算 API，1.95 无法编译。
 
 ```bash
-cargo run -p component-gallery      # 组件画廊
-cargo run -p document-workbench     # 文档工作台
-cargo run -p sidebar-demo           # 实验性半透明侧栏
+cargo run -p native-demo            # 原生演示：组件、文档与 WebView
 ```
 
 系统需要可用的中文与符号字体。默认按平台查找（PingFang / 微软雅黑 / Noto Sans CJK / Apple Symbols / DejaVu 等），也可以用环境变量覆盖：
@@ -121,8 +116,7 @@ export DANMO_UI_CJK_FONT="/path/to/font.ttc#0"
 `danmo-webview` 用 [wry](https://github.com/tauri-apps/wry) 在窗口里嵌一个平台 WebView，位置来自 egui 的 `EmbeddedView` 矩形；宿主在 `App::output_hook` 里调用 `WebViewPanel::sync` 把它摆到矩形上。
 
 ```bash
-cargo run -p webview-demo            # 原生窗口 + 地址栏 + 内联 HTML 示例
-cargo run -p document-workbench      # 文档树里的「BetterOffice（WebView）」Surface
+cargo run -p native-demo             # 侧栏「文档」分组里的两个 WebView 页面
 ```
 
 ```rust
@@ -139,7 +133,7 @@ let mut panel = WebViewPanel::new("https://betteroffice.dev");
 
 ## 浏览器演示（可选）
 
-`examples/web-demo` 是独立的 WebAssembly 演示，只依赖设计系统核心组件，不包含 PDF / Office / tree-sitter，用来验证浏览器中的主题与组件体验。
+`examples/web-demo` 与原生演示共用外壳和组件画廊。它只依赖设计系统核心组件，不包含 PDF / Office / tree-sitter，用来验证浏览器中的主题与组件体验。
 
 ```bash
 cargo install trunk
@@ -148,15 +142,13 @@ trunk serve
 # 打开 http://127.0.0.1:8080
 ```
 
-也可以 `cargo run -p web-demo` 在桌面窗口里预览同一份界面。
-
 页面支持深链接，方便分享某个分区或主题：
-`http://127.0.0.1:8080/?section=themes&theme=system-blue&mode=light`。
-分区：`overview` / `themes` / `buttons` / `inputs` / `feedback` / `layout` / `chrome`；
+`http://127.0.0.1:8080/?section=tokens&theme=system-blue&mode=light`。
+分区：`overview` / `tokens` / `buttons` / `inputs` / `navigation` / `data` / `layout` / `shell` / `overlays` / `chrome` / `material`；
 主题：`system-blue`，明暗：`mode=dark|light`。
 抽屉深链接：`?section=chrome&drawer=right`（`left` 或 `right`）。
 
-浏览器端没有系统字体，演示内置两套按需裁剪的 Noto Sans SC 子集（400 / 600，OFL，各约 100 KB）；
+浏览器端没有系统字体，演示内置两套按需裁剪的 Noto Sans SC 子集（400 / 600，OFL，各约 160 KB）；
 桌面端行为不变，仍优先加载系统 CJK 字体。
 
 Native 桌面仍是默认目标，正常启动不加载 Chromium；Web 演示只是可选的预览入口。
@@ -173,14 +165,15 @@ cargo check -p web-demo --target wasm32-unknown-unknown
 渲染预览（手动，需要可用的 wgpu 适配器）：
 
 ```bash
-cargo test -p component-gallery --test preview -- --ignored --nocapture
-cargo test -p component-gallery --test preview_extra -- --ignored --nocapture
-cargo test -p document-workbench --test preview -- --ignored --nocapture
-cargo test -p document-workbench --test preview_extra -- --ignored --nocapture
+cargo test -p native-demo --test preview -- --ignored --nocapture
+cargo test -p native-demo --test gallery_preview -- --ignored --nocapture
+cargo test -p native-demo --test gallery_preview_extra -- --ignored --nocapture
+cargo test -p native-demo --test workbench_preview -- --ignored --nocapture
+cargo test -p native-demo --test workbench_preview_extra -- --ignored --nocapture
 
 # 可访问性 golden / 视觉对拍（kit-diff 需要 GPU）
-UPDATE_A11Y_GOLDEN=1 cargo test -p component-gallery --test a11y_golden
-UPDATE_KIT_SNAPSHOTS=1 cargo test -p component-gallery --test kit_diff -- --ignored
+UPDATE_A11Y_GOLDEN=1 cargo test -p native-demo --test a11y_golden
+UPDATE_KIT_SNAPSHOTS=1 cargo test -p native-demo --test kit_diff -- --ignored
 ```
 
 PNG 输出在仓库根目录的 `target/` 下。

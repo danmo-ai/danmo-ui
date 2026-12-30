@@ -20,7 +20,9 @@ root = Path(".")
 chars = set()
 for path in list((root / "examples/web-demo/src").glob("*.rs")) + list(
     (root / "crates/danmo-ui-egui/src").rglob("*.rs")
-) + list((root / "crates/danmo-ui-core/src").rglob("*.rs")):
+) + list((root / "crates/danmo-ui-core/src").rglob("*.rs")) + list(
+    (root / "crates/danmo-shell-egui/src").rglob("*.rs")
+):
     chars.update(path.read_text(errors="ignore"))
 chars.update(chr(c) for c in range(0x20, 0x7F))
 chars.update("•·—…↑↓←→⇧⌘×✓")

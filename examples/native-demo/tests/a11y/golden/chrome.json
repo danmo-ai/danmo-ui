@@ -1,0 +1,64 @@
+{"role":"TextInput","label":"搜索侧栏","value":"","selected":false}
+{"role":"Label","label":"","value":"组件","selected":false}
+{"role":"TextRun","label":"","value":"组件","selected":false}
+{"role":"ListItem","label":"概览","value":"","selected":false}
+{"role":"ListItem","label":"设计令牌","value":"","selected":false}
+{"role":"ListItem","label":"按钮","value":"","selected":false}
+{"role":"ListItem","label":"输入","value":"","selected":false}
+{"role":"ListItem","label":"导航","value":"","selected":false}
+{"role":"ListItem","label":"数据展示","value":"","selected":false}
+{"role":"ListItem","label":"布局","value":"","selected":false}
+{"role":"ListItem","label":"Shell 组件","value":"","selected":false}
+{"role":"ListItem","label":"浮层","value":"","selected":false}
+{"role":"ListItem","label":"应用外壳","value":"","selected":false}
+{"role":"Label","label":"","value":"外观","selected":false}
+{"role":"TextRun","label":"","value":"外观","selected":false}
+{"role":"ListItem","label":"侧栏材质","value":"","selected":false}
+{"role":"Label","label":"","value":"文档","selected":false}
+{"role":"TextRun","label":"","value":"文档","selected":false}
+{"role":"ListItem","label":"重构方案摘要.md","value":"","selected":false}
+{"role":"ListItem","label":"runtime.rs","value":"","selected":false}
+{"role":"ListItem","label":"变更审查 · tool.rs","value":"","selected":false}
+{"role":"ListItem","label":"UI 方案示例.pdf","value":"","selected":false}
+{"role":"ListItem","label":"文档 Surface 示例.docx","value":"","selected":false}
+{"role":"ListItem","label":"模型目录.xlsx","value":"","selected":false}
+{"role":"ListItem","label":"迁移边界.pptx","value":"","selected":false}
+{"role":"ListItem","label":"BetterOffice（WebView）","value":"","selected":false}
+{"role":"ListItem","label":"legacy.usheet.json","value":"","selected":false}
+{"role":"ListItem","label":"内联 HTML（WebView）","value":"","selected":false}
+{"role":"Button","label":"切换导航","value":"","selected":false}
+{"role":"Button","label":"搜索命令","value":"","selected":false}
+{"role":"Button","label":"切换到浅色","value":"","selected":false}
+{"role":"Button","label":"显示通知","value":"","selected":false}
+{"role":"Group","label":"外观与通知","value":"","selected":false}
+{"role":"Label","label":"","value":"应用外壳","selected":false}
+{"role":"Label","label":"","value":"应用外壳","selected":false}
+{"role":"TextRun","label":"","value":"应用外壳","selected":false}
+{"role":"Label","label":"","value":"顶部 AppBar、悬浮 Tooltip 与遮罩抽屉；页面 chrome 也由同一套令牌驱动。","selected":false}
+{"role":"TextRun","label":"","value":"顶部 AppBar、悬浮 Tooltip 与遮罩抽屉；页面 chrome 也由同一套令牌驱动。","selected":false}
+{"role":"Button","label":"返回","value":"","selected":false}
+{"role":"Label","label":"","value":"Danmo Work","selected":false}
+{"role":"TextRun","label":"","value":"Danmo Work","selected":false}
+{"role":"Label","label":"","value":"/","selected":false}
+{"role":"TextRun","label":"","value":"/","selected":false}
+{"role":"Label","label":"","value":"项目 / 重构方案","selected":false}
+{"role":"TextRun","label":"","value":"项目 / 重构方案","selected":false}
+{"role":"Button","label":"运行","value":"","selected":false}
+{"role":"Button","label":"打开检查器","value":"","selected":false}
+{"role":"Button","label":"搜索","value":"","selected":false}
+{"role":"Group","label":"视图","value":"","selected":false}
+{"role":"Label","label":"","value":"Tooltip","selected":false}
+{"role":"TextRun","label":"","value":"Tooltip","selected":false}
+{"role":"Label","label":"","value":"悬停查看；延迟与位置沿用 egui，样式来自主题","selected":false}
+{"role":"TextRun","label":"","value":"悬停查看；延迟与位置沿用 egui，样式来自主题","selected":false}
+{"role":"Button","label":"保存","value":"","selected":false}
+{"role":"Button","label":"复制","value":"","selected":false}
+{"role":"Button","label":"刷新","value":"","selected":false}
+{"role":"Label","label":"","value":"抽屉","selected":false}
+{"role":"TextRun","label":"","value":"抽屉","selected":false}
+{"role":"Label","label":"","value":"覆盖式侧栏：遮罩、滑入动画、Esc / 遮罩 / 关闭按钮","selected":false}
+{"role":"TextRun","label":"","value":"覆盖式侧栏：遮罩、滑入动画、Esc / 遮罩 / 关闭按钮","selected":false}
+{"role":"Button","label":"打开左抽屉","value":"","selected":false}
+{"role":"Button","label":"打开右抽屉","value":"","selected":false}
+{"role":"Label","label":"","value":"抽屉内容是任意 Ui；演示里放了导航与检查器。","selected":false}
+{"role":"TextRun","label":"","value":"抽屉内容是任意 Ui；演示里放了导航与检查器。","selected":false}
