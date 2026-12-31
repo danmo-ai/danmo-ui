@@ -199,10 +199,10 @@ pulldown-cmark events
 
 - egui 侧用 `egui::EmbeddedView` 占住矩形，矩形随布局进入 `PlatformOutput::embedded_views`；
 - 宿主在 `eframe::App::output_hook` 里调用 `WebViewPanel::sync(window, ctx, output)`，首次用 `Frame::embedded_views()`（实现 `HasWindowHandle`）`build_as_child` 创建子视图，之后每帧 `set_bounds` / `set_visible`；
-- 地址栏、站点图标（HTTPS / HTTP / 本地）、后退 / 前进 / 刷新、页面缩放由组件自身处理，页面加载完成由 wry 的 page-load 回调写回地址栏与历史；egui 有弹层打开时自动隐藏 WebView，避免原生子视图压住菜单；地址规范化（缺协议补 `https://`、本地路径转 `file://`、拒绝 `javascript:` / `vbscript:`）有单测；注入脚本失败会显示 Notice，不再静默吞错；`zoom` / `set_zoom` 将页面缩放限制在 50%–300%，工具栏「页面缩放」菜单提供放大 / 缩小 / 重置并在创建视图后同步 wry `zoom`；「浏览器操作」菜单提供「打印页面」，经 wry `print()` 打开平台打印对话框并提示结果；页面内查找支持「Aa」大小写敏感切换（切换后重新查询并刷新计数）；查找经 `find.js` 遍历正文文本节点（跳过 script / style / 表单控件）包 mark 高亮，`evaluate_script_with_callback` 回传当前 / 总命中数并唤醒重绘，支持 ⌘F / 工具栏打开、n/m 计数、上一个 / 下一个、Enter / Shift+Enter 与 Esc 关闭，关闭 / 空查询恢复原 DOM 文本节点；
+- 工具栏把导航放在 leading、地址栏放在中间、查找 / 批注 / 「浏览器操作」放在 trailing；地址栏、站点图标（HTTPS / HTTP / 本地）、后退 / 前进 / 刷新由组件自身处理，⌘L 聚焦地址，页面加载完成由 wry 的 page-load 回调写回地址栏与历史；加载中工具栏下沿显示进度线。egui 有弹层打开时自动隐藏 WebView，避免原生子视图压住菜单；地址规范化（缺协议补 `https://`、本地路径转 `file://`、拒绝 `javascript:` / `vbscript:`）有单测；注入脚本失败会显示 Notice，不再静默吞错；`zoom` / `set_zoom` 将页面缩放限制在 50%–300%，「浏览器操作」菜单提供放大 / 缩小 / 重置并在创建视图后同步 wry `zoom`，同一菜单提供「打印页面」，经 wry `print()` 打开平台打印对话框并提示结果；页面内查找支持「Aa」大小写敏感切换（切换后重新查询并刷新计数）；查找经 `find.js` 遍历正文文本节点（跳过 script / style / 表单控件）包 mark 高亮，`evaluate_script_with_callback` 回传当前 / 总命中数并唤醒重绘，支持 ⌘F / 工具栏打开、n/m 计数、上一个 / 下一个、Enter / Shift+Enter 与 Esc 关闭，关闭 / 空查询恢复原 DOM 文本节点；
 - 浏览器策略：页面内导航拦截 `javascript:` / `vbscript:` 等危险协议并显示 Notice；`window.open` / `target=_blank` 新窗口请求仅将 http / https / mailto 交给系统浏览器新标签页，其余记录拦截提示；下载开始 / 完成 / 失败通过 `BrowserEvents` 显示主题化 Notice；错误状态以 EmptyState 失败页呈现，提供「重试加载」与「在系统浏览器中打开」，同时隐藏原生子视图；
 - 贴在原生子视图上方的 chrome 用 `Tooltip::above()` / `IconButton::tooltip_above()` / `MenuButton::tooltip_above()`；
-- 元素批注：注入 `annotate.js`（暗底聚光灯 + 元素标签 + 顶部提示条），选中后回传 selector / 文本 / 页面坐标；面板内提供批注卡片（元素徽标、快捷意图、多行输入、快捷键）与批注列表（悬停与删除），`take_send_request()` 把整理好的修改请求交给 host；页面内过渡在 `prefers-reduced-motion` 下关闭；
+- 元素批注：注入 `annotate.js`（暗底聚光灯 + 元素标签 + 顶部提示条），选中后回传 selector / 文本 / 页面坐标；面板内提供批注卡片（元素徽标、快捷意图、多行输入）。「保存批注」后继续选择下一个元素；「填入输入框」保存当前批注并经 `take_send_request()` 把整理好的修改请求交给 host。批注列表可悬停回看、删除、继续选择，主操作同样是「填入输入框」。提示词包含选择器、标签、可见文本和备注。页面内过渡在 `prefers-reduced-motion` 下关闭；
 - 该 crate 只在桌面目标构建；Linux 需要 webkit2gtk 开发包，wasm 演示不依赖它；
 - `native-demo` 把 `WebViewPanel` 作为独立页面：侧栏 / 命令面板可打开，原生视图由 `App::output_hook` 同步；无窗口的 kittest 预览只画占位框与地址栏。
 

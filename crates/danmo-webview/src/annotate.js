@@ -370,7 +370,7 @@
     state.active = true;
     state.locked = false;
     clearRing();
-    showHint('点击元素添加批注', 'Esc 取消');
+    showHint('点击页面元素添加批注', 'Esc 取消');
     document.documentElement.style.cursor = 'crosshair';
     const el = elementAt(window.innerWidth / 2, window.innerHeight / 2);
     if (el) showSpotlight(el, false);
